@@ -4,8 +4,8 @@ defineProps<{ title: string }>()
 </script>
 
 <template>
-  <div class="card-header">
-    <h2>{{ title }}</h2>
+  <[[if eq .Kit "pico"]]header[[else]]div[[end]][[.Cls "card-header"]]>
+    <h2[[.Cls "card-header-title"]]>{{ title }}</h2>
     <slot />
-  </div>
+  </[[if eq .Kit "pico"]]header[[else]]div[[end]]>
 </template>

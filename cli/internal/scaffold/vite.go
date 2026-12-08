@@ -100,7 +100,7 @@ func AddVite(root, lang string) (ViteResult, error) {
 	default:
 		return ViteResult{}, fmt.Errorf("the frontend's language must be one of %s", strings.Join(Languages, ", "))
 	}
-	return addFrontend(root, lang, "")
+	return addFrontend(root, lang, "", "")
 }
 
 // AddSPA gives the API project in root a single-page app in framework
@@ -113,20 +113,27 @@ func AddVite(root, lang string) (ViteResult, error) {
 // text; the app's side as [AddVite] wires an API project's SPA, and
 // typescript.Register's Messages, the app's translator. It writes
 // nothing in a project with frontend/, and refuses one that isn't an API
-// project ([ErrNotAPI]).
-func AddSPA(root, framework string) (ViteResult, error) {
+// project ([ErrNotAPI]). kit is its CSS framework (one of [Kits]; ""
+// for the starter theme), recorded in frontend/css.json (design D407).
+func AddSPA(root, framework, kit string) (ViteResult, error) {
 	if !slices.Contains(SPAFrameworks, framework) {
 		return ViteResult{}, fmt.Errorf("the single-page app's framework must be one of %s", strings.Join(SPAFrameworks, ", "))
+	}
+	if kit == "" {
+		kit = "anetos"
+	}
+	if !slices.Contains(Kits, kit) {
+		return ViteResult{}, fmt.Errorf("the single-page app's CSS framework must be one of %s", strings.Join(Kits, ", "))
 	}
 	if !IsAPI(root) {
 		return ViteResult{}, ErrNotAPI
 	}
-	return addFrontend(root, "ts", framework)
+	return addFrontend(root, "ts", framework, kit)
 }
 
-// addFrontend is AddVite and AddSPA: framework is "" for a frontend
-// without one.
-func addFrontend(root, lang, framework string) (ViteResult, error) {
+// addFrontend is AddVite and AddSPA: framework (and kit) "" for a
+// frontend without one.
+func addFrontend(root, lang, framework, kit string) (ViteResult, error) {
 	var res ViteResult
 	if _, err := os.Stat(filepath.Join(root, "frontend")); err == nil {
 		return res, ErrHasFrontend
@@ -199,7 +206,7 @@ func addFrontend(root, lang, framework string) (ViteResult, error) {
 				ReactRouterVersion: ReactRouterVersion, VueVersion: VueVersion, VuePluginVersion: VuePluginVersion,
 				VueTscVersion: VueTscVersion, VueRouterVersion: VueRouterVersion, SvelteVersion: SvelteVersion,
 				SveltePluginVersion: SveltePluginVersion, SvelteCheckVersion: SvelteCheckVersion,
-				SvelteKitVersion: SvelteKitVersion, SvelteAdapterStaticVersion: SvelteAdapterStaticVersion,
+				SvelteKitVersion: SvelteKitVersion, SvelteAdapterStaticVersion: SvelteAdapterStaticVersion, Kit: kit,
 			})
 			files = append(files, fw...)
 		}
@@ -332,20 +339,19 @@ func spaFiles(framework string, d projectData) ([]file, error) {
 			return nil, err
 		}
 	}
-	type copied struct{ src, to string }
-	var copies []copied
-	for _, ui := range k.ui {
-		copies = append(copies, copied{"templates/new/" + framework + "/frontend/" + ui + ".tmpl", "frontend/" + k.uiFile(ui)})
+	kit, err := renderFrontKit(d)
+	if err != nil {
+		return nil, err
 	}
-	copies = append(copies, copied{"templates/kits/anetos/public/static/app.css.tmpl", "frontend/" + k.lib + "/theme.css"})
-	for _, f := range copies {
-		b, err := render(f.src, "", d)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, file{f.to, b})
+	plain, err := renderPlainUI(d)
+	if err != nil {
+		return nil, err
 	}
-	return files, nil
+	for _, f := range slices.Concat(kit, plain) {
+		files = append(files, file{f.Rel, f.Content})
+	}
+	rec := newKitRecord(d.Kit, kit).fileAt(FrontKitRecordFile)
+	return append(files, file{rec.Rel, rec.Content}), nil
 }
 
 // vitePatch is a change AddVite makes to a file of the project, with

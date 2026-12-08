@@ -4,11 +4,11 @@ defineProps<{ title: string; lead?: string }>()
 </script>
 
 <template>
-  <div class="page-header">
-    <div>
-      <h1>{{ title }}</h1>
-      <p v-if="lead" class="muted">{{ lead }}</p>
-    </div>
+  <div[[.Cls "page-header"]]>
+    <[[if eq .Kit "pico"]]hgroup[[else]]div[[end]]>
+      <h1[[.Cls "page-title"]]>{{ title }}</h1>
+      <p v-if="lead"[[.Cls "lead"]]>{{ lead }}</p>
+    </[[if eq .Kit "pico"]]hgroup[[else]]div[[end]]>
     <slot />
   </div>
 </template>

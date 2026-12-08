@@ -1,10 +1,10 @@
 <script lang="ts">
-  // Textarea is a field of several lines.
+  // Textarea is a field of several lines: the attributes given go on it.
   import type { HTMLTextareaAttributes } from 'svelte/elements'
   import { control } from './look'
 
   let props: HTMLTextareaAttributes = $props()
-  const c = control()
+  const c = control('textarea')
 </script>
 
 <textarea {...c.attrs} {...props}></textarea>

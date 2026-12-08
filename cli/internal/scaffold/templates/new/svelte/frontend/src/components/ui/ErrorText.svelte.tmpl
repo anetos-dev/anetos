@@ -1,0 +1,6 @@
+<script lang="ts">
+  // ErrorText is an error's message outside a field: a failed login with a provider.
+  let { text }: { text: string } = $props()
+</script>
+
+<[[if eq .Kit "pico"]]small[[else if eq .Kit "bootstrap"]]div[[else]]p[[end]][[.Cls "error"]]>{text}</[[if eq .Kit "pico"]]small[[else if eq .Kit "bootstrap"]]div[[else]]p[[end]]>

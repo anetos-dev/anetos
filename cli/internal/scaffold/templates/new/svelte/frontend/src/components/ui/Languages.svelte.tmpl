@@ -1,0 +1,14 @@
+<script lang="ts">
+  // Languages is the footer's links to the app's other languages (LanguageLink), named label.
+  import type { Snippet } from 'svelte'
+
+  let { label, children }: { label: string; children?: Snippet } = $props()
+</script>
+
+<nav[[.Cls "languages"]] aria-label={label}>
+[[- if eq .Kit "bootstrap"]]
+  <ul class="[[.C "languages-list"]]">{@render children?.()}</ul>
+[[- else]]
+  {@render children?.()}
+[[- end]]
+</nav>

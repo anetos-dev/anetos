@@ -1,5 +1,6 @@
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+[[if eq .Kit "tailwind"]]import tailwindcss from '@tailwindcss/vite'
+[[end]]import { defineConfig } from 'vite'
 
 // The single-page app of [[.Title]]: Vue, with Vue Router for its pages.
 // In development, open Vite's address, http://localhost:5173 (anetos dev
@@ -13,7 +14,7 @@ import { defineConfig } from 'vite'
 const embeddable = (name: string) => name.replace(/^[_.]+/, '') || 'chunk'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [ [[- if eq .Kit "tailwind"]]tailwindcss(), [[end]]vue()],
   server: {
     port: 5173,
     strictPort: true, // HTTP_SPA_ORIGINS and AUTH_CLIENT_URL in .env name it

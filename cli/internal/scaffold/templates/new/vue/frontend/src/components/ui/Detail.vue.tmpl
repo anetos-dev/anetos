@@ -4,6 +4,6 @@ defineProps<{ term: string }>()
 </script>
 
 <template>
-  <dt>{{ term }}</dt>
-  <dd><slot /></dd>
+  <dt[[.Cls "dt"]]>{{ term }}</dt>
+  <dd[[.Cls "dd"]]><slot /></dd>
 </template>

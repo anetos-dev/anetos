@@ -5,10 +5,16 @@
   import { control } from './look'
 
   let { label, ...props }: HTMLInputAttributes & { label: string } = $props()
-  const c = control()
+  const c = control('check')
 </script>
-
-<label class="check">
+[[if eq .Kit "bootstrap"]]
+<div class="[[.C "check"]]">
+  <input type="checkbox" value="1" {...c.attrs} {...props} />
+  <label class="[[.C "check-label"]]" for={c.attrs.id}>{label}</label>
+</div>
+[[- else]]
+<label[[.Cls "check"]]>
   <input type="checkbox" value="1" {...c.attrs} {...props} />
   {label}
 </label>
+[[- end]]

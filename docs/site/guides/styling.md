@@ -286,6 +286,50 @@ components), under the same rule. Moving to or from Tailwind, it says
 which cache line to add to (or remove from) your `Dockerfile`; it
 doesn't edit it.
 
+### 9. Style a React, Vue or Svelte frontend
+
+The react, vue and svelte stacks, and an api project's single-page app
+(`--frontend`), take `--css` too (since v0.7):
+
+```sh
+anetos new shop --stack=vue --css=bulma
+anetos new shop --stack=api --frontend=react --css=tailwind
+```
+
+The frontend's components (`frontend/src/components/ui.tsx` in React,
+`components/ui/` in Vue and Svelte) write the framework's markup, with
+the same names and props in every framework, so the layout and the
+pages of `make:crud` and `make:auth` are the same with each.
+`frontend/src/theme.css` (`src/lib/theme.css` in the Svelte SPA)
+imports the framework's stylesheet from npm,
+a development dependency in `frontend/package.json` (`tailwindcss` and
+`@tailwindcss/vite` for Tailwind CSS, which Vite's plugin builds;
+nothing for the starter theme and `none`), so Vite bundles it with the
+app: no files in `public/static/`, and no `css:build`. Bootstrap's dark
+mode and Bootstrap's and Bulma's phone menu are the components' own
+code, not the framework's scripts.
+
+`css:use` switches a frontend's framework as it does a web project's:
+
+```sh
+go tool anetos css:use bootstrap
+```
+
+writes the components and `theme.css`, sets the framework's package in
+`package.json` (and Tailwind's plugin in `vite.config.ts`), records the
+framework in `frontend/css.json`, and installs the packages
+(`--skip-install` doesn't). It refuses, naming them, when a file it
+wrote changed since; `--force` replaces them. What it can't change in
+`package.json` or `vite.config.ts` without undoing your edits, it says
+how to change. Your own components keep their classes, and a package
+the app lists in `dependencies` (Bootstrap, for its scripts) stays.
+
+A frontend made before v0.7 has a layout with the starter theme's
+classes, not the components the frameworks write (`Header`, `Nav`,
+`Main`…): `css:use --force` restyles its pages but names the layout,
+to remake as a new project's is (with `make:auth`, `AccountMenu` and
+`SocialButtons` too, and `nav.menu` in the catalogs).
+
 ### Pages with classes of your own
 
 A page can still use classes of its own (`<div class="hero">`), styled

@@ -4,10 +4,10 @@
   // (children), then the footer, with links to the page in the app's
   // other languages once it has some. Its markup is components/ui's,
   // styled by theme.css.
-  import { Link, usePage } from '@inertiajs/svelte'
+  import { usePage } from '@inertiajs/svelte'
   import type { Snippet } from 'svelte'
   import NavLink from './components/NavLink.svelte'
-  import { Flash } from './components/ui'
+  import { Flash, Footer, Header, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'
   import { useT } from './i18n'
   import { route } from './routes'
 
@@ -22,38 +22,29 @@
   })
 </script>
 
-<header class="topbar">
-  <div class="container">
-    <!-- Keyed by its href, which follows the locale: Inertia's Link keeps
-         the href it was made with for an <a>'s visit. -->
-    {#key route('home')}
-      <Link class="brand" href={route('home')}>{page.props.appName}</Link>
-    {/key}
-    <nav class="nav" aria-label={t('nav.label')}>
-      <NavLink route="home" label={t('nav.home')} />
-    </nav>
-    <div class="nav-end">
-      <!-- The account's links (go tool anetos make:auth adds them). -->
-    </div>
-  </div>
-</header>
-<main class="container">
+<Header brand={page.props.appName} home={route('home')} menu={t('nav.menu')}>
+  <Nav label={t('nav.label')}>
+    <NavLink route="home" label={t('nav.home')} />
+  </Nav>
+  <NavEnd>
+    <!-- The account's links (go tool anetos make:auth adds them). -->
+  </NavEnd>
+</Header>
+<Main>
   {#if page.props.notice}
     <Flash>{page.props.notice}</Flash>
   {/if}
   {@render children?.()}
-</main>
-<footer class="site-footer">
-  <div class="container">
-    <p>{page.props.appName}</p>
-    {#if page.props.languages.length}
-      <!-- Plain links: a whole page load, as the URL may be another
-           origin's (APP_LOCALE_STRATEGY=subdomain). -->
-      <nav class="languages" aria-label={t('nav.languages')}>
-        {#each page.props.languages as l (l.locale)}
-          <a href={l.url} hreflang={l.locale} lang={l.locale}>{l.name}</a>
-        {/each}
-      </nav>
-    {/if}
-  </div>
-</footer>
+</Main>
+<Footer>
+  <p>{page.props.appName}</p>
+  {#if page.props.languages.length}
+    <!-- Plain links: a whole page load, as the URL may be another
+         origin's (APP_LOCALE_STRATEGY=subdomain). -->
+    <Languages label={t('nav.languages')}>
+      {#each page.props.languages as l (l.locale)}
+        <LanguageLink href={l.url} locale={l.locale} name={l.name} />
+      {/each}
+    </Languages>
+  {/if}
+</Footer>

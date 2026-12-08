@@ -5,10 +5,10 @@
   let { title, lead, children }: { title: string; lead?: string; children?: Snippet } = $props()
 </script>
 
-<div class="page-header">
-  <div>
-    <h1>{title}</h1>
-    {#if lead}<p class="muted">{lead}</p>{/if}
-  </div>
+<div[[.Cls "page-header"]]>
+  <[[if eq .Kit "pico"]]hgroup[[else]]div[[end]]>
+    <h1[[.Cls "page-title"]]>{title}</h1>
+    {#if lead}<p[[.Cls "lead"]]>{lead}</p>{/if}
+  </[[if eq .Kit "pico"]]hgroup[[else]]div[[end]]>
   {@render children?.()}
 </div>

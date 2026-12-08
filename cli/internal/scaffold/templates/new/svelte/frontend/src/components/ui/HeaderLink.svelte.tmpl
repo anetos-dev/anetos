@@ -1,0 +1,15 @@
+<script lang="ts">
+  // HeaderLink is a link of the header, marked as the page being shown when current.
+[[- if not .SPA]]
+  import { Link } from '@inertiajs/svelte'
+[[- end]]
+
+  let { href, label, current }: { href: string; label: string; current: boolean } = $props()
+</script>
+[[if eq .Kit "bootstrap"]]
+<li class="nav-item">[[if .SPA]]<a class={['nav-link', { active: current }]} aria-current={current ? 'page' : undefined} href={href}>{label}</a>[[else]]{#key href}<Link class={['nav-link', { active: current }]} aria-current={current ? 'page' : undefined} href={href}>{label}</Link>{/key}[[end]]</li>
+[[- else if eq .Kit "pico"]]
+<li>[[if .SPA]]<a aria-current={current ? 'page' : undefined} href={href}>{label}</a>[[else]]{#key href}<Link aria-current={current ? 'page' : undefined} href={href}>{label}</Link>{/key}[[end]]</li>
+[[- else]]
+[[if .SPA]]<a[[.Cls "nav-link"]] aria-current={current ? 'page' : undefined} href={href}>{label}</a>[[else]]{#key href}<Link[[.Cls "nav-link"]] aria-current={current ? 'page' : undefined} href={href}>{label}</Link>{/key}[[end]][[if eq .Kit "none"]]{' '}[[end]]
+[[- end]]

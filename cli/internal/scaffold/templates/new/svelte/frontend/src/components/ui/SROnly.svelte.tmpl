@@ -3,4 +3,4 @@
   let { text }: { text: string } = $props()
 </script>
 
-<span class="sr-only">{text}</span>
+[[if eq .Kit "none"]]<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">{text}</span>[[else]]<span[[.Cls "sr-only"]]>{text}</span>[[end]]

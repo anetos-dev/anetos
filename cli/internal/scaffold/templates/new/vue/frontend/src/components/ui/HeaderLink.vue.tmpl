@@ -1,0 +1,18 @@
+<script setup lang="ts">
+// HeaderLink is a link of the header, marked as the page being shown when current.
+[[if .SPA]]import { RouterLink } from 'vue-router'[[else]]import { Link } from '@inertiajs/vue3'[[end]]
+
+defineProps<{ href: string; label: string; current: boolean }>()
+</script>
+
+<template>
+[[- if eq .Kit "bootstrap"]]
+  <li class="nav-item">
+    <[[if .SPA]]RouterLink[[else]]Link[[end]] :class="['nav-link', { active: current }]" [[if .SPA]]:to[[else]]:href[[end]]="href" :aria-current="current ? 'page' : undefined">{{ label }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+  </li>
+[[- else if eq .Kit "pico"]]
+  <li><[[if .SPA]]RouterLink[[else]]Link[[end]] [[if .SPA]]:to[[else]]:href[[end]]="href" :aria-current="current ? 'page' : undefined">{{ label }}</[[if .SPA]]RouterLink[[else]]Link[[end]]></li>
+[[- else]]
+  <[[if .SPA]]RouterLink[[else]]Link[[end]][[.Cls "nav-link"]] [[if .SPA]]:to[[else]]:href[[end]]="href" :aria-current="current ? 'page' : undefined">{{ label }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>[[if eq .Kit "none"]]{{ ' ' }}[[end]]
+[[- end]]
+</template>

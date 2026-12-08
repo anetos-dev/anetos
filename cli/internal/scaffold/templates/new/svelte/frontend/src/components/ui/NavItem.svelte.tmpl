@@ -1,0 +1,15 @@
+<script lang="ts">
+  // NavItem is an entry of a Nav or NavEnd that isn't a HeaderLink: a button.
+  import type { Snippet } from 'svelte'
+
+  let { children }: { children?: Snippet } = $props()
+</script>
+[[if eq .Kit "bootstrap"]]
+<li class="nav-item">{@render children?.()}</li>
+[[- else if eq .Kit "pico"]]
+<li>{@render children?.()}</li>
+[[- else if eq .Kit "bulma"]]
+<div class="navbar-item">{@render children?.()}</div>
+[[- else]]
+{@render children?.()}
+[[- end]]

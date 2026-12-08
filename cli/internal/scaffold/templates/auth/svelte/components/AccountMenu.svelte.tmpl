@@ -6,7 +6,7 @@
   import { useT } from '../i18n'
   import { route } from '../routes'
   import NavLink from './NavLink.svelte'
-  import { LinkButton, PostButton } from './ui'
+  import { LinkButton, NavItem, PostButton } from './ui'
 
   const page = usePage()
   const t = useT()
@@ -15,8 +15,8 @@
 {#if page.props.user}
   <NavLink route="dashboard" label={page.props.user.name} />
   <NavLink route="settings" label={t('auth.settings.title')} />
-  <PostButton href={route('logout')} variant="ghost">{t('auth.dashboard.logout')}</PostButton>
+  <NavItem><PostButton href={route('logout')} variant="ghost">{t('auth.dashboard.logout')}</PostButton></NavItem>
 {:else}
   <NavLink route="login" label={t('auth.login.title')} />
-  <LinkButton href={route('register')} small>{t('auth.register.title')}</LinkButton>
+  <NavItem><LinkButton href={route('register')} small>{t('auth.register.title')}</LinkButton></NavItem>
 {/if}

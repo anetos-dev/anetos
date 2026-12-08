@@ -6,5 +6,5 @@ const { type = 'submit' } = defineProps<{ variant?: Variant; small?: boolean; fu
 </script>
 
 <template>
-  <button :type="type" :class="buttonClass(variant, false, small, full)"><slot /></button>
+  <button :type="type" :class="buttonClass(variant, false, small, full)"><slot /></button>[[if eq .Kit "none"]]{{ ' ' }}[[end]]
 </template>

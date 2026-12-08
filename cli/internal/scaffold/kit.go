@@ -66,12 +66,16 @@ func newKitRecord(kit string, files []KitFile) KitRecord {
 	return r
 }
 
-func (r KitRecord) file() KitFile {
+func (r KitRecord) file() KitFile { return r.fileAt(KitRecordFile) }
+
+// fileAt is the record as a file at rel: views/ui/css.json, or a
+// frontend's frontend/css.json.
+func (r KitRecord) fileAt(rel string) KitFile {
 	b, err := json.MarshalIndent(r, "", "\t") // map keys sorted: a stable file
 	if err != nil {
 		panic(err) // strings only
 	}
-	return KitFile{KitRecordFile, append(b, '\n')}
+	return KitFile{rel, append(b, '\n')}
 }
 
 // digest is a file's SHA-256 with its lines ending in \n: git on Windows
@@ -139,6 +143,7 @@ type KitChange struct {
 	Changed  []string // files that differed from what the old kit wrote, or weren't its: overwritten or removed with force
 	Own      []string // the app's own files in views/ui, left as they are
 	Others   []string // without a record: public/static's files that aren't the new kit's, left as they are
+	Manual   []string // a frontend's: what to change by hand in package.json and vite.config.ts
 }
 
 // ErrKitChanged is UseKit's error when kit files were changed since the

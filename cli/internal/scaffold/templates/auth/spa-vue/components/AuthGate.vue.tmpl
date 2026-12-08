@@ -3,7 +3,7 @@
 // make:auth) once the API has said who is logged in, or why it couldn't.
 import { loadUser, useAuth } from '../auth'
 import { useT } from '../i18n'
-import { Button, Flash, Narrow } from './ui'
+import { Button, Flash, Main, Narrow } from './ui'
 
 const t = useT()
 const { user, failure } = useAuth()
@@ -12,11 +12,11 @@ const reload = () => location.reload()
 </script>
 
 <template>
-  <main v-if="failure" class="container">
+  <Main v-if="failure">
     <Narrow>
       <Flash tone="error">{{ t('auth.spa.api_down', { error: failure }) }}</Flash>
       <Button type="button" @click="reload">{{ t('auth.spa.retry') }}</Button>
     </Narrow>
-  </main>
+  </Main>
   <slot v-else-if="user !== undefined" />
 </template>

@@ -49,7 +49,7 @@ needs to know ([Bundle JavaScript and CSS with Vite](vite.md#2-run-it)).
 | `routes/` | The routes: `web.go` has the `pages` group, `posts.go` the posts' routes |
 | `frontend/src/pages/` | The components: `Home.tsx`, `Posts/Index.tsx`… A page named `Posts/Index` in Go is `pages/Posts/Index.tsx` |
 | `frontend/src/Layout.tsx` | The header, nav and footer around every page |
-| `frontend/src/components/ui.tsx` | The starter theme's components: `PageHeader`, `Card`, `Field`, `Input`, `Button`, `Table`, `Pagination`… |
+| `frontend/src/components/ui.tsx` | The components, in the CSS framework's markup (the starter theme's, unless `--css` picked another): `PageHeader`, `Card`, `Field`, `Input`, `Button`, `Table`, `Pagination`… |
 | `frontend/src/i18n.ts` | `useT()` for the text of `locales/`, `useFormat()` for numbers and dates |
 | `frontend/src/types/` | Written by `go run . types`: `pages.ts` (the props), `routes.ts` (`route()`) |
 

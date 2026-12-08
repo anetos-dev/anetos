@@ -4,10 +4,10 @@
 // (the slot), then the footer, with links to the page in the app's other
 // languages once it has some. Its markup is components/ui's, styled by
 // theme.css.
-import { Link, usePage } from '@inertiajs/vue3'
+import { usePage } from '@inertiajs/vue3'
 import { watchEffect } from 'vue'
 import NavLink from './components/NavLink.vue'
-import { Flash } from './components/ui'
+import { Flash, Footer, Header, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'
 import { useT } from './i18n'
 import { route, setRoutePrefix } from './types/routes'
 
@@ -23,29 +23,24 @@ watchEffect(() => {
 </script>
 
 <template>
-  <header class="topbar">
-    <div class="container">
-      <Link class="brand" :href="route('home')">{{ page.props.appName }}</Link>
-      <nav class="nav" :aria-label="t('nav.label')">
-        <NavLink route="home" :label="t('nav.home')" />
-      </nav>
-      <div class="nav-end">
-        <!-- The account's links (go tool anetos make:auth adds them). -->
-      </div>
-    </div>
-  </header>
-  <main class="container">
+  <Header :brand="page.props.appName" :home="route('home')" :menu="t('nav.menu')">
+    <Nav :label="t('nav.label')">
+      <NavLink route="home" :label="t('nav.home')" />
+    </Nav>
+    <NavEnd>
+      <!-- The account's links (go tool anetos make:auth adds them). -->
+    </NavEnd>
+  </Header>
+  <Main>
     <Flash v-if="page.props.notice">{{ page.props.notice }}</Flash>
     <slot />
-  </main>
-  <footer class="site-footer">
-    <div class="container">
-      <p>{{ page.props.appName }}</p>
-      <!-- Plain links: a whole page load, as the URL may be another
-           origin's (APP_LOCALE_STRATEGY=subdomain). -->
-      <nav v-if="page.props.languages.length" class="languages" :aria-label="t('nav.languages')">
-        <a v-for="l in page.props.languages" :key="l.locale" :href="l.url" :hreflang="l.locale" :lang="l.locale">{{ l.name }}</a>
-      </nav>
-    </div>
-  </footer>
+  </Main>
+  <Footer>
+    <p>{{ page.props.appName }}</p>
+    <!-- Plain links: a whole page load, as the URL may be another
+         origin's (APP_LOCALE_STRATEGY=subdomain). -->
+    <Languages v-if="page.props.languages.length" :label="t('nav.languages')">
+      <LanguageLink v-for="l in page.props.languages" :key="l.locale" :href="l.url" :locale="l.locale" :name="l.name" />
+    </Languages>
+  </Footer>
 </template>

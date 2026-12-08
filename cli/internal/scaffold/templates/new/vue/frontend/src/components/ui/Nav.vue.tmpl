@@ -1,0 +1,14 @@
+<script setup lang="ts">
+// Nav is the header's links (HeaderLink), named label for screen readers.
+defineProps<{ label: string }>()
+</script>
+
+<template>
+  <nav[[.Cls "nav"]] :aria-label="label">
+[[- if or (eq .Kit "pico") (eq .Kit "bootstrap")]]
+    <ul[[.Cls "nav-list"]]><slot /></ul>
+[[- else]]
+    <slot />
+[[- end]]
+  </nav>
+</template>

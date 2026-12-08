@@ -6,7 +6,7 @@ import { usePage } from '@inertiajs/vue3'
 import { useT } from '../i18n'
 import { route } from '../types/routes'
 import NavLink from './NavLink.vue'
-import { LinkButton, PostButton } from './ui'
+import { LinkButton, NavItem, PostButton } from './ui'
 
 const page = usePage()
 const t = useT()
@@ -16,10 +16,10 @@ const t = useT()
   <template v-if="page.props.user">
     <NavLink route="dashboard" :label="page.props.user.name" />
     <NavLink route="settings" :label="t('auth.settings.title')" />
-    <PostButton :href="route('logout')" variant="ghost">{{ t('auth.dashboard.logout') }}</PostButton>
+    <NavItem><PostButton :href="route('logout')" variant="ghost">{{ t('auth.dashboard.logout') }}</PostButton></NavItem>
   </template>
   <template v-else>
     <NavLink route="login" :label="t('auth.login.title')" />
-    <LinkButton :href="route('register')" small>{{ t('auth.register.title') }}</LinkButton>
+    <NavItem><LinkButton :href="route('register')" small>{{ t('auth.register.title') }}</LinkButton></NavItem>
   </template>
 </template>

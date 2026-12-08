@@ -273,15 +273,24 @@ var spaKits = map[string]spaKit{
 
 // svelteUI are the Svelte stack's components the Svelte SPA takes: all
 // but PostButton, which sends a request with Inertia.
-var svelteUI = func() []string {
+var svelteUI = spaUI("svelte", ".svelte")
+
+// spaUI are the files of an Inertia stack's components/ui folder
+// (relative to its frontend, without .tmpl) but PostButton.
+func spaUI(framework, ext string) []string {
 	var ui []string
-	for _, n := range []string{"Actions", "ActionsCell", "AuthCard", "Badge", "Button", "Card", "CardHeader", "Checkbox", "Cluster",
-		"Detail", "Details", "Empty", "Field", "Flash", "Input", "LinkButton", "Multiline", "Narrow", "Note", "PageHeader",
-		"Pagination", "Select", "SROnly", "Stack", "Table", "Textarea", "Title"} {
-		ui = append(ui, "src/components/ui/"+n+".svelte")
+	root := "templates/new/" + framework + "/frontend/"
+	err := fs.WalkDir(templates, root+"src/components/ui", func(src string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && path.Base(src) != "PostButton"+ext+".tmpl" {
+			ui = append(ui, strings.TrimSuffix(strings.TrimPrefix(src, root), ".tmpl"))
+		}
+		return err
+	})
+	if err != nil {
+		panic(err) // the embedded files
 	}
-	return append(ui, "src/components/ui/index.ts", "src/components/ui/look.ts")
-}()
+	return ui
+}
 
 // uiDir is the SPA's components, as the agent files name them: a file
 // (src/components/ui.tsx), or a folder of them (src/components/ui/).
@@ -300,15 +309,7 @@ func (k spaKit) uiFile(src string) string {
 
 // vueUI are the Vue stack's components the Vue SPA takes: all but
 // PostButton, which sends a request with Inertia.
-var vueUI = func() []string {
-	var ui []string
-	for _, n := range []string{"Actions", "ActionsCell", "AuthCard", "Badge", "Button", "Card", "CardHeader", "Checkbox", "Cluster",
-		"Detail", "Details", "Empty", "Field", "Flash", "Input", "LinkButton", "Multiline", "Narrow", "Note", "PageHeader",
-		"Pagination", "Select", "SROnly", "Stack", "Table", "Textarea"} {
-		ui = append(ui, "src/components/ui/"+n+".vue")
-	}
-	return append(ui, "src/components/ui/index.ts", "src/components/ui/look.ts")
-}()
+var vueUI = spaUI("vue", ".vue")
 
 // vueMountLine is the Vue SPA's main.ts line that mounts the app, which
 // make:auth's guardRoutes goes before.
@@ -510,11 +511,11 @@ func addSPAPages(root string, d crudData) ([]string, error) {
 			if strings.Contains(s, link) {
 				return s, true
 			}
-			header, _, ok := strings.Cut(s, "</nav>")
-			if !ok {
+			end := frontNavEnd(s)
+			if end < 0 {
 				return "", false
 			}
-			all := k.navLinkLine.FindAllStringSubmatchIndex(header, -1)
+			all := k.navLinkLine.FindAllStringSubmatchIndex(s[:end], -1)
 			if all == nil {
 				return "", false
 			}

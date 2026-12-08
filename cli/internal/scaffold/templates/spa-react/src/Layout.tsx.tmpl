@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { Link, NavLink as RouterNavLink, Outlet, useLocation } from 'react-router'
-import { Flash } from './components/ui'
+import { Outlet, useLocation } from 'react-router'
+import { Flash, Footer, Header, HeaderLink, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'
 import { useI18n, useT } from './i18n'
 import { localeNames, locales } from './types/messages'
 
@@ -16,48 +16,39 @@ export default function Layout() {
   const notice: string | undefined = location.state?.notice
   return (
     <>
-      <header className="topbar">
-        <div className="container">
-          <Link className="brand" to="/">
-            [[.Title]]
-          </Link>
-          <nav className="nav" aria-label={t('nav.label')}>
-            <NavLink to="/" label={t('nav.home')} />
-          </nav>
-          <div className="nav-end">
-            {/* The account's links (go tool anetos make:auth adds them). */}
-          </div>
-        </div>
-      </header>
-      <main className="container">
+      <Header brand="[[.Title]]" home="/" menu={t('nav.menu')}>
+        <Nav label={t('nav.label')}>
+          <NavLink to="/" label={t('nav.home')} />
+        </Nav>
+        <NavEnd>
+          {/* The account's links (go tool anetos make:auth adds them). */}
+        </NavEnd>
+      </Header>
+      <Main>
         {notice && <Flash>{notice}</Flash>}
         <Outlet />
-      </main>
-      <footer className="site-footer">
-        <div className="container">
-          <p>[[.Title]]</p>
-          {locales.length > 1 && (
-            <nav className="languages" aria-label={t('nav.languages')}>
-              {locales
-                .filter((l) => l !== locale)
-                .map((l) => (
-                  <a
-                    key={l}
-                    href={location.pathname + location.search}
-                    hrefLang={l}
-                    lang={l}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      setLocale(l)
-                    }}
-                  >
-                    {localeNames[l]}
-                  </a>
-                ))}
-            </nav>
-          )}
-        </div>
-      </footer>
+      </Main>
+      <Footer>
+        <p>[[.Title]]</p>
+        {locales.length > 1 && (
+          <Languages label={t('nav.languages')}>
+            {locales
+              .filter((l) => l !== locale)
+              .map((l) => (
+                <LanguageLink
+                  key={l}
+                  href={location.pathname + location.search}
+                  locale={l}
+                  name={localeNames[l]}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    setLocale(l)
+                  }}
+                />
+              ))}
+          </Languages>
+        )}
+      </Footer>
     </>
   )
 }
@@ -65,11 +56,9 @@ export default function Layout() {
 // NavLink links to a page of the app, marked as the current page
 // (aria-current) when the URL is its path or under it.
 export function NavLink({ to, label }: { to: string; label: string }) {
-  return (
-    <RouterNavLink to={to} end={to === '/'}>
-      {label}
-    </RouterNavLink>
-  )
+  const path = useLocation().pathname
+  const current = path === to || (to !== '/' && path.startsWith(to + '/'))
+  return <HeaderLink href={to} label={label} current={current} />
 }
 
 /** useTitle sets the browser's title: the page's, then the app's name. */

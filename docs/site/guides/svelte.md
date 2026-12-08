@@ -49,7 +49,7 @@ needs to know ([Bundle JavaScript and CSS with Vite](vite.md#2-run-it)).
 | `routes/` | The routes: `web.go` has the `pages` group, `posts.go` the posts' routes |
 | `frontend/src/pages/` | The components: `Home.svelte`, `Posts/Index.svelte`… A page named `Posts/Index` in Go is `pages/Posts/Index.svelte` |
 | `frontend/src/Layout.svelte` | The header, nav and footer around every page; `components/NavLink.svelte`, a link marked when it's the current page |
-| `frontend/src/components/ui/` | The starter theme's components, a file each, all exported by `index.ts`: `PageHeader`, `Card`, `Field`, `Input`, `Button`, `Table`, `Pagination`, and `Title` for the page's title… |
+| `frontend/src/components/ui/` | The components, in the CSS framework's markup (the starter theme's, unless `--css` picked another), a file each, all exported by `index.ts`: `PageHeader`, `Card`, `Field`, `Input`, `Button`, `Table`, `Pagination`, and `Title` for the page's title… |
 | `frontend/src/i18n.ts` | `useT()` for the text of `locales/`, `useFormat()` for numbers and dates |
 | `frontend/src/types/` | Written by `go run . types`: `pages.ts` (the props), `routes.ts` (the routes) |
 | `frontend/src/routes.ts` | `route()` for the pages: the routes, with the current locale's prefix first |

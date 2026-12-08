@@ -1,0 +1,15 @@
+<script setup lang="ts">
+// NavEnd is the end of the header: the account's links and buttons.
+</script>
+
+<template>
+[[- if eq .Kit "bootstrap"]]
+  <ul class="[[.C "nav-end"]]"><slot /></ul>
+[[- else if eq .Kit "pico"]]
+  <div class="nav-end">
+    <ul><slot /></ul>
+  </div>
+[[- else]]
+  <div[[.Cls "nav-end"]]><slot /></div>
+[[- end]]
+</template>

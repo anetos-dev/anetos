@@ -1,0 +1,200 @@
+[[define "kit-look"]][[$x := ""]][[if ne .Framework "react"]][[$x = "export "]][[end -]]
+/** A button's look: primary (the default), secondary, danger or ghost. */
+export type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
+/** A badge's or a message's color. */
+export type Tone = 'neutral' | 'success' | 'warning' | 'error' | 'info'
+/** A form control's kind. */
+type Control = 'input' | 'textarea' | 'select' | 'check'
+[[- if eq .Kit "anetos"]]
+
+/** buttonClass is a button's classes; link for a link that looks like one. */
+[[$x]]function buttonClass(variant: Variant = 'primary', link = false, small = false, full = false): string | undefined {
+  const c = [link && 'button', variant !== 'primary' && variant, small && 'small', full && 'full'].filter(Boolean)
+  return c.length ? c.join(' ') : undefined
+}
+
+// tone is a tone's class, after the component's.
+function tone(t: Tone, flash: boolean): string {
+  if (t === 'neutral') return ''
+  if (t === 'error') return flash ? ' error' : ' danger'
+  return ' ' + t
+}
+
+/** badgeClass is a badge's classes in a tone's color. */
+[[$x]]function badgeClass(t: Tone): string {
+  return 'badge' + tone(t, false)
+}
+
+/** flashClass is a message's classes in a tone's color. */
+[[$x]]function flashClass(t: Tone): string {
+  return 'flash cluster' + tone(t, true)
+}
+
+/** controlClass is a form control's classes: the theme styles them as they are. */
+[[$x]]function controlClass(_kind: Control, _invalid: boolean): string | undefined {
+  return undefined
+}
+[[- else if eq .Kit "none"]]
+
+// Plain HTML: no classes. Give these your CSS's classes to style the
+// components.
+
+/** buttonClass is a button's classes; link for a link that looks like one. */
+[[$x]]function buttonClass(_variant: Variant = 'primary', _link = false, _small = false, _full = false): string | undefined {
+  return undefined
+}
+
+/** badgeClass is a badge's classes in a tone's color. */
+[[$x]]function badgeClass(_tone: Tone): string | undefined {
+  return undefined
+}
+
+/** flashClass is a message's classes in a tone's color. */
+[[$x]]function flashClass(_tone: Tone): string | undefined {
+  return undefined
+}
+
+/** controlClass is a form control's classes. */
+[[$x]]function controlClass(_kind: Control, _invalid: boolean): string | undefined {
+  return undefined
+}
+[[- else if eq .Kit "pico"]]
+
+/** buttonClass is a button's classes (a link that looks like one has role="button"). */
+[[$x]]function buttonClass(variant: Variant = 'primary', _link = false, small = false, full = false): string | undefined {
+  const c = [variant !== 'primary' && variant, small && 'small', full && 'full'].filter(Boolean)
+  return c.length ? c.join(' ') : undefined
+}
+
+// tone is a tone's class, after the component's.
+function tone(t: Tone): string {
+  if (t === 'neutral') return ''
+  return ' ' + (t === 'error' ? 'danger' : t)
+}
+
+/** badgeClass is a badge's classes in a tone's color. */
+[[$x]]function badgeClass(t: Tone): string {
+  return 'badge' + tone(t)
+}
+
+/** flashClass is a message's classes in a tone's color. */
+[[$x]]function flashClass(t: Tone): string {
+  return 'flash' + tone(t)
+}
+
+/** controlClass is a form control's classes: Pico styles them as they are, aria-invalid too. */
+[[$x]]function controlClass(_kind: Control, _invalid: boolean): string | undefined {
+  return undefined
+}
+[[- else if eq .Kit "bootstrap"]]
+
+/** buttonClass is a button's classes; link for a link that looks like one. */
+[[$x]]function buttonClass(variant: Variant = 'primary', _link = false, small = false, full = false): string {
+  const looks = { primary: 'btn-primary', secondary: 'btn-outline-secondary', danger: 'btn-danger', ghost: 'btn-link' }
+  return ['btn', looks[variant], small && 'btn-sm', full && 'w-100'].filter(Boolean).join(' ')
+}
+
+// color is a tone's color in Bootstrap's classes (text-bg-…, alert-…).
+function color(t: Tone): string {
+  return { neutral: 'secondary', success: 'success', warning: 'warning', error: 'danger', info: 'info' }[t]
+}
+
+/** badgeClass is a badge's classes in a tone's color. */
+[[$x]]function badgeClass(t: Tone): string {
+  return 'badge text-bg-' + color(t)
+}
+
+/** flashClass is a message's classes in a tone's color. */
+[[$x]]function flashClass(t: Tone): string {
+  return 'alert alert-' + color(t) + ' d-flex flex-wrap align-items-center gap-2'
+}
+
+/** controlClass is a form control's classes, is-invalid when its field failed validation. */
+[[$x]]function controlClass(kind: Control, invalid: boolean): string {
+  const base = { input: 'form-control', textarea: 'form-control', select: 'form-select', check: 'form-check-input' }[kind]
+  return invalid ? base + ' is-invalid' : base
+}
+[[- else if eq .Kit "bulma"]]
+
+/** buttonClass is a button's classes; link for a link that looks like one. */
+[[$x]]function buttonClass(variant: Variant = 'primary', _link = false, small = false, full = false): string {
+  const looks = { primary: 'is-primary', secondary: '', danger: 'is-danger', ghost: 'is-ghost' }
+  return ['button', looks[variant], small && 'is-small', full && 'is-fullwidth'].filter(Boolean).join(' ')
+}
+
+// color is a tone's color in Bulma's classes, after the component's.
+function color(t: Tone): string {
+  return { neutral: '', success: ' is-success', warning: ' is-warning', error: ' is-danger', info: ' is-info' }[t]
+}
+
+/** badgeClass is a badge's classes in a tone's color. */
+[[$x]]function badgeClass(t: Tone): string {
+  return 'tag' + color(t)
+}
+
+/** flashClass is a message's classes in a tone's color. */
+[[$x]]function flashClass(t: Tone): string {
+  return 'notification is-light is-flex is-flex-wrap-wrap is-align-items-center is-gap-2' + color(t)
+}
+
+/**
+ * controlClass is a form control's classes, is-danger when its field
+ * failed validation; a select's are its wrapper's.
+ */
+[[$x]]function controlClass(kind: Control, invalid: boolean): string | undefined {
+  const base = { input: 'input', textarea: 'textarea', select: 'select is-fullwidth', check: '' }[kind]
+  if (!base) return undefined
+  return invalid ? base + ' is-danger' : base
+}
+[[- else if eq .Kit "tailwind"]]
+
+/** buttonClass is a button's classes; link for a link that looks like one. */
+[[$x]]function buttonClass(variant: Variant = 'primary', _link = false, small = false, full = false): string {
+  const c = [
+    'inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg font-medium transition-colors hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50',
+  ]
+  if (variant === 'ghost') c.push('p-0 text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100')
+  else if (small) c.push('px-2.5 py-1 text-xs')
+  else c.push('px-4 py-2 text-sm')
+  if (variant === 'secondary') {
+    c.push('border border-zinc-300 bg-white text-zinc-800 shadow-xs hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800')
+  } else if (variant === 'danger') {
+    c.push('bg-red-600 text-white shadow-xs hover:bg-red-700')
+  } else if (variant === 'primary') {
+    c.push('bg-accent text-on-accent shadow-xs hover:bg-accent-hover')
+  }
+  if (full) c.push('w-full')
+  return c.join(' ')
+}
+
+/** badgeClass is a badge's classes in a tone's color. */
+[[$x]]function badgeClass(t: Tone): string {
+  const tones = {
+    neutral: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    success: 'bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300',
+    warning: 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300',
+    error: 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300',
+    info: 'bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300',
+  }
+  return 'inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ' + tones[t]
+}
+
+/** flashClass is a message's classes in a tone's color. */
+[[$x]]function flashClass(t: Tone): string {
+  const tones = {
+    neutral: 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900',
+    success: 'border-green-200 bg-green-50 text-green-900 dark:border-green-900 dark:bg-green-950 dark:text-green-200',
+    warning: 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200',
+    error: 'border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200',
+    info: 'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200',
+  }
+  return 'mb-6 flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm [&>p]:m-0 ' + tones[t]
+}
+
+/** controlClass is a form control's classes (aria-invalid colors an invalid one). */
+[[$x]]function controlClass(kind: Control, _invalid: boolean): string | undefined {
+  if (kind === 'check') return undefined
+  return 'block w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs placeholder:text-zinc-500 focus:border-accent focus:outline-2 focus:outline-accent/50 aria-invalid:border-red-500 aria-invalid:focus:outline-red-500/30 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'
+}
+[[- end]]
+[[- end]]

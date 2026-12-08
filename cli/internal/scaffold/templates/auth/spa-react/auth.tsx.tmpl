@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 import { api, errorText, isStatus } from './api'
-import { Button, Flash, Narrow } from './components/ui'
+import { Button, Flash, Main, Narrow } from './components/ui'
 import { useT } from './i18n'
 import type { UserResponse } from './types/api'
 
@@ -31,14 +31,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
   if (failure) {
     return (
-      <main className="container">
+      <Main>
         <Narrow>
           <Flash tone="error">{t('auth.spa.api_down', { error: failure })}</Flash>
           <Button type="button" onClick={() => location.reload()}>
             {t('auth.spa.retry')}
           </Button>
         </Narrow>
-      </main>
+      </Main>
     )
   }
   if (user === undefined) return null

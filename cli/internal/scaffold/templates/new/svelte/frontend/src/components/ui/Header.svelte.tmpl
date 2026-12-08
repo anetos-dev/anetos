@@ -1,0 +1,59 @@
+<script lang="ts">
+  // Header is the top of every page: the app's name, linking to home,
+  // then its children (a Nav, and a NavEnd with the account's links)[[if or (eq .Kit "bootstrap") (eq .Kit "bulma")]],
+  // behind a menu button (named menu) on a small screen[[end]].
+[[- if not .SPA]]
+  import { Link } from '@inertiajs/svelte'
+[[- end]]
+  import type { Snippet } from 'svelte'
+
+  let { brand, home, [[if or (eq .Kit "bootstrap") (eq .Kit "bulma")]]menu, [[end]]children }: { brand: string; home: string; menu: string; children?: Snippet } =
+    $props()
+[[- if or (eq .Kit "bootstrap") (eq .Kit "bulma")]]
+  let open = $state(false)
+  // A link or a button of the menu closes it.
+  const close = (e: MouseEvent) => {
+    if ((e.target as Element).closest('a, button')) open = false
+  }
+[[- end]]
+</script>
+[[if eq .Kit "bootstrap"]]
+<header class="[[.C "header"]]">
+  <div class="[[.C "header-inner"]]">
+    [[if .SPA]]<a class="[[.C "brand"]]" href={home}>{brand}</a>[[else]]{#key home}<Link class="[[.C "brand"]]" href={home}>{brand}</Link>{/key}[[end]]
+    <button class="navbar-toggler" type="button" aria-controls="navbar" aria-expanded={open} aria-label={menu} onclick={() => (open = !open)}>
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class={['collapse navbar-collapse', { show: open }]} id="navbar" onclick={close}>{@render children?.()}</div>
+  </div>
+</header>
+[[- else if eq .Kit "bulma"]]
+<header class="[[.C "header"]]">
+  <div class="[[.C "header-inner"]]">
+    <div class="[[.C "header-brand"]]">
+      [[if .SPA]]<a class="[[.C "brand"]]" href={home}>{brand}</a>[[else]]{#key home}<Link class="[[.C "brand"]]" href={home}>{brand}</Link>{/key}[[end]]
+      <button type="button" class={['navbar-burger', { 'is-active': open }]} aria-label={menu} aria-expanded={open} aria-controls="navbar" onclick={() => (open = !open)}>
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+        <span aria-hidden="true"></span>
+      </button>
+    </div>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class={['navbar-menu', { 'is-active': open }]} id="navbar" onclick={close}>{@render children?.()}</div>
+  </div>
+</header>
+[[- else if eq .Kit "none"]]
+<header>
+  [[if .SPA]]<a href={home}>{brand}</a>[[else]]{#key home}<Link href={home}>{brand}</Link>{/key}[[end]]
+  {@render children?.()}
+</header>
+[[- else]]
+<header[[.Cls "header"]]>
+  <div[[.Cls "header-inner"]]>
+    [[if .SPA]]<a[[.Cls "brand"]] href={home}>{brand}</a>[[else]]{#key home}<Link[[.Cls "brand"]] href={home}>{brand}</Link>{/key}[[end]]
+    {@render children?.()}
+  </div>
+</header>
+[[- end]]

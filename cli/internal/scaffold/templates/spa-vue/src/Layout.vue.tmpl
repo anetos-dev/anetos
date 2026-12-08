@@ -4,9 +4,9 @@
 // links to the app's other languages once it has some. Its markup is
 // components/ui's, styled by theme.css.
 import { computed } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterView, useRoute } from 'vue-router'
 import NavLink from './components/NavLink.vue'
-import { Flash } from './components/ui'
+import { Flash, Footer, Header, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'
 import { useI18n, useT } from './i18n'
 import { useNotice } from './notice'
 import { localeNames, locales } from './types/messages'
@@ -19,27 +19,22 @@ const others = computed(() => locales.filter((l) => l !== locale.value))
 </script>
 
 <template>
-  <header class="topbar">
-    <div class="container">
-      <RouterLink class="brand" to="/">[[.Title]]</RouterLink>
-      <nav class="nav" :aria-label="t('nav.label')">
-        <NavLink to="/" :label="t('nav.home')" />
-      </nav>
-      <div class="nav-end">
-        <!-- The account's links (go tool anetos make:auth adds them). -->
-      </div>
-    </div>
-  </header>
-  <main class="container">
+  <Header brand="[[.Title]]" home="/" :menu="t('nav.menu')">
+    <Nav :label="t('nav.label')">
+      <NavLink to="/" :label="t('nav.home')" />
+    </Nav>
+    <NavEnd>
+      <!-- The account's links (go tool anetos make:auth adds them). -->
+    </NavEnd>
+  </Header>
+  <Main>
     <Flash v-if="notice">{{ notice }}</Flash>
     <RouterView />
-  </main>
-  <footer class="site-footer">
-    <div class="container">
-      <p>[[.Title]]</p>
-      <nav v-if="others.length" class="languages" :aria-label="t('nav.languages')">
-        <a v-for="l in others" :key="l" :href="route.fullPath" :hreflang="l" :lang="l" @click.prevent="setLocale(l)">{{ localeNames[l] }}</a>
-      </nav>
-    </div>
-  </footer>
+  </Main>
+  <Footer>
+    <p>[[.Title]]</p>
+    <Languages v-if="others.length" :label="t('nav.languages')">
+      <LanguageLink v-for="l in others" :key="l" :href="route.fullPath" :locale="l" :name="localeNames[l]" @click.prevent="setLocale(l)" />
+    </Languages>
+  </Footer>
 </template>

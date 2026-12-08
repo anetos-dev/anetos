@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // NavLink links to a named route, marked as the current page when the
 // page's path (its URL without the query) is the route's or under it.
-import { Link, usePage } from '@inertiajs/vue3'
+import { usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
 import { route, type PlainRouteName } from '../types/routes'
+import { HeaderLink } from './ui'
 
 const props = defineProps<{ route: PlainRouteName; label: string }>()
 const page = usePage()
@@ -20,5 +21,5 @@ const current = computed(() => {
 </script>
 
 <template>
-  <Link :href="href" :aria-current="current ? 'page' : undefined">{{ label }}</Link>
+  <HeaderLink :href="href" :label="label" :current="current" />
 </template>

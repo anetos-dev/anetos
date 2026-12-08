@@ -1,0 +1,13 @@
+<script lang="ts">
+  // Main is the page's own content.
+  import type { Snippet } from 'svelte'
+
+  let { children }: { children?: Snippet } = $props()
+</script>
+[[if eq .Kit "bulma"]]
+<main class="[[.C "main"]]">
+  <div class="[[.C "main-inner"]]">{@render children?.()}</div>
+</main>
+[[- else]]
+<main[[.Cls "main"]]>{@render children?.()}</main>
+[[- end]]

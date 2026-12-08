@@ -3,11 +3,19 @@
 import { useControl } from './look'
 
 defineProps<{ options: { value: string; label: string }[]; selected?: string }>()
-const control = useControl()
+const control = useControl('select')
 </script>
 
 <template>
+[[- if eq .Kit "bulma"]]
+  <div :class="control.class">
+    <select v-bind="{ ...control, class: undefined }">
+      <option v-for="o in options" :key="o.value" :value="o.value" :selected="o.value === selected">{{ o.label }}</option>
+    </select>
+  </div>
+[[- else]]
   <select v-bind="control">
     <option v-for="o in options" :key="o.value" :value="o.value" :selected="o.value === selected">{{ o.label }}</option>
   </select>
+[[- end]]
 </template>

@@ -37,7 +37,7 @@ func TestSPAFrontendRules(t *testing.T) {
 	if _, err := Create(Project{Dir: web, DB: "sqlite"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AddSPA(web, "react"); !errors.Is(err, ErrNotAPI) {
+	if _, err := AddSPA(web, "react", ""); !errors.Is(err, ErrNotAPI) {
 		t.Errorf("AddSPA in a web project: %v", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestSPAScaffold(t *testing.T) {
 	if theme := read(t, filepath.Join(dir, "frontend", "src", "theme.css")); !strings.Contains(theme, "src/main.tsx") {
 		t.Errorf("theme.css:\n%.400s", theme)
 	}
-	if _, err := AddSPA(dir, "react"); !errors.Is(err, ErrHasFrontend) {
+	if _, err := AddSPA(dir, "react", ""); !errors.Is(err, ErrHasFrontend) {
 		t.Errorf("AddSPA twice: %v", err)
 	}
 	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -132,7 +132,7 @@ func TestSPAScaffold(t *testing.T) {
 		t.Errorf("make:crud: %+v", cres)
 	}
 	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.tsx")); !strings.Contains(layout,
-		"            <NavLink to=\"/\" label={t('nav.home')} />\n            <NavLink to=\"/tasks\" label={t('tasks.title')} />\n") {
+		"          <NavLink to=\"/\" label={t('nav.home')} />\n          <NavLink to=\"/tasks\" label={t('tasks.title')} />\n") {
 		t.Errorf("Layout.tsx:\n%s", layout)
 	}
 	if index := read(t, filepath.Join(dir, "frontend", "src", "pages", "Tasks", "Index.tsx")); !strings.Contains(index, "api.tasks.index({ page: number, sort })") ||
@@ -204,7 +204,7 @@ func TestSPAScaffoldVue(t *testing.T) {
 		!strings.Contains(src, "import TwoFactor from './pages/Auth/TwoFactor.vue'\n") {
 		t.Errorf("router.ts:\n%s", src)
 	}
-	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.vue")); !strings.Contains(layout, "        <AccountMenu />\n") ||
+	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.vue")); !strings.Contains(layout, "    <NavEnd>\n      <AccountMenu />\n") ||
 		!strings.Contains(layout, "import AccountMenu from './components/AccountMenu.vue'\n") {
 		t.Errorf("Layout.vue:\n%s", layout)
 	}
@@ -216,7 +216,7 @@ func TestSPAScaffoldVue(t *testing.T) {
 		t.Errorf("make:crud: %+v", cres)
 	}
 	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.vue")); !strings.Contains(layout,
-		"        <NavLink to=\"/\" :label=\"t('nav.home')\" />\n        <NavLink to=\"/tasks\" :label=\"t('tasks.title')\" />\n") {
+		"      <NavLink to=\"/\" :label=\"t('nav.home')\" />\n      <NavLink to=\"/tasks\" :label=\"t('tasks.title')\" />\n") {
 		t.Errorf("Layout.vue:\n%s", layout)
 	}
 	if src := read(t, router); !strings.Contains(src, "      { path: 'tasks/:id/edit', component: TasksForm },\n      { path: ':path(.*)*', component: NotFound },\n") ||
@@ -299,7 +299,7 @@ func TestSPAScaffoldSvelte(t *testing.T) {
 		t.Errorf("make:auth: %+v", res)
 	}
 	layout := filepath.Join(dir, "frontend", "src", "routes", "+layout.svelte")
-	if l := read(t, layout); !strings.Contains(l, "      <div class=\"nav-end\">\n        <AccountMenu />\n") ||
+	if l := read(t, layout); !strings.Contains(l, "    <NavEnd>\n      <AccountMenu />\n") ||
 		!strings.Contains(l, "  import AccountMenu from '#lib/components/AccountMenu.svelte'\n") {
 		t.Errorf("+layout.svelte:\n%s", l)
 	}
@@ -319,7 +319,7 @@ func TestSPAScaffoldSvelte(t *testing.T) {
 		t.Errorf("make:crud: %+v", cres)
 	}
 	if l := read(t, layout); !strings.Contains(l,
-		"        <NavLink to=\"/\" label={t('nav.home')} />\n        <NavLink to=\"/shopping-items\" label={t('shopping_items.title')} />\n") {
+		"      <NavLink to=\"/\" label={t('nav.home')} />\n      <NavLink to=\"/shopping-items\" label={t('shopping_items.title')} />\n") {
 		t.Errorf("+layout.svelte:\n%s", l)
 	}
 	// A layout without the NavLink lines: the link is for the app to add.
@@ -384,7 +384,7 @@ func TestSPAWithRegister(t *testing.T) {
 	if err := os.WriteFile(mainGo, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := AddSPA(dir, "react")
+	res, err := AddSPA(dir, "react", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestSPAAuthVueManual(t *testing.T) {
 	if len(res.SPAManual) != 2 || !strings.Contains(res.SPAManual[0], "guardRoutes(router)") || !strings.Contains(res.SPAManual[1], "<AuthGate>") {
 		t.Errorf("manual: %q", res.SPAManual)
 	}
-	if l := read(t, layout); !strings.Contains(l, "        <AccountMenu />\r\n") || strings.Contains(strings.ReplaceAll(l, "\r\n", ""), "\n") {
+	if l := read(t, layout); !strings.Contains(l, "      <AccountMenu />\r\n") || strings.Contains(strings.ReplaceAll(l, "\r\n", ""), "\n") {
 		t.Errorf("Layout.vue:\n%q", l)
 	}
 	if r := read(t, filepath.Join(src, "router.ts")); !strings.Contains(r, "component: Login, meta: { guest: true }") {

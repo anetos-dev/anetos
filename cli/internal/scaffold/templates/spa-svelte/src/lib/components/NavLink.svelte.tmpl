@@ -2,9 +2,10 @@
   // NavLink links to a page of the app, marked as the current page
   // (aria-current) when the URL is its path or under it.
   import { page } from '$app/state'
+  import { HeaderLink } from './ui/index.js'
 
   let { to, label }: { to: string; label: string } = $props()
   const current = $derived(page.url.pathname === to || (to !== '/' && page.url.pathname.startsWith(to + '/')))
 </script>
 
-<a href={to} aria-current={current ? 'page' : undefined}>{label}</a>
+<HeaderLink href={to} {label} {current} />

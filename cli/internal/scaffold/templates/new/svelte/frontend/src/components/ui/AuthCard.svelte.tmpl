@@ -4,8 +4,21 @@
 
   let { title, children }: { title: string; children?: Snippet } = $props()
 </script>
-
-<div class="card auth-card">
-  <h1>{title}</h1>
+[[if eq .Kit "pico"]]
+<article class="[[.C "auth-card"]]">
+  <header><h1>{title}</h1></header>
   {@render children?.()}
+</article>
+[[- else if eq .Kit "bootstrap"]]
+<div class="[[.C "auth-card"]]">
+  <div class="[[.C "auth-card-body"]]">
+    <h1 class="[[.C "auth-card-title"]]">{title}</h1>
+    {@render children?.()}
+  </div>
 </div>
+[[- else]]
+<[[if eq .Kit "none"]]section[[else]]div[[end]][[.Cls "auth-card"]]>
+  <h1[[.Cls "auth-card-title"]]>{title}</h1>
+  {@render children?.()}
+</[[if eq .Kit "none"]]section[[else]]div[[end]]>
+[[- end]]

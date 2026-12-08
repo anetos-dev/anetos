@@ -1,0 +1,15 @@
+<script setup lang="ts">
+// NavItem is an entry of a Nav or NavEnd that isn't a HeaderLink: a button.
+</script>
+
+<template>
+[[- if eq .Kit "bootstrap"]]
+  <li class="nav-item"><slot /></li>
+[[- else if eq .Kit "pico"]]
+  <li><slot /></li>
+[[- else if eq .Kit "bulma"]]
+  <div class="navbar-item"><slot /></div>
+[[- else]]
+  <slot />
+[[- end]]
+</template>

@@ -1,0 +1,14 @@
+<script setup lang="ts">
+// Languages is the footer's links to the app's other languages (LanguageLink), named label.
+defineProps<{ label: string }>()
+</script>
+
+<template>
+  <nav[[.Cls "languages"]] :aria-label="label">
+[[- if eq .Kit "bootstrap"]]
+    <ul class="[[.C "languages-list"]]"><slot /></ul>
+[[- else]]
+    <slot />
+[[- end]]
+  </nav>
+</template>

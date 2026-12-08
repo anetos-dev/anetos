@@ -264,7 +264,8 @@ func TestEmbedsBuild(t *testing.T) {
 
 // Every test that needs Node (ANETOS_TEST_NODE) is one the Makefile's
 // test-frontend runs (FRONTEND_TESTS, CI's frontend job), which skips the
-// others: one it didn't list would run nowhere (design D380).
+// others, or test-kits' (CI's kits job): one neither listed would run
+// nowhere (design D380, D412).
 func TestFrontendTestsListed(t *testing.T) {
 	makefile := read(t, filepath.Join("..", "..", "..", "Makefile"))
 	m := regexp.MustCompile(`(?m)^FRONTEND_TESTS = \^\(([^)]*)\)\$\$$`).FindStringSubmatch(makefile)
@@ -272,6 +273,11 @@ func TestFrontendTestsListed(t *testing.T) {
 		t.Fatal("the Makefile has no FRONTEND_TESTS = ^(…)$$ line")
 	}
 	listed := strings.Split(m[1], "|")
+	kits := regexp.MustCompile(`-run '\^(\w+)\$\$/\^\$\(KITS_FRAMEWORK\)`).FindStringSubmatch(makefile)
+	if kits == nil {
+		t.Fatal("the Makefile's test-kits runs no -run '^Test…$$/^$(KITS_FRAMEWORK)…' test")
+	}
+	listed = append(listed, kits[1])
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {
 		t.Fatal(err)

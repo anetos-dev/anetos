@@ -1,13 +1,18 @@
-// The pages' building blocks: the starter theme's markup (theme.css), as
-// the web stack's views/ui writes it. Pages use these rather than
-// classes of their own, so the look stays in one place.
+// The pages' building blocks, as the web stack's views/ui writes them:
+// [[if eq .Kit "anetos"]]the starter theme's markup, which theme.css styles[[else if eq .Kit "none"]]plain HTML, without classes[[else]][[.KitName]]'s markup (theme.css imports its stylesheet)[[end]]. The layout
+// and the pages use these rather than markup of their own, so the look
+// stays in one place.
 [[if .SPA]]import { Link } from 'react-router'
 [[else]]import { Link } from '@inertiajs/react'
 [[end]]import {
   createContext,
   use,
+[[- if or (eq .Kit "bootstrap") (eq .Kit "bulma")]]
+  useState,
+[[- end]]
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
+  type MouseEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
@@ -15,30 +20,235 @@
 
 type Children = { children?: ReactNode }
 
-/** A button's look: primary (the default), secondary, danger or ghost. */
-export type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
-/** A badge's or a message's color. */
-export type Tone = 'neutral' | 'success' | 'warning' | 'error' | 'info'
+[[template "kit-look" .]]
+[[- if eq .Kit "bootstrap"]]
 
-function buttonClass(variant: Variant = 'primary', link = false, small = false, full = false): string | undefined {
-  const c = [link && 'button', variant !== 'primary' && variant, small && 'small', full && 'full'].filter(Boolean)
-  return c.length ? c.join(' ') : undefined
+// Bootstrap's light or dark, as the system is set (data-bs-theme on
+// <html>), before the first page shows, and when the setting changes.
+const dark = window.matchMedia('(prefers-color-scheme: dark)')
+const theme = () => document.documentElement.setAttribute('data-bs-theme', dark.matches ? 'dark' : 'light')
+theme()
+dark.addEventListener('change', theme)
+[[- end]]
+
+/**
+ * Header is the top of every page: the app's name, linking to home,
+ * then its children (a Nav, and a NavEnd with the account's links)[[if or (eq .Kit "bootstrap") (eq .Kit "bulma")]],
+ * behind a menu button (named menu) on a small screen[[end]].
+ */
+export function Header({ brand, home, [[if or (eq .Kit "bootstrap") (eq .Kit "bulma")]]menu, [[end]]children }: Children & { brand: string; home: string; menu: string }) {
+[[- if eq .Kit "bootstrap"]]
+  const [open, setOpen] = useState(false)
+  // A link or a button of the menu closes it.
+  const close = (e: MouseEvent) => (e.target as Element).closest('a, button') && setOpen(false)
+  return (
+    <header className="[[.C "header"]]">
+      <div className="[[.C "header-inner"]]">
+        <Link className="[[.C "brand"]]" [[if .SPA]]to[[else]]href[[end]]={home}>
+          {brand}
+        </Link>
+        <button className="navbar-toggler" type="button" aria-controls="navbar" aria-expanded={open} aria-label={menu} onClick={() => setOpen(!open)}>
+          <span className="navbar-toggler-icon"></span>
+        </button>
+        <div className={'collapse navbar-collapse' + (open ? ' show' : '')} id="navbar" onClick={close}>
+          {children}
+        </div>
+      </div>
+    </header>
+  )
+[[- else if eq .Kit "bulma"]]
+  const [open, setOpen] = useState(false)
+  // A link or a button of the menu closes it.
+  const close = (e: MouseEvent) => (e.target as Element).closest('a, button') && setOpen(false)
+  return (
+    <header className="[[.C "header"]]">
+      <div className="[[.C "header-inner"]]">
+        <div className="[[.C "header-brand"]]">
+          <Link className="[[.C "brand"]]" [[if .SPA]]to[[else]]href[[end]]={home}>
+            {brand}
+          </Link>
+          <button
+            type="button"
+            className={'navbar-burger' + (open ? ' is-active' : '')}
+            aria-label={menu}
+            aria-expanded={open}
+            aria-controls="navbar"
+            onClick={() => setOpen(!open)}
+          >
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+          </button>
+        </div>
+        <div className={'navbar-menu' + (open ? ' is-active' : '')} id="navbar" onClick={close}>
+          {children}
+        </div>
+      </div>
+    </header>
+  )
+[[- else if eq .Kit "none"]]
+  return (
+    <header>
+      <Link [[if .SPA]]to[[else]]href[[end]]={home}>{brand}</Link> {children}
+    </header>
+  )
+[[- else]]
+  return (
+    <header[[.Cls "header"]]>
+      <div[[.Cls "header-inner"]]>
+        <Link[[.Cls "brand"]] [[if .SPA]]to[[else]]href[[end]]={home}>
+          {brand}
+        </Link>
+        {children}
+      </div>
+    </header>
+  )
+[[- end]]
 }
 
-function toneClass(tone: Tone, flash = false): string {
-  if (tone === 'neutral') return ''
-  if (tone === 'error') return flash ? ' error' : ' danger'
-  return ' ' + tone
+/** Nav is the header's links (HeaderLink), named label for screen readers. */
+export function Nav({ label, children }: Children & { label: string }) {
+  return (
+    <nav[[.Cls "nav"]] aria-label={label}>
+[[- if or (eq .Kit "pico") (eq .Kit "bootstrap")]]
+      <ul[[.Cls "nav-list"]]>{children}</ul>
+[[- else]]
+      {children}
+[[- end]]
+    </nav>
+  )
+}
+
+/** HeaderLink is a link of the header, marked as the page being shown when current. */
+export function HeaderLink({ href, label, current }: { href: string; label: string; current: boolean }) {
+[[- if eq .Kit "bootstrap"]]
+  return (
+    <li className="nav-item">
+      <Link className={'nav-link' + (current ? ' active' : '')} [[if .SPA]]to[[else]]href[[end]]={href} aria-current={current ? 'page' : undefined}>
+        {label}
+      </Link>
+    </li>
+  )
+[[- else if eq .Kit "pico"]]
+  return (
+    <li>
+      <Link [[if .SPA]]to[[else]]href[[end]]={href} aria-current={current ? 'page' : undefined}>
+        {label}
+      </Link>
+    </li>
+  )
+[[- else if eq .Kit "none"]]
+  return (
+    <>
+      <Link [[if .SPA]]to[[else]]href[[end]]={href} aria-current={current ? 'page' : undefined}>
+        {label}
+      </Link>{' '}
+    </>
+  )
+[[- else]]
+  return (
+    <Link[[.Cls "nav-link"]] [[if .SPA]]to[[else]]href[[end]]={href} aria-current={current ? 'page' : undefined}>
+      {label}
+    </Link>
+  )
+[[- end]]
+}
+
+/** NavEnd is the end of the header: the account's links and buttons. */
+export function NavEnd({ children }: Children) {
+[[- if eq .Kit "bootstrap"]]
+  return <ul className="[[.C "nav-end"]]">{children}</ul>
+[[- else if eq .Kit "pico"]]
+  return (
+    <div className="nav-end">
+      <ul>{children}</ul>
+    </div>
+  )
+[[- else]]
+  return <div[[.Cls "nav-end"]]>{children}</div>
+[[- end]]
+}
+
+/** NavItem is an entry of a Nav or NavEnd that isn't a HeaderLink: a button. */
+export function NavItem({ children }: Children) {
+[[- if eq .Kit "bootstrap"]]
+  return <li className="nav-item">{children}</li>
+[[- else if eq .Kit "pico"]]
+  return <li>{children}</li>
+[[- else if eq .Kit "bulma"]]
+  return <div className="navbar-item">{children}</div>
+[[- else]]
+  return <>{children}</>
+[[- end]]
+}
+
+/** Main is the page's own content. */
+export function Main({ children }: Children) {
+[[- if eq .Kit "bulma"]]
+  return (
+    <main className="[[.C "main"]]">
+      <div className="[[.C "main-inner"]]">{children}</div>
+    </main>
+  )
+[[- else]]
+  return <main[[.Cls "main"]]>{children}</main>
+[[- end]]
+}
+
+/** Footer is the bottom of every page. */
+export function Footer({ children }: Children) {
+[[- if .C "footer-inner"]]
+  return (
+    <footer[[.Cls "footer"]]>
+      <div[[.Cls "footer-inner"]]>{children}</div>
+    </footer>
+  )
+[[- else]]
+  return <footer[[.Cls "footer"]]>{children}</footer>
+[[- end]]
+}
+
+/** Languages is the footer's links to the app's other languages (LanguageLink), named label. */
+export function Languages({ label, children }: Children & { label: string }) {
+  return (
+    <nav[[.Cls "languages"]] aria-label={label}>
+[[- if eq .Kit "bootstrap"]]
+      <ul className="[[.C "languages-list"]]">{children}</ul>
+[[- else]]
+      {children}
+[[- end]]
+    </nav>
+  )
+}
+
+/**
+ * LanguageLink links to the page in another language (locale, its name
+ * in it): a plain link, or onClick's.
+ */
+export function LanguageLink({ href, locale, name, onClick }: { href: string; locale: string; name: string; onClick?: (e: MouseEvent<HTMLAnchorElement>) => void }) {
+  const link = (
+    <a[[.Cls "language-link"]] href={href} hrefLang={locale} lang={locale} onClick={onClick}>
+      {name}
+    </a>
+  )
+[[- if eq .Kit "bootstrap"]]
+  return <li className="[[.C "language-item"]]">{link}</li>
+[[- else if eq .Kit "none"]]
+  return <>{link} </>
+[[- else]]
+  return link
+[[- end]]
 }
 
 /** PageHeader is a page's title, with a line under it, and its actions (children). */
 export function PageHeader({ title, lead, children }: Children & { title: string; lead?: string }) {
   return (
-    <div className="page-header">
-      <div>
-        <h1>{title}</h1>
-        {lead && <p className="muted">{lead}</p>}
-      </div>
+    <div[[.Cls "page-header"]]>
+      <[[if eq .Kit "pico"]]hgroup[[else]]div[[end]]>
+        <h1[[.Cls "page-title"]]>{title}</h1>
+        {lead && <p[[.Cls "lead"]]>{lead}</p>}
+      </[[if eq .Kit "pico"]]hgroup[[else]]div[[end]]>
       {children}
     </div>
   )
@@ -46,70 +256,116 @@ export function PageHeader({ title, lead, children }: Children & { title: string
 
 /** Narrow keeps its children to a readable width, for forms and text. */
 export function Narrow({ children }: Children) {
-  return <div className="narrow">{children}</div>
+  return <div[[.Cls "narrow"]]>{children}</div>
 }
 
 /** Stack puts its children one under the other, spaced evenly. */
 export function Stack({ children }: Children) {
-  return <div className="stack">{children}</div>
+  return <div[[.Cls "stack"]]>{children}</div>
 }
 
 /** Cluster puts its children side by side, wrapping. */
 export function Cluster({ children }: Children) {
-  return <div className="cluster">{children}</div>
+  return <div[[.Cls "cluster"]]>{children}</div>
 }
 
 /** Card is a box of related content, under a heading when it has a title. */
 export function Card({ title, children }: Children & { title?: string }) {
+[[- if eq .Kit "pico"]]
   return (
-    <section className="card">
-      {title && <h2>{title}</h2>}
+    <article className="card">
+      {title && (
+        <header>
+          <h2>{title}</h2>
+        </header>
+      )}
+      {children}
+    </article>
+  )
+[[- else if eq .Kit "bootstrap"]]
+  return (
+    <section className="[[.C "card"]]">
+      <div className="[[.C "card-body"]]">
+        {title && <h2 className="[[.C "card-title"]]">{title}</h2>}
+        {children}
+      </div>
+    </section>
+  )
+[[- else]]
+  return (
+    <section[[.Cls "card"]]>
+      {title && <h2[[.Cls "card-title"]]>{title}</h2>}
       {children}
     </section>
   )
+[[- end]]
 }
 
 /** CardHeader is a card's heading with actions (children) beside it. */
 export function CardHeader({ title, children }: Children & { title: string }) {
   return (
-    <div className="card-header">
-      <h2>{title}</h2>
+    <[[if eq .Kit "pico"]]header[[else]]div[[end]][[.Cls "card-header"]]>
+      <h2[[.Cls "card-header-title"]]>{title}</h2>
       {children}
-    </div>
+    </[[if eq .Kit "pico"]]header[[else]]div[[end]]>
   )
 }
 
 /** AuthCard is a page made of one small card under its title, as the login pages are. */
 export function AuthCard({ title, children }: Children & { title: string }) {
+[[- if eq .Kit "pico"]]
   return (
-    <div className="card auth-card">
-      <h1>{title}</h1>
+    <article className="[[.C "auth-card"]]">
+      <header>
+        <h1>{title}</h1>
+      </header>
       {children}
+    </article>
+  )
+[[- else if eq .Kit "bootstrap"]]
+  return (
+    <div className="[[.C "auth-card"]]">
+      <div className="[[.C "auth-card-body"]]">
+        <h1 className="[[.C "auth-card-title"]]">{title}</h1>
+        {children}
+      </div>
     </div>
   )
+[[- else]]
+  return (
+    <[[if eq .Kit "none"]]section[[else]]div[[end]][[.Cls "auth-card"]]>
+      <h1[[.Cls "auth-card-title"]]>{title}</h1>
+      {children}
+    </[[if eq .Kit "none"]]section[[else]]div[[end]]>
+  )
+[[- end]]
 }
 
 /** Empty says a list has nothing in it yet. */
 export function Empty({ text }: { text: string }) {
-  return <p className="empty">{text}</p>
+  return <p[[.Cls "empty"]]>{text}</p>
 }
 
 /** Note is a paragraph of secondary text. */
 export function Note({ children }: Children) {
-  return <p className="muted">{children}</p>
+  return <p[[.Cls "note"]]>{children}</p>
 }
 
 /** SROnly is text for screen readers only: a column of buttons' header. */
 export function SROnly({ text }: { text: string }) {
-  return <span className="sr-only">{text}</span>
+[[- if eq .Kit "none"]]
+  return <span style={{ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{text}</span>
+[[- else]]
+  return <span[[.Cls "sr-only"]]>{text}</span>
+[[- end]]
 }
 
 /** Flash is a message about what just happened, with any buttons beside it. */
 export function Flash({ tone = 'success', children }: Children & { tone?: Tone }) {
   return (
-    <div className={'flash cluster' + toneClass(tone, true)} role="status">
+    <[[if eq .Kit "pico"]]article[[else]]div[[end]] className={flashClass(tone)} role="status">
       {children}
-    </div>
+    </[[if eq .Kit "pico"]]article[[else]]div[[end]]>
   )
 }
 
@@ -125,40 +381,87 @@ const FieldContext = createContext<{ name: string; error?: string }>({ name: '' 
 export function Field({ name, label, hint, error, children }: Children & { name: string; label?: string; hint?: string; error?: string }) {
   return (
     <FieldContext value={{ name, error }}>
-      <div className="field">
-        {label && <label htmlFor={name}>{label}</label>}
-        {children}
-        {hint && <p className="hint">{hint}</p>}
-        {error && (
-          <p className="error" id={name + '-error'}>
-            {error}
-          </p>
+      <div[[.Cls "field"]]>
+[[- if eq .Kit "none"]]
+        {label && (
+          <>
+            <label htmlFor={name}>{label}</label>
+            <br />
+          </>
         )}
+[[- else]]
+        {label && (
+          <label[[.Cls "label"]] htmlFor={name}>
+            {label}
+          </label>
+        )}
+[[- end]]
+[[- if eq .Kit "bulma"]]
+        <div className="control">{children}</div>
+[[- else]]
+        {children}
+[[- end]]
+[[- $hint := "p"]][[if eq .Kit "pico"]][[$hint = "small"]][[else if eq .Kit "bootstrap"]][[$hint = "div"]][[end]]
+[[- if eq .Kit "pico"]]
+        {error && (
+          <small className="error" id={name + '-error'}>
+            {error}
+          </small>
+        )}
+        {hint && <small className="hint">{hint}</small>}
+[[- else]]
+        {hint && <[[$hint]][[.Cls "hint"]]>{hint}</[[$hint]]>}
+        {error && (
+          <[[$hint]][[.Cls "error"]] id={name + '-error'}>
+            {error}
+          </[[$hint]]>
+        )}
+[[- end]]
       </div>
     </FieldContext>
   )
 }
 
-// controlProps are a control's name, id and invalid state, from its Field.
-function useControl() {
+// useControl is a control's name, id, invalid state and classes, from its Field.
+function useControl(kind: Control) {
   const { name, error } = use(FieldContext)
-  return { id: name, name, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? name + '-error' : undefined }
+  return {
+    id: name,
+    name,
+    className: controlClass(kind, !!error),
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': error ? name + '-error' : undefined,
+  }
 }
 
 /** Input is an <input> of its Field. */
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...useControl()} {...props} />
+  return <input {...useControl('input')} {...props} />
 }
 
 /** Textarea is a field of several lines. */
 export function Textarea(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...useControl()} {...props} />
+  return <textarea {...useControl('textarea')} {...props} />
 }
 
 /** Select is a choice among options. */
 export function Select({ options, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { options: { value: string; label: string }[] }) {
+[[- if eq .Kit "bulma"]]
+  const { className, ...control } = useControl('select')
   return (
-    <select {...useControl()} {...props}>
+    <div className={className}>
+      <select {...control} {...props}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+[[- else]]
+  return (
+    <select {...useControl('select')} {...props}>
       {options.map((o) => (
         <option key={o.value} value={o.value}>
           {o.label}
@@ -166,36 +469,80 @@ export function Select({ options, ...props }: SelectHTMLAttributes<HTMLSelectEle
       ))}
     </select>
   )
+[[- end]]
 }
 
 /** Checkbox is a checkbox with its label, sending "1" when checked. */
 export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const control = useControl('check')
+[[- if eq .Kit "bootstrap"]]
   return (
-    <label className="check">
-      <input type="checkbox" value="1" {...useControl()} {...props} />
+    <div className="[[.C "check"]]">
+      <input type="checkbox" value="1" {...control} {...props} />
+      <label className="[[.C "check-label"]]" htmlFor={control.id}>
+        {label}
+      </label>
+    </div>
+  )
+[[- else]]
+  return (
+    <label[[.Cls "check"]]>
+      <input type="checkbox" value="1" {...control} {...props} />
       {label}
     </label>
   )
+[[- end]]
+}
+
+/** ErrorText is an error's message outside a field: a failed login with a provider. */
+export function ErrorText({ text }: { text: string }) {
+  return <[[if eq .Kit "pico"]]small[[else if eq .Kit "bootstrap"]]div[[else]]p[[end]][[.Cls "error"]]>{text}</[[if eq .Kit "pico"]]small[[else if eq .Kit "bootstrap"]]div[[else]]p[[end]]>
 }
 
 /** Actions is a form's buttons and links, after its fields. */
 export function Actions({ children }: Children) {
-  return <div className="form-actions">{children}</div>
+  return <div[[.Cls "actions"]]>{children}</div>
 }
 
 type ButtonLook = { variant?: Variant; small?: boolean; full?: boolean }
 
 /** Button is a button (type submit unless given another). */
 export function Button({ variant, small, full, type = 'submit', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & ButtonLook) {
+[[- if eq .Kit "none"]]
+  return (
+    <>
+      <button type={type} className={buttonClass(variant, false, small, full)} {...props} />{' '}
+    </>
+  )
+[[- else]]
   return <button type={type} className={buttonClass(variant, false, small, full)} {...props} />
+[[- end]]
 }
 
-/** LinkButton is a link of the app that looks like a button. */
-export function LinkButton({ href, variant, small, full, children }: Children & ButtonLook & { href: string }) {
+/**
+ * LinkButton is a link of the app that looks like a button; external
+ * for a plain link, which leaves the app (a provider's login page).
+ */
+export function LinkButton({ href, variant, small, full, external, children }: Children & ButtonLook & { href: string; external?: boolean }) {
+  if (external) {
+    return (
+      <a className={buttonClass(variant, true, small, full)}[[if eq .Kit "pico"]] role="button"[[end]] href={href}>
+        {children}
+      </a>
+    )
+  }
   return (
-    <Link className={buttonClass(variant, true, small, full)} [[if .SPA]]to[[else]]href[[end]]={href}>
+[[- if eq .Kit "none"]]
+    <>
+      <Link className={buttonClass(variant, true, small, full)} [[if .SPA]]to[[else]]href[[end]]={href}>
+        {children}
+      </Link>{' '}
+    </>
+[[- else]]
+    <Link className={buttonClass(variant, true, small, full)}[[if eq .Kit "pico"]] role="button"[[end]] [[if .SPA]]to[[else]]href[[end]]={href}>
       {children}
     </Link>
+[[- end]]
   )
 }
 
@@ -221,58 +568,147 @@ export function PostButton({
 
 [[end]]/** Table is a table in a box that scrolls sideways when it's too wide. */
 export function Table({ children }: Children) {
+[[- if eq .Kit "none"]]
+  return <table>{children}</table>
+[[- else]]
   return (
-    <div className="table-wrap">
-      <table>{children}</table>
+    <div[[.Cls "table-wrap"]]>
+      <table[[.Cls "table"]]>{children}</table>
     </div>
   )
+[[- end]]
 }
 
 /** ActionsCell is a table row's cell of buttons and links (Edit…), at its end. */
 export function ActionsCell({ children }: Children) {
-  return <td className="actions">{children}</td>
+  return <td[[.Cls "actions-cell"]]>{children}</td>
 }
 
 /** Details is a list of terms and their values (Detail). */
 export function Details({ children }: Children) {
-  return <dl className="details">{children}</dl>
+  return <dl[[.Cls "details"]]>{children}</dl>
 }
 
 /** Detail is a term and its value (children). */
 export function Detail({ term, children }: Children & { term: string }) {
   return (
     <>
-      <dt>{term}</dt>
-      <dd>{children}</dd>
+      <dt[[.Cls "dt"]]>{term}</dt>
+      <dd[[.Cls "dd"]]>{children}</dd>
     </>
   )
 }
 
 /** Multiline is text whose line breaks show, as a textarea's. */
 export function Multiline({ text }: { text: string }) {
-  return <span className="prewrap">{text}</span>
+[[- if eq .Kit "none"]]
+  return <span style={{ whiteSpace: 'pre-wrap' }}>{text}</span>
+[[- else]]
+  return <span[[.Cls "prewrap"]]>{text}</span>
+[[- end]]
 }
 
 /** Badge is a short label in a tone's color. */
 export function Badge({ tone = 'neutral', children }: Children & { tone?: Tone }) {
-  return <span className={'badge' + toneClass(tone)}>{children}</span>
+[[- if eq .Kit "none"]]
+  return (
+    <>
+      <span className={badgeClass(tone)}>{children}</span>{' '}
+    </>
+  )
+[[- else]]
+  return <span className={badgeClass(tone)}>{children}</span>
+[[- end]]
 }
 
 /** Pagination links to the pages before and after a list's page. */
 export function Pagination(p: { label: string; prev?: string; prevLabel: string; status?: string; next?: string; nextLabel: string }) {
+[[- $to := "href"]][[if .SPA]][[$to = "to"]][[end]]
+[[- if eq .Kit "bootstrap"]]
   return (
-    <nav className="pagination" aria-label={p.label}>
+    <nav aria-label={p.label}>
+      <ul className="[[.C "pagination-list"]]">
+        {p.prev && (
+          <li className="page-item">
+            <Link className="page-link" [[$to]]={p.prev} rel="prev">
+              {p.prevLabel}
+            </Link>
+          </li>
+        )}
+        {p.status && (
+          <li className="page-item disabled">
+            <span className="page-link">{p.status}</span>
+          </li>
+        )}
+        {p.next && (
+          <li className="page-item">
+            <Link className="page-link" [[$to]]={p.next} rel="next">
+              {p.nextLabel}
+            </Link>
+          </li>
+        )}
+      </ul>
+    </nav>
+  )
+[[- else if eq .Kit "bulma"]]
+  return (
+    <nav className="[[.C "pagination"]]" aria-label={p.label}>
       {p.prev && (
-        <Link [[if .SPA]]to[[else]]href[[end]]={p.prev} rel="prev">
+        <Link className="pagination-previous" [[$to]]={p.prev} rel="prev">
           {p.prevLabel}
         </Link>
       )}
-      {p.status && <span>{p.status}</span>}
       {p.next && (
-        <Link [[if .SPA]]to[[else]]href[[end]]={p.next} rel="next">
+        <Link className="pagination-next" [[$to]]={p.next} rel="next">
+          {p.nextLabel}
+        </Link>
+      )}
+      {p.status && (
+        <ul className="pagination-list">
+          <li>
+            <span className="pagination-ellipsis">{p.status}</span>
+          </li>
+        </ul>
+      )}
+    </nav>
+  )
+[[- else if eq .Kit "pico"]]
+  return (
+    <nav className="pagination" aria-label={p.label}>
+      <ul>
+        {p.prev && (
+          <li>
+            <Link [[$to]]={p.prev} rel="prev">
+              {p.prevLabel}
+            </Link>
+          </li>
+        )}
+        {p.status && <li className="muted">{p.status}</li>}
+        {p.next && (
+          <li>
+            <Link [[$to]]={p.next} rel="next">
+              {p.nextLabel}
+            </Link>
+          </li>
+        )}
+      </ul>
+    </nav>
+  )
+[[- else]]
+  return (
+    <nav[[.Cls "pagination"]] aria-label={p.label}>
+      {p.prev && (
+        <Link [[$to]]={p.prev} rel="prev">
+          {p.prevLabel}
+        </Link>
+      )}
+      {p.status && <span[[.Cls "page-status"]]>{p.status}</span>}
+      {p.next && (
+        <Link [[$to]]={p.next} rel="next">
           {p.nextLabel}
         </Link>
       )}
     </nav>
   )
+[[- end]]
 }

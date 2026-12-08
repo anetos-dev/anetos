@@ -1,6 +1,6 @@
-import { Link, usePage } from '@inertiajs/react'
+import { usePage } from '@inertiajs/react'
 import { useEffect, type ReactNode } from 'react'
-import { Flash } from './components/ui'
+import { Flash, Footer, Header, HeaderLink, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'
 import { useT } from './i18n'
 import { route, setRoutePrefix, type PlainRouteName } from './types/routes'
 
@@ -21,35 +21,30 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, [locale, dir])
   return (
     <>
-      <header className="topbar">
-        <div className="container">
-          <Link className="brand" href={route('home')}>{appName}</Link>
-          <nav className="nav" aria-label={t('nav.label')}>
-            <NavLink route="home" label={t('nav.home')} />
-          </nav>
-          <div className="nav-end">
-            {/* The account's links (go tool anetos make:auth adds them). */}
-          </div>
-        </div>
-      </header>
-      <main className="container">
+      <Header brand={appName} home={route('home')} menu={t('nav.menu')}>
+        <Nav label={t('nav.label')}>
+          <NavLink route="home" label={t('nav.home')} />
+        </Nav>
+        <NavEnd>
+          {/* The account's links (go tool anetos make:auth adds them). */}
+        </NavEnd>
+      </Header>
+      <Main>
         {notice && <Flash>{notice}</Flash>}
         {children}
-      </main>
-      <footer className="site-footer">
-        <div className="container">
-          <p>{appName}</p>
-          {/* Plain links: a whole page load, as the URL may be another
-              origin's (APP_LOCALE_STRATEGY=subdomain). */}
-          {languages.length > 0 && (
-            <nav className="languages" aria-label={t('nav.languages')}>
-              {languages.map((l) => (
-                <a key={l.locale} href={l.url} hrefLang={l.locale} lang={l.locale}>{l.name}</a>
-              ))}
-            </nav>
-          )}
-        </div>
-      </footer>
+      </Main>
+      <Footer>
+        <p>{appName}</p>
+        {/* Plain links: a whole page load, as the URL may be another
+            origin's (APP_LOCALE_STRATEGY=subdomain). */}
+        {languages.length > 0 && (
+          <Languages label={t('nav.languages')}>
+            {languages.map((l) => (
+              <LanguageLink key={l.locale} href={l.url} locale={l.locale} name={l.name} />
+            ))}
+          </Languages>
+        )}
+      </Footer>
     </>
   )
 }
@@ -60,9 +55,5 @@ export function NavLink({ route: name, label }: { route: PlainRouteName; label: 
   const path = usePage().url.split('?')[0]
   const href = route(name)
   const current = path === href || (href !== '/' && path.startsWith(href + '/'))
-  return (
-    <Link href={href} aria-current={current ? 'page' : undefined}>
-      {label}
-    </Link>
-  )
+  return <HeaderLink href={href} label={label} current={current} />
 }

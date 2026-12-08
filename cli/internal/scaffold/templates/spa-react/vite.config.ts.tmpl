@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+[[if eq .Kit "tailwind"]]import tailwindcss from '@tailwindcss/vite'
+[[end]]import { defineConfig } from 'vite'
 
 // The single-page app of [[.Title]]: React, with React Router for its
 // pages. In development, open Vite's address, http://localhost:5173
@@ -13,7 +14,7 @@ import { defineConfig } from 'vite'
 const embeddable = (name: string) => name.replace(/^[_.]+/, '') || 'chunk'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [ [[- if eq .Kit "tailwind"]]tailwindcss(), [[end]]react()],
   server: {
     port: 5173,
     strictPort: true, // HTTP_SPA_ORIGINS and AUTH_CLIENT_URL in .env name it

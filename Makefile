@@ -9,7 +9,7 @@ MODULES  ?= $(patsubst %/go.mod,%,$(shell find . -name go.mod -not -path './.git
 EACH      = for m in $(MODULES); do echo "== $$m"; (cd $$m &&
 DONE      = ) || exit 1; done
 
-.PHONY: all check fmt fmt-check vet lint test test-frontend test-short cover bench bench-check bench-compare vuln spdx docs-check api-docs api-check api-update gen-check tidy release release-rehearsal help
+.PHONY: all check fmt fmt-check vet lint test test-frontend test-kits test-short cover bench bench-check bench-compare vuln spdx docs-check api-docs api-check api-update gen-check tidy release release-rehearsal help
 
 all: check ## Run every check CI runs
 
@@ -44,6 +44,7 @@ test: ## Tests with the race detector (set ANETOS_TEST_POSTGRES_URL / ANETOS_TES
 # tests run with the build in place.
 FRONTEND_TESTS = ^(TestNewProjectVite|TestNewAPIProjectSPA|TestNewAPIProjectReactSPA|TestNewAPIProjectVueSPA|TestNewAPIProjectSvelteSPA|TestNewProjectInertia|TestNewProjectInertiaServerDatabases)$$
 FRONTEND_EXAMPLES = inertia spa
+KITS_FRAMEWORK ?= react
 test-frontend: ## The cli tests that build frontends, and the examples' frontends (Node.js 22.22 or later, for the React SPA's React Router; npm)
 	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '$(FRONTEND_TESTS)' ./cmd/anetos
 	@for e in $(FRONTEND_EXAMPLES); do \
@@ -51,6 +52,9 @@ test-frontend: ## The cli tests that build frontends, and the examples' frontend
 		(cd examples/$$e/frontend && npm ci --no-audit --no-fund && npm run build) || exit 1; \
 		(cd examples/$$e && $(GO) test -count=1 ./...) || exit 1; \
 	done
+
+test-kits: ## A framework's Inertia stack and SPA built in each CSS kit (KITS_FRAMEWORK=react, vue or svelte; Node.js 22.22 or later; npm)
+	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestFrontendKits$$/^$(KITS_FRAMEWORK)$$' ./cmd/anetos
 
 test-short: ## Fast tests, no race detector
 	@$(EACH) $(GO) test -short -count=1 -timeout=5m ./... $(DONE)

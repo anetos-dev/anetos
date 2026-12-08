@@ -9,11 +9,20 @@
     selected,
     ...props
   }: HTMLSelectAttributes & { options: { value: string; label: string }[]; selected?: string } = $props()
-  const c = control()
+  const c = control('select')
 </script>
-
+[[if eq .Kit "bulma"]]
+<div class={c.attrs.class}>
+  <select {...c.attrs} class={undefined} {...props}>
+    {#each options as o (o.value)}
+      <option value={o.value} selected={o.value === selected}>{o.label}</option>
+    {/each}
+  </select>
+</div>
+[[- else]]
 <select {...c.attrs} {...props}>
   {#each options as o (o.value)}
     <option value={o.value} selected={o.value === selected}>{o.label}</option>
   {/each}
 </select>
+[[- end]]

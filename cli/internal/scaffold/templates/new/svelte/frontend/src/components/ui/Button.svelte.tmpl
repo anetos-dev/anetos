@@ -13,4 +13,4 @@
   }: HTMLButtonAttributes & { variant?: Variant; small?: boolean; full?: boolean } = $props()
 </script>
 
-<button {type} class={buttonClass(variant, false, small, full)} {...props}>{@render children?.()}</button>
+<button {type} class={buttonClass(variant, false, small, full)} {...props}>{@render children?.()}</button>[[if eq .Kit "none"]]{' '}[[end]]

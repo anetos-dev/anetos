@@ -1,0 +1,18 @@
+<script lang="ts">
+  // LanguageLink links to the page in another language (locale, its name
+  // in it): a plain link, or onclick's[[if .SPA]] (not preloaded: the page is
+  // this one)[[end]].
+  let {
+    href,
+    locale,
+    name,
+    onclick,
+  }: { href: string; locale: string; name: string; onclick?: (e: MouseEvent) => void } = $props()
+</script>
+[[if eq .Kit "bootstrap"]]
+<li class="[[.C "language-item"]]">
+  <a class="[[.C "language-link"]]" {href} hreflang={locale} lang={locale}[[if .SPA]] data-sveltekit-preload-data="off"[[end]] {onclick}>{name}</a>
+</li>
+[[- else]]
+<a[[.Cls "language-link"]] {href} hreflang={locale} lang={locale}[[if .SPA]] data-sveltekit-preload-data="off"[[end]] {onclick}>{name}</a>[[if eq .Kit "none"]]{' '}[[end]]
+[[- end]]

@@ -23,7 +23,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 # The version the app's version command prints (the image has no git history).
-ARG VERSION=""[[if eq .Kit "tailwind"]]
+ARG VERSION=""[[if and (eq .Kit "tailwind") (eq .Stack "web")]]
 # anetos build compiles the stylesheet with Tailwind CSS, downloaded once
 # into BuildKit's cache (/root/.cache/anetos).
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build --mount=type=cache,target=/root/.cache/anetos \

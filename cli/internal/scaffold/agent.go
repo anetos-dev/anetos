@@ -106,6 +106,7 @@ type agentData struct {
 	SPA, SPAKit                                           bool
 	SPAName, SPAExt, SPAUI, SPARoutes, SPALayout, SPAForm string
 	SPAI18n, SPARawHTML, SPALib, SPATypes                 string
+	SPAKitText                                            string // the components' look: "the starter theme's components"
 	Skills                                                []skill
 	SkillDirs                                             []string
 }
@@ -117,6 +118,31 @@ var kitSentences = map[string]string{
 	"bootstrap": "The pages use Bootstrap, through the components in `views/ui`.",
 	"bulma":     "The pages use Bulma, through the components in `views/ui`.",
 	"tailwind":  "The pages use Tailwind CSS, through the components in `views/ui` (`views/ui/tailwind.css` is compiled into `public/static/app.css`).",
+}
+
+// frontKitSentence is an Inertia stack's KitSentence: kit's look,
+// theme.css, and the components (ui).
+func frontKitSentence(kit, theme, ui string) string {
+	switch kit {
+	case "", "anetos":
+		return "The pages use the starter theme (`" + theme + "`), through the components in `" + ui + "`."
+	case "none":
+		return "The pages are plain HTML without a CSS framework, written by the components in `" + ui + "` (`" + theme + "` styles them)."
+	case "tailwind":
+		return "The pages use Tailwind CSS, through the components in `" + ui + "` (`" + theme + "`, built by Vite's Tailwind plugin)."
+	}
+	return "The pages use " + CSSName(kit) + " (from npm, imported by `" + theme + "`), through the components in `" + ui + "`."
+}
+
+// frontKitText is an SPA's components' look, for AGENTS.md.
+func frontKitText(kit string) string {
+	switch kit {
+	case "", "anetos":
+		return "the starter theme's components"
+	case "none":
+		return "the components, in plain HTML"
+	}
+	return "the components, in " + CSSName(kit) + "'s markup"
 }
 
 // unknownKitSentence is a web project's whose CSS framework isn't
@@ -141,13 +167,14 @@ func (p AgentProject) data(agents []string) agentData {
 		d.SPAName, d.SPAExt, d.SPAUI, d.SPARoutes, d.SPALayout = k.name, k.ext, k.uiDir(), k.routes, k.layout
 		d.SPAForm, d.SPAI18n, d.SPARawHTML, d.SPALib = k.form, k.i18n, k.rawHTML, k.lib
 		d.SPATypes, d.SPAKit = cmp.Or(strings.TrimPrefix(k.typesDir, "frontend/"), "src/types"), p.SPA == "svelte"
+		d.SPAKitText = frontKitText(p.Kit)
 	}
 	switch {
 	case p.Framework != "" && d.Web:
 		s := inertiaStacks[p.Framework]
 		d.Inertia, d.Framework, d.FrameworkName = true, p.Framework, s.name
 		d.Ext, d.UI, d.RawHTML, d.HasUI, d.Frontend = s.ext, s.ui, s.rawHTML, false, true
-		d.KitSentence = "The pages use the starter theme (`frontend/src/theme.css`), through the components in `frontend/" + s.ui + "`."
+		d.KitSentence = frontKitSentence(p.Kit, "frontend/src/theme.css", "frontend/"+s.ui)
 	case d.Web && !d.HasUI:
 		d.KitSentence = noUISentence
 	case d.Web && d.KitSentence == "":
@@ -559,6 +586,11 @@ func ReadAgentProject(root string) (AgentProject, error) {
 			p.Kit = r.Kit
 		}
 		p.HasUI = HasUI(root)
+	}
+	if p.Framework != "" || p.SPA != "" {
+		if r, err := readFrontKitRecord(root); err == nil {
+			p.Kit = r.Kit
+		}
 	}
 	return p, nil
 }

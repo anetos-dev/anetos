@@ -2,7 +2,8 @@
 // NavLink links to a page of the app, marked as the current page
 // (aria-current) when the URL is its path or under it.
 import { computed } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { useRoute } from 'vue-router'
+import { HeaderLink } from './ui'
 
 const props = defineProps<{ to: string; label: string }>()
 const route = useRoute()
@@ -10,5 +11,5 @@ const current = computed(() => route.path === props.to || (props.to !== '/' && r
 </script>
 
 <template>
-  <RouterLink :to="to" :aria-current="current ? 'page' : undefined">{{ label }}</RouterLink>
+  <HeaderLink :href="to" :label="label" :current="current" />
 </template>

@@ -1,0 +1,16 @@
+<script setup lang="ts">
+// LanguageLink links to the page in another language (locale, its name
+// in it): a plain link; a listener given (@click) goes on it.
+defineOptions({ inheritAttrs: false })
+defineProps<{ href: string; locale: string; name: string }>()
+</script>
+
+<template>
+[[- if eq .Kit "bootstrap"]]
+  <li class="[[.C "language-item"]]">
+    <a class="[[.C "language-link"]]" :href="href" :hreflang="locale" :lang="locale" v-bind="$attrs">{{ name }}</a>
+  </li>
+[[- else]]
+  <a[[.Cls "language-link"]] :href="href" :hreflang="locale" :lang="locale" v-bind="$attrs">{{ name }}</a>[[if eq .Kit "none"]]{{ ' ' }}[[end]]
+[[- end]]
+</template>

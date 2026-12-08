@@ -7,7 +7,7 @@
   import { useT } from '../i18n.svelte'
   import { useNotice } from '../notice.svelte'
   import NavLink from './NavLink.svelte'
-  import { Button, LinkButton } from './ui'
+  import { Button, LinkButton, NavItem } from './ui'
 
   const auth = useAuth()
   const t = useT()
@@ -35,8 +35,8 @@
 
 {#if auth.user}
   <NavLink to="/account" label={auth.user.name} />
-  <Button type="button" variant="ghost" onclick={logOut}>{t('auth.dashboard.logout')}</Button>
+  <NavItem><Button type="button" variant="ghost" onclick={logOut}>{t('auth.dashboard.logout')}</Button></NavItem>
 {:else if auth.user === null}
   <NavLink to="/login" label={t('auth.login.title')} />
-  <LinkButton href="/register" small>{t('auth.register.title')}</LinkButton>
+  <NavItem><LinkButton href="/register" small>{t('auth.register.title')}</LinkButton></NavItem>
 {/if}

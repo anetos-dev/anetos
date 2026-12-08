@@ -267,7 +267,7 @@ serves as above, with:
 | `frontend/src/main.tsx` | The entry: the router, inside the language (`I18nProvider`) and, after `make:auth`, the login (`AuthProvider`) |
 | `frontend/src/routes.tsx` | The pages by path ([React Router](https://reactrouter.com)), inside the `Layout`: `make:auth` and `make:crud` add theirs before `NotFound`'s, the last |
 | `frontend/src/Layout.tsx` | The header (the nav, the account's links), a message a page passed on, the page, and the footer's language switcher; `useTitle` sets the browser's title |
-| `frontend/src/components/ui.tsx`, `theme.css` | The starter theme's components and stylesheet, as the react stack's: pages use the components, with no classes of their own |
+| `frontend/src/components/ui.tsx`, `theme.css` | The components and stylesheet, as the react stack's, in the starter theme or the CSS framework of `--css` ([Style your app](styling.md#9-style-a-react-vue-or-svelte-frontend)): pages use the components, with no classes of their own |
 | `frontend/src/form.tsx` | `Form`: calls the API with its fields' values and gives its children the API's errors by field (a 422's) |
 | `frontend/src/api.ts` | The client (`api`), which sends the page's language, and `errorText`, `isStatus` |
 | `frontend/src/i18n.tsx` | The language and `useT()`, from the app's catalogs |

@@ -149,13 +149,38 @@ jobs:
           node-version: 22
       - run: make test-frontend
 
+  # Each frontend in each CSS kit (design D412): a framework's Inertia
+  # stack and its SPA, with make:auth and make:crud, switched through the
+  # six kits with css:use and built each time; a job per framework, beside
+  # the frontend job.
+  kits:
+    name: test (latest Go, kits, ${{ matrix.framework }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [react, vue, svelte]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: make test-kits KITS_FRAMEWORK=${{ matrix.framework }}
+
   # The checks the main branch's ruleset requires, one per Go release,
   # under their names from before the split: green when every part of
-  # the tests is, the frontend job's too (a failing part fails both).
+  # the tests is, the frontend and kits jobs' too (a failing part fails
+  # both).
   test:
     name: test (${{ matrix.name }})
     if: always()
-    needs: [test-part, frontend]
+    needs: [test-part, frontend, kits]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -165,9 +190,10 @@ jobs:
       - env:
           RESULT: ${{ needs.test-part.result }}
           FRONTEND: ${{ needs.frontend.result }}
+          KITS: ${{ needs.kits.result }}
         run: |
-          echo "The tests' parts: $RESULT; the frontend job: $FRONTEND"
-          test "$RESULT" = success && test "$FRONTEND" = success
+          echo "The tests' parts: $RESULT; the frontend job: $FRONTEND; the kits jobs: $KITS"
+          test "$RESULT" = success && test "$FRONTEND" = success && test "$KITS" = success
 
   # The published modules' test coverage, merged (make cover, design
   # D332), uploaded to Codecov for the README's badge. On main only, and

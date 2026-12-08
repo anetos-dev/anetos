@@ -1,0 +1,13 @@
+<script setup lang="ts">
+// Footer is the bottom of every page.
+</script>
+
+<template>
+[[- if .C "footer-inner"]]
+  <footer[[.Cls "footer"]]>
+    <div[[.Cls "footer-inner"]]><slot /></div>
+  </footer>
+[[- else]]
+  <footer[[.Cls "footer"]]><slot /></footer>
+[[- end]]
+</template>

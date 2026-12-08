@@ -8,7 +8,7 @@
   import { control } from './look'
 
   let props: HTMLInputAttributes = $props()
-  const c = control()
+  const c = control('input')
   let input: HTMLInputElement | undefined = $state()
   onMount(() => {
     if (props.autofocus) input?.focus()

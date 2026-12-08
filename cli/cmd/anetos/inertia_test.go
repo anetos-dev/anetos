@@ -13,8 +13,9 @@ import (
 	"anetos.dev/anetos/cli/internal/scaffold"
 )
 
-// A react, vue or svelte project keeps the starter theme: css:use names it, and
-// refuses another framework (design D370).
+// A react, vue or svelte project switches its kit (design D411): the
+// components, theme.css, the packages and Vite's plugin; a changed file
+// stops it without --force.
 func TestCSSUseInertia(t *testing.T) {
 	for _, stack := range scaffold.InertiaStacks {
 		t.Run(stack, func(t *testing.T) {
@@ -23,14 +24,32 @@ func TestCSSUseInertia(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Chdir(dir)
-			if code, out, errOut := runCmd(t, "css:use"); code != 0 || !strings.Contains(out, "frontend/src/theme.css") {
+			if code, out, errOut := runCmd(t, "css:use"); code != 0 || !strings.HasPrefix(out, "anetos (written by anetos") {
 				t.Errorf("css:use: %d %s %s", code, out, errOut)
 			}
-			if code, out, _ := runCmd(t, "css:use", "anetos"); code != 0 || !strings.Contains(out, "frontend/src/theme.css") {
-				t.Errorf("css:use anetos: %d %s", code, out)
+			pkg := filepath.Join(dir, "frontend", "package.json")
+			vite := filepath.Join(dir, "frontend", "vite.config.ts")
+			code, out, errOut := runCmd(t, "css:use", "pico", "--skip-install")
+			if code != 0 || !strings.Contains(out, "wrote frontend/src/theme.css") || !strings.Contains(out, "uses Pico CSS") ||
+				!strings.Contains(read(t, pkg), `"@picocss/pico": "^`+scaffold.KitVersions["pico"]+`"`) ||
+				!strings.Contains(read(t, filepath.Join(dir, "frontend", "src", "theme.css")), "@import '@picocss/pico/css/pico.min.css';") {
+				t.Errorf("css:use pico: %d %s %s", code, out, errOut)
 			}
-			if code, _, errOut := runCmd(t, "css:use", "pico"); code != 1 || !strings.Contains(errOut, "v0.7") {
-				t.Errorf("css:use pico: %d %s", code, errOut)
+			if code, out, errOut := runCmd(t, "css:use", "tailwind", "--skip-install"); code != 0 ||
+				!strings.Contains(read(t, vite), "import tailwindcss from '@tailwindcss/vite'\n") || !strings.Contains(read(t, vite), "tailwindcss(), ") ||
+				strings.Contains(read(t, pkg), "@picocss/pico") || !strings.Contains(read(t, pkg), `"@tailwindcss/vite": "^`) {
+				t.Errorf("css:use tailwind: %d %s %s\n%s", code, out, errOut, read(t, vite))
+			}
+			theme := filepath.Join(dir, "frontend", "src", "theme.css")
+			if err := os.WriteFile(theme, []byte(read(t, theme)+"\n/* mine */\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if code, _, errOut := runCmd(t, "css:use", "anetos", "--skip-install"); code != 1 || !strings.Contains(errOut, "frontend/src/theme.css") {
+				t.Errorf("css:use anetos over a changed theme.css: %d %s", code, errOut)
+			}
+			if code, out, errOut := runCmd(t, "css:use", "anetos", "--force", "--skip-install"); code != 0 || !strings.Contains(out, "theme.css (it had changed)") ||
+				strings.Contains(read(t, vite), "tailwind") || strings.Contains(read(t, pkg), "tailwind") {
+				t.Errorf("css:use anetos --force: %d %s %s", code, out, errOut)
 			}
 		})
 	}

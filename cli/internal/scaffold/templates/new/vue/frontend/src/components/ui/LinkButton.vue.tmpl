@@ -1,11 +1,21 @@
 <script setup lang="ts">
-// LinkButton is a link of the app that looks like a button.
+// LinkButton is a link of the app that looks like a button; external
+// for a plain link, which leaves the app (a provider's login page).[[if .SPA]]
+// It's the router's link without its aria-current: a link that looks
+// like a button isn't the header's mark of the page shown.[[end]]
 [[if .SPA]]import { RouterLink } from 'vue-router'[[else]]import { Link } from '@inertiajs/vue3'[[end]]
 import { buttonClass, type Variant } from './look'
 
-defineProps<{ href: string; variant?: Variant; small?: boolean; full?: boolean }>()
+defineProps<{ href: string; variant?: Variant; small?: boolean; full?: boolean; external?: boolean }>()
 </script>
 
 <template>
-  [[if .SPA]]<RouterLink :class="buttonClass(variant, true, small, full)" :to="href"><slot /></RouterLink>[[else]]<Link :class="buttonClass(variant, true, small, full)" :href="href"><slot /></Link>[[end]]
+  <a v-if="external" :class="buttonClass(variant, true, small, full)"[[if eq .Kit "pico"]] role="button"[[end]] :href="href"><slot /></a>
+[[- if .SPA]]
+  <RouterLink v-else v-slot="{ href: to, navigate }" :to="href" custom>
+    <a :class="buttonClass(variant, true, small, full)"[[if eq .Kit "pico"]] role="button"[[end]] :href="to" @click="navigate"><slot /></a>
+  </RouterLink>
+[[- else]]
+  <Link v-else :class="buttonClass(variant, true, small, full)"[[if eq .Kit "pico"]] role="button"[[end]] :href="href"><slot /></Link>
+[[- end]][[if eq .Kit "none"]]{{ ' ' }}[[end]]
 </template>

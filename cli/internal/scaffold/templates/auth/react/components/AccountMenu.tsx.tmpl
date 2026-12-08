@@ -2,7 +2,7 @@ import { usePage } from '@inertiajs/react'
 import { NavLink } from '../Layout'
 import { useT } from '../i18n'
 import { route } from '../types/routes'
-import { LinkButton, PostButton } from './ui'
+import { LinkButton, NavItem, PostButton } from './ui'
 
 // AccountMenu is the header's account links (anetos make:auth): the
 // logged-in user's dashboard, settings and logout, or log in and
@@ -15,18 +15,22 @@ export default function AccountMenu() {
       <>
         <NavLink route="dashboard" label={user.name} />
         <NavLink route="settings" label={t('auth.settings.title')} />
-        <PostButton href={route('logout')} variant="ghost">
-          {t('auth.dashboard.logout')}
-        </PostButton>
+        <NavItem>
+          <PostButton href={route('logout')} variant="ghost">
+            {t('auth.dashboard.logout')}
+          </PostButton>
+        </NavItem>
       </>
     )
   }
   return (
     <>
       <NavLink route="login" label={t('auth.login.title')} />
-      <LinkButton href={route('register')} small>
-        {t('auth.register.title')}
-      </LinkButton>
+      <NavItem>
+        <LinkButton href={route('register')} small>
+          {t('auth.register.title')}
+        </LinkButton>
+      </NavItem>
     </>
   )
 }

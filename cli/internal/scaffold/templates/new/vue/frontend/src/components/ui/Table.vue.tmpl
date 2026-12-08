@@ -3,7 +3,11 @@
 </script>
 
 <template>
-  <div class="table-wrap">
-    <table><slot /></table>
+[[- if eq .Kit "none"]]
+  <table><slot /></table>
+[[- else]]
+  <div[[.Cls "table-wrap"]]>
+    <table[[.Cls "table"]]><slot /></table>
   </div>
+[[- end]]
 </template>

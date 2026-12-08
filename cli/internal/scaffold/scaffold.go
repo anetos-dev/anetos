@@ -267,13 +267,9 @@ func Create(p Project) ([]string, error) {
 		return nil, fmt.Errorf("anetos new: --stack must be one of %s", strings.Join(Stacks, ", "))
 	}
 	switch {
-	case p.Stack == "api" && p.CSS != "":
-		return nil, errors.New("anetos new: --css is for the web stack; an api project has no pages to style")
-	case p.Stack == "api":
-	case inertia && p.CSS != "" && p.CSS != "anetos":
-		return nil, fmt.Errorf("anetos new: --stack=%s pages use the starter theme (--css=anetos) for now; other CSS frameworks come in v0.7", p.Stack)
-	case inertia:
-		p.CSS = "anetos"
+	case p.Stack == "api" && p.CSS != "" && p.Frontend == "":
+		return nil, errors.New("anetos new: --css styles pages: an api project has none, but its single-page app has (--frontend)")
+	case p.Stack == "api" && p.Frontend == "":
 	case p.CSS == "":
 		p.CSS = "anetos"
 	case slices.Contains(Kits, p.CSS):
@@ -346,6 +342,9 @@ func Create(p Project) ([]string, error) {
 	}
 	var files []file
 	err = walkStack(p.Stack, func(src, rel string) error {
+		if inertia && isFrontUI(p.Stack, rel) {
+			return nil // the kit's: renderFrontKit's
+		}
 		switch rel {
 		case "env":
 			rel = ".env"
@@ -378,13 +377,18 @@ func Create(p Project) ([]string, error) {
 		return nil, err
 	}
 	if inertia {
-		// The starter theme's stylesheet, which the frontend's entry
-		// imports; the Dockerfile builds the frontend in a Node stage.
-		css, err := render("templates/kits/anetos/public/static/app.css.tmpl", "", data)
+		// The kit's components and stylesheet (theme.css, which the
+		// frontend's entry imports), recorded for css:use; the Dockerfile
+		// builds the frontend in a Node stage.
+		kit, err := renderFrontKit(data)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, file{"frontend/src/theme.css", css, 0o644})
+		for _, f := range kit {
+			files = append(files, file{f.Rel, f.Content, 0o644})
+		}
+		rec := newKitRecord(p.CSS, kit).fileAt(FrontKitRecordFile)
+		files = append(files, file{rec.Rel, rec.Content, 0o644})
 		for i, f := range files {
 			if f.rel == "Dockerfile" {
 				out, ok := patchDockerfileVite(f.content, "public/build")
@@ -431,7 +435,7 @@ func Create(p Project) ([]string, error) {
 	if p.Vite != "" || p.Frontend != "" {
 		var res ViteResult
 		if p.Frontend != "" {
-			res, err = AddSPA(abs, p.Frontend)
+			res, err = AddSPA(abs, p.Frontend, p.CSS)
 		} else {
 			res, err = AddVite(abs, p.Vite)
 		}

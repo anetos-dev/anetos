@@ -4,7 +4,10 @@
 
   let { children }: { children?: Snippet } = $props()
 </script>
-
-<div class="table-wrap">
-  <table>{@render children?.()}</table>
+[[if eq .Kit "none"]]
+<table>{@render children?.()}</table>
+[[- else]]
+<div[[.Cls "table-wrap"]]>
+  <table[[.Cls "table"]]>{@render children?.()}</table>
 </div>
+[[- end]]

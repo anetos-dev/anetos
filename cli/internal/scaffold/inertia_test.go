@@ -22,7 +22,7 @@ type inertiaCase struct {
 	pkg                     []string // in frontend/package.json
 	marker                  string   // the layout's line for the account's links
 	accountImport           string   // the line importing AccountMenu
-	uiImport                string   // the line importing Flash, which it goes before
+	uiImport                string   // the line importing the components, which it goes before
 	navLink                 string   // the layout's line linking to (route, key): fmt with route, key
 	navIndent               string   // its indentation
 }
@@ -35,8 +35,8 @@ var inertiaCases = []inertiaCase{
 			`"@types/react": "^` + ReactTypesVersion + `"`, `"@vitejs/plugin-react": "^` + ReactPluginVersion + `"`,
 			`"vite": "^` + ViteVersion + `"`, `"typescript": "^` + TypeScriptVersion + `"`, `"build": "tsc --noEmit && vite build"`},
 		marker:        "{/* The account's links (go tool anetos make:auth adds them). */}",
-		accountImport: "import AccountMenu from './components/AccountMenu'", uiImport: "import { Flash } from './components/ui'",
-		navLink: `<NavLink route="%s" label={t('%s')} />`, navIndent: "            ",
+		accountImport: "import AccountMenu from './components/AccountMenu'", uiImport: "import { Flash, Footer, Header, HeaderLink, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'",
+		navLink: `<NavLink route="%s" label={t('%s')} />`, navIndent: "          ",
 	},
 	{
 		stack: "vue", name: "Vue", ext: ".vue", entry: "src/app.ts", ui: "src/components/ui/index.ts",
@@ -45,8 +45,8 @@ var inertiaCases = []inertiaCase{
 			`"@vitejs/plugin-vue": "^` + VuePluginVersion + `"`, `"vue-tsc": "^` + VueTscVersion + `"`,
 			`"vite": "^` + ViteVersion + `"`, `"typescript": "~` + TypeScript6Version + `"`, `"build": "vue-tsc --noEmit && vite build"`},
 		marker:        "<!-- The account's links (go tool anetos make:auth adds them). -->",
-		accountImport: "import AccountMenu from './components/AccountMenu.vue'", uiImport: "import { Flash } from './components/ui'",
-		navLink: `<NavLink route="%s" :label="t('%s')" />`, navIndent: "        ",
+		accountImport: "import AccountMenu from './components/AccountMenu.vue'", uiImport: "import { Flash, Footer, Header, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'",
+		navLink: `<NavLink route="%s" :label="t('%s')" />`, navIndent: "      ",
 	},
 	{
 		stack: "svelte", name: "Svelte", ext: ".svelte", entry: "src/app.ts", ui: "src/components/ui/index.ts",
@@ -55,8 +55,8 @@ var inertiaCases = []inertiaCase{
 			`"@sveltejs/vite-plugin-svelte": "^` + SveltePluginVersion + `"`, `"svelte-check": "^` + SvelteCheckVersion + `"`,
 			`"vite": "^` + ViteVersion + `"`, `"typescript": "~` + TypeScript6Version + `"`, `"build": "svelte-check --tsconfig ./tsconfig.json && vite build"`},
 		marker:        "<!-- The account's links (go tool anetos make:auth adds them). -->",
-		accountImport: "  import AccountMenu from './components/AccountMenu.svelte'", uiImport: "  import { Flash } from './components/ui'", // as indented in <script>
-		navLink: `<NavLink route="%s" label={t('%s')} />`, navIndent: "      ",
+		accountImport: "  import AccountMenu from './components/AccountMenu.svelte'", uiImport: "  import { Flash, Footer, Header, LanguageLink, Languages, Main, Nav, NavEnd } from './components/ui'", // as indented in <script>
+		navLink: `<NavLink route="%s" label={t('%s')} />`, navIndent: "    ",
 	},
 }
 
@@ -83,8 +83,9 @@ func (c inertiaCase) layout() string { return "frontend/src/Layout" + c.ext }
 // nav is the layout's line linking to route.
 func (c inertiaCase) nav(route, key string) string { return fmt.Sprintf(c.navLink, route, key) }
 
-// classAttr is a class in markup: React's className, Vue's class.
-var classAttr = regexp.MustCompile(`\bclass(Name)?=`)
+// classAttr is a class in markup: React's className, Vue's and Svelte's
+// class (a Svelte class: directive too).
+var classAttr = regexp.MustCompile(`\bclass(Name)?=|\bclass:`)
 
 // classlessPages fails the test when a page component under
 // frontend/src/pages has a class: pages are made of the components of
@@ -167,7 +168,7 @@ func TestCreateInertia(t *testing.T) {
 		}
 		// The language switcher (design D390): the shared links, the
 		// footer's, and their name.
-		if l := read(t, filepath.Join(dir, filepath.FromSlash(c.layout()))); !strings.Contains(l, "t('nav.languages')") || !strings.Contains(l, `class="languages"`) && !strings.Contains(l, `className="languages"`) {
+		if l := read(t, filepath.Join(dir, filepath.FromSlash(c.layout()))); !strings.Contains(l, "t('nav.languages')") || !strings.Contains(l, "<Languages ") || !strings.Contains(l, "<LanguageLink ") {
 			t.Errorf("%s has no language switcher:\n%s", c.layout(), l)
 		}
 		if p := read(t, filepath.Join(dir, "app", "handlers", "pages.go")); !strings.Contains(p, "Languages   []LocaleLink `json:\"languages\"`") && !strings.Contains(p, "Languages []LocaleLink `json:\"languages\"`") || !strings.Contains(p, "Languages:   localeLinks(c),") {
@@ -189,12 +190,11 @@ func TestCreateInertia(t *testing.T) {
 			t.Errorf("AGENTS.md:\n%s", a)
 		}
 
-		// Refused: another CSS framework (until v0.7), and --vite, which the
-		// stack has.
+		// Refused: --vite, which the stack has, and a CSS framework there
+		// is none of.
 		for _, p := range []Project{
-			{Dir: filepath.Join(t.TempDir(), "a"), DB: "sqlite", Stack: c.stack, CSS: "pico"},
-			{Dir: filepath.Join(t.TempDir(), "a"), DB: "sqlite", Stack: c.stack, CSS: "none"},
 			{Dir: filepath.Join(t.TempDir(), "a"), DB: "sqlite", Stack: c.stack, Vite: "ts"},
+			{Dir: filepath.Join(t.TempDir(), "a"), DB: "sqlite", Stack: c.stack, CSS: "foundation"},
 		} {
 			if _, err := Create(p); err == nil {
 				t.Errorf("%+v accepted", p)
@@ -313,7 +313,7 @@ func TestMakeAuthInertia(t *testing.T) {
 			t.Errorf("%s:\n%s", c.layout(), l)
 		}
 		// Imports indented otherwise (tabs, in a Svelte layout's <script>):
-		// AccountMenu's gets the Flash import's indentation.
+		// AccountMenu's gets the components' import's indentation.
 		tabs := c.newProject(t, "tabs")
 		layoutFile = filepath.Join(tabs, filepath.FromSlash(c.layout()))
 		writeFile(t, tabs, c.layout(), strings.ReplaceAll(read(t, layoutFile), "\n  import ", "\n\timport "))

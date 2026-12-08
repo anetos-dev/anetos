@@ -1839,6 +1839,57 @@ React; SP4a and SP4b add Vue and Svelte (SvelteKit in SPA mode, D386).
   runs after the check, as `make:crud`'s do; protecting a model's pages is moving its
   folder into `(user)`. Type-checked by `svelte-check` on TypeScript 6.
 
+**Kits for the frontends (v0.7's K5, D407–D412).** The react, vue and
+svelte stacks and the three SPAs take `--css` with the web stack's six
+kits (`anetos`, `none`, `pico`, `bootstrap`, `bulma`, `tailwind`), and
+`anetos css:use` switches them (Samiul's choices, 2026-12-09):
+
+- **The CSS comes from npm through Vite** (v0.7's plan): the kit's
+  package pinned in `package.json` at `scaffold.KitVersions`
+  (`@picocss/pico`, `bootstrap`, `bulma`; `tailwindcss` with
+  `@tailwindcss/vite` in `vite.config.ts`), imported at the top of the
+  frontend's `theme.css` (`@import 'bootstrap/dist/css/bootstrap.min.css'`;
+  Tailwind's `@import 'tailwindcss'` with the kit's `@theme`), which is
+  the kit's own stylesheet as the web stack's `app.css`. The entry
+  imports `theme.css` whatever the kit, so a switch doesn't touch it.
+- **One component set per framework** (Samiul's choice over a set per
+  kit): React's `components/ui.tsx`, Vue's and Svelte's
+  `components/ui/` stay one template set each, and the kit's markup is
+  chosen when it is written: each kit's classes by role in one Go table
+  (`frontKitClasses`), read by all three frameworks' templates, and `[[if]]`
+  where a kit's structure differs (Bulma's `control` around a field's
+  input, Bootstrap's `form-check`, the headers). The functions of a
+  button's variant and a tone's classes are TypeScript in every
+  framework, so one shared template writes each kit's. What's written
+  holds the chosen kit's markup only.
+- **The layouts' markup moves into the components:** `Header`, `Nav`,
+  `HeaderLink`, `NavEnd`, `NavItem`, `Main`, `Footer`, `Languages` and
+  `LanguageLink`, and `ErrorText`, as the web stack's `views/ui` shell
+  (K1), so the layouts, `make:auth`'s and `make:crud`'s pages and the
+  SPAs' failure screens carry no classes; a test checks it. Svelte's
+  `Title`, without kit markup, isn't the kit's: `css:use` leaves it (the
+  SPA's has the app's name). A layout made before K5 keeps the starter
+  theme's classes; `css:use` names it, to remake.
+- **No kit scripts** (Samiul's choice): Bootstrap's and Bulma's
+  `Header` opens its links on a small screen with the framework's state
+  (closed again by a click on a link or button in it), and Bootstrap's `Header` sets
+  `data-bs-theme` from the system's light or dark setting.
+- **Switching** (Samiul's choice: as the web stack): `frontend/css.json`
+  records the kit, its version, the CLI's and the SHA-256 of every file
+  the kit wrote (the components, `theme.css`). `anetos css:use <kit>
+  [--force]` in a frontend stack or an SPA project rewrites them,
+  changes the kit's lines in `package.json`'s `devDependencies` (the
+  recorded kit's out, a package the app has in `dependencies` left)
+  and, to or from Tailwind,
+  `vite.config.ts` (else it says what to change), and installs the
+  packages; it refuses, writing nothing, when a recorded file changed,
+  unless `--force`.
+- **CI** (Samiul's choice): a job per framework builds its stack and
+  its SPA, with `make:auth` and `make:crud`, in every kit
+  (`css:use --force` between builds, which installs each kit's
+  packages); the
+  required `test` checks wait for it.
+
 **Inertia stacks (V3, D370–D376).** D333's second way, scaffolded:
 `anetos new --stack=react|vue|svelte` (React in V3a, Vue in V3b, Svelte
 in V3c):
@@ -3886,6 +3937,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D404 | The Svelte SPA's accounts are route groups: `src/routes/(user)/+layout.ts` redirects a visitor to the login, `(guest)/+layout.ts` a logged-in user to the account, after asking the API once who is logged in (again after a failure); a page's load that calls the API awaits `parent()` first, so it runs after the check (`make:crud`'s do); the page a visitor was going to is kept in the app's memory (never the URL) until the login, or until they go on to a page outside `(guest)/`; a failing API is an error page; Back or Forward to an entry whose load redirected puts the page's own address in the address bar (a shallow `goto` in the layout's `afterNavigate`: SvelteKit keeps the entry's) | Accepted | Samiul's choice (2026-12-09): a page's place says who may see it, and a new page in a group is guarded without code; a redirect from a link's `load` keeps the visit's push, so Back works; review96 found the parallel loads and the address left by Back |
 | D405 | The Svelte SPA's notice is module state: `show(text, to)` keeps it through the navigation it starts, the next one clears it (`afterNavigate`) | Accepted | As Vue's (D400); SvelteKit's history state isn't the place for a message that shouldn't come back on reload |
 | D406 | `spaKits` gains Svelte with no route table: its generators add files and the header's lines; the scaffold's SPA is known by the comment at the top of `src/routes/+layout.ts`, as React's and Vue's route tables | Accepted | The table (D401) holds what differs; a kit without a table skips the route patches |
+| D407 | The react, vue and svelte stacks and the SPAs take `--css` with the web stack's six kits; the CSS is the kit's npm package, pinned at `scaffold.KitVersions` and imported by the frontend's `theme.css` (the kit's own stylesheet), Tailwind through `@tailwindcss/vite`; `--css` on an API project needs `--frontend` | Accepted | v0.7's plan (decision 5); one import place keeps the entry the same in every kit, so switching never edits it |
+| D408 | A framework's components are one template set whose markup the kit chooses when it is written: the kits' classes by role in one Go table read by the three frameworks' templates, `[[if]]` where a kit's structure differs, and the variant and tone functions from one shared TypeScript template | Accepted | Samiul's choice (2026-12-09) over a full set per kit and framework (15 sets): about a third of the template lines, and a fix to a component reaches every kit; the app still gets plain code of one kit |
+| D409 | The layouts' markup (header, links, main, footer, language links) moves into components (`Header`, `Nav`, `HeaderLink`, `NavEnd`, `NavItem`, `Main`, `Footer`, `Languages`, `LanguageLink`, `ErrorText`), as the web stack's shell, so no layout, generated page or failure screen has a class of its own | Accepted | A kit restyles what it writes; markup left in a layout would keep the starter theme's look under another kit |
+| D410 | No kit scripts in the frontends: Bootstrap's and Bulma's headers open their links on a small screen with the framework's state, closing on a click of a link or button in them; Bootstrap's header sets `data-bs-theme` from `prefers-color-scheme` and follows its changes | Accepted | Samiul's choice (2026-12-09): Bootstrap's bundle manipulates the DOM the framework owns, and its collapse is the only part the kits use |
+| D411 | `frontend/css.json` records a frontend's kit (name, version, CLI version, each kit file's SHA-256); `css:use` switches a frontend stack or SPA project with the web stack's rules (refusing changed files without `--force`), editing only the kit's lines of `package.json`'s `devDependencies` (the recorded kit's out; a package in `dependencies` left, not added twice) and the Tailwind plugin's of `vite.config.ts` (in another format than anetos's, said, not changed), then installing the packages; Svelte's `Title` isn't a kit file | Accepted | Samiul's choice (2026-12-09): the same command and safety for every stack; `package.json` and `vite.config.ts` are the app's, so only their kit lines change, and a line that moved is reported |
+| D412 | CI checks the kits with a job per framework: its Inertia stack and its SPA, with `make:auth` and `make:crud`, built (type-check and Vite) in each of the six kits, switching with `css:use --force`, which installs each kit's packages; the required `test` checks wait for the three jobs | Accepted | Samiul's choice (2026-12-09): the exit criterion's evidence (each frontend builds with each kit) in three parallel jobs, the frontend job having been near its 15 minutes |
 
 ---
 
@@ -4023,3 +4080,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-08 | SP4a done: the Vue SPA as designed |
 | 2026-12-09 | SP4b (the Svelte SPA) designed: §12.2's SPA block; D402–D406 added |
 | 2026-12-09 | SP4b done: the Svelte SPA as designed; §12.2 and D402 name the `#lib` imports (SvelteKit 3 has no `$lib`); after review96, D402 the caching of `app/immutable/`, D404 the loads after the check and the address after Back |
+| 2026-12-09 | v0.7's K5 (kits for the frontends) designed: §12.2's block; D407–D412 added |
+| 2026-12-09 | K5 done: the frontends' kits as designed; after review97, §12.2, D409, D411 and D412 name the components as built, Svelte's `Title` outside the kit, the `devDependencies` rule, the menu's closing and the required kits jobs |

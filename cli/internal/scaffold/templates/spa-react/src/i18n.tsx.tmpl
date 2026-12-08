@@ -6,6 +6,7 @@
 // (Accept-Language, in api.ts), so its messages are in it too.
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { setApiLanguage } from './api'
+import { Button, Main } from './components/ui'
 import { defaultLocale, loadMessages, localeDirs, locales, type Locale, type Message, type Messages } from './types/messages'
 
 type Args = Record<string, string | number>
@@ -79,12 +80,14 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   if (failed) {
     // No messages to say it in: English, then.
     return (
-      <main className="container" role="alert">
-        <p>The page didn't load. Check your connection, then reload it.</p>
-        <button type="button" onClick={() => location.reload()}>
-          Reload
-        </button>
-      </main>
+      <Main>
+        <div role="alert">
+          <p>The page didn't load. Check your connection, then reload it.</p>
+          <Button type="button" onClick={() => location.reload()}>
+            Reload
+          </Button>
+        </div>
+      </Main>
     )
   }
   if (!loaded) return null

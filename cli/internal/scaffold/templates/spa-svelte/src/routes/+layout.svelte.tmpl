@@ -7,7 +7,7 @@
   import { page } from '$app/state'
   import type { Snippet } from 'svelte'
   import NavLink from '#lib/components/NavLink.svelte'
-  import { Flash } from '#lib/components/ui/index.js'
+  import { Button, Flash, Footer, Header, LanguageLink, Languages, Main, Nav, NavEnd } from '#lib/components/ui/index.js'
   import { useI18n, useT } from '#lib/i18n.svelte.js'
   import { clearNotice, useNotice } from '#lib/notice.svelte.js'
   import { localeNames, locales, type Locale } from '#lib/types/messages.js'
@@ -35,37 +35,34 @@
 </script>
 
 {#if i18n.failed}
-  <main class="container" role="alert">
-    <!-- No messages to say it in: English, then. -->
-    <p>The page didn't load. Check your connection, then reload it.</p>
-    <button type="button" onclick={reload}>Reload</button>
-  </main>
-{:else}
-  <header class="topbar">
-    <div class="container">
-      <a class="brand" href="/">[[.Title]]</a>
-      <nav class="nav" aria-label={t('nav.label')}>
-        <NavLink to="/" label={t('nav.home')} />
-      </nav>
-      <div class="nav-end">
-        <!-- The account's links (go tool anetos make:auth adds them). -->
-      </div>
+  <Main>
+    <div role="alert">
+      <!-- No messages to say it in: English, then. -->
+      <p>The page didn't load. Check your connection, then reload it.</p>
+      <Button type="button" onclick={reload}>Reload</Button>
     </div>
-  </header>
-  <main class="container">
+  </Main>
+{:else}
+  <Header brand="[[.Title]]" home="/" menu={t('nav.menu')}>
+    <Nav label={t('nav.label')}>
+      <NavLink to="/" label={t('nav.home')} />
+    </Nav>
+    <NavEnd>
+      <!-- The account's links (go tool anetos make:auth adds them). -->
+    </NavEnd>
+  </Header>
+  <Main>
     {#if notice.text}<Flash>{notice.text}</Flash>{/if}
     {@render children()}
-  </main>
-  <footer class="site-footer">
-    <div class="container">
-      <p>[[.Title]]</p>
-      {#if locales.length > 1}
-        <nav class="languages" aria-label={t('nav.languages')}>
-          {#each locales.filter((l) => l !== i18n.locale) as l (l)}
-            <a href={page.url.pathname + page.url.search} hreflang={l} lang={l} data-sveltekit-preload-data="off" onclick={(e) => choose(e, l)}>{localeNames[l]}</a>
-          {/each}
-        </nav>
-      {/if}
-    </div>
-  </footer>
+  </Main>
+  <Footer>
+    <p>[[.Title]]</p>
+    {#if locales.length > 1}
+      <Languages label={t('nav.languages')}>
+        {#each locales.filter((l) => l !== i18n.locale) as l (l)}
+          <LanguageLink href={page.url.pathname + page.url.search} locale={l} name={localeNames[l]} onclick={(e) => choose(e, l)} />
+        {/each}
+      </Languages>
+    {/if}
+  </Footer>
 {/if}

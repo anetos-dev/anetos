@@ -20,6 +20,12 @@ framework and no build step.
 A project made with `anetos new` (or `--css=anetos`), or switched to it
 with `go tool anetos css:use anetos` ([Style your app](styling.md#8-switch-css-frameworks)).
 
+A React, Vue or Svelte frontend (the react, vue and svelte stacks, an
+api project's single-page app) has the starter theme's components too, unless
+`--css` picks another framework. This guide is about a web project's
+`views/ui`: [Style your app](styling.md#9-style-a-react-vue-or-svelte-frontend)
+says what differs in a frontend.
+
 ## Steps
 
 ### 1. Know its files

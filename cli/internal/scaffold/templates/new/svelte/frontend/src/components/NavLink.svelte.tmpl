@@ -1,8 +1,9 @@
 <script lang="ts">
   // NavLink links to a named route, marked as the current page when the
   // page's path (its URL without the query) is the route's or under it.
-  import { Link, usePage } from '@inertiajs/svelte'
+  import { usePage } from '@inertiajs/svelte'
   import { route, type PlainRouteName } from '../routes'
+  import { HeaderLink } from './ui'
 
   let { route: name, label }: { route: PlainRouteName; label: string } = $props()
   const page = usePage()
@@ -13,8 +14,4 @@
   })
 </script>
 
-<!-- Made again when href changes (a change of locale): Inertia's Link
-     keeps the href it was made with for an <a>'s visit. -->
-{#key href}
-  <Link {href} aria-current={current ? 'page' : undefined}>{label}</Link>
-{/key}
+<HeaderLink {href} {label} {current} />

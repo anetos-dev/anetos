@@ -4,8 +4,21 @@
 
   let { title, children }: { title?: string; children?: Snippet } = $props()
 </script>
-
-<section class="card">
-  {#if title}<h2>{title}</h2>{/if}
+[[if eq .Kit "pico"]]
+<article class="card">
+  {#if title}<header><h2>{title}</h2></header>{/if}
+  {@render children?.()}
+</article>
+[[- else if eq .Kit "bootstrap"]]
+<section class="[[.C "card"]]">
+  <div class="[[.C "card-body"]]">
+    {#if title}<h2 class="[[.C "card-title"]]">{title}</h2>{/if}
+    {@render children?.()}
+  </div>
+</section>
+[[- else]]
+<section[[.Cls "card"]]>
+  {#if title}<h2[[.Cls "card-title"]]>{title}</h2>{/if}
   {@render children?.()}
 </section>
+[[- end]]

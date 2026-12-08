@@ -4,7 +4,7 @@ import { api, errorText, isStatus } from '../api'
 import { useAuth } from '../auth'
 import { useT } from '../i18n'
 import { NavLink } from '../Layout'
-import { Button, LinkButton } from './ui'
+import { Button, LinkButton, NavItem } from './ui'
 
 // AccountMenu is the header's account links (anetos make:auth): the
 // logged-in user's account and logout, or log in and register.
@@ -41,18 +41,22 @@ export default function AccountMenu() {
     return (
       <>
         <NavLink to="/account" label={user.name} />
-        <Button type="button" variant="ghost" onClick={logOut}>
-          {t('auth.dashboard.logout')}
-        </Button>
+        <NavItem>
+          <Button type="button" variant="ghost" onClick={logOut}>
+            {t('auth.dashboard.logout')}
+          </Button>
+        </NavItem>
       </>
     )
   }
   return (
     <>
       <NavLink to="/login" label={t('auth.login.title')} />
-      <LinkButton href="/register" small>
-        {t('auth.register.title')}
-      </LinkButton>
+      <NavItem>
+        <LinkButton href="/register" small>
+          {t('auth.register.title')}
+        </LinkButton>
+      </NavItem>
     </>
   )
 }

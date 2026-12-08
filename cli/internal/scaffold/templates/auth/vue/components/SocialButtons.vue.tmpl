@@ -5,7 +5,7 @@
 import { useT } from '../i18n'
 import type { SocialButton } from '../types/api'
 import { route } from '../types/routes'
-import { Note, Stack } from './ui'
+import { ErrorText, LinkButton, Note, Stack } from './ui'
 
 defineProps<{ social: SocialButton[]; error?: string }>()
 const t = useT()
@@ -15,10 +15,10 @@ const t = useT()
   <template v-if="social.length > 0">
     <Note>{{ t('auth.social.or') }}</Note>
     <Stack>
-      <a v-for="b in social" :key="b.name" class="button secondary full" :href="route('social.redirect', { provider: b.name })">
+      <LinkButton v-for="b in social" :key="b.name" :href="route('social.redirect', { provider: b.name })" variant="secondary" full external>
         {{ t('auth.social.login_with', { provider: b.title }) }}
-      </a>
+      </LinkButton>
     </Stack>
   </template>
-  <p v-if="error" class="error">{{ error }}</p>
+  <ErrorText v-if="error" :text="error" />
 </template>

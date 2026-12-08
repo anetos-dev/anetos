@@ -375,9 +375,10 @@ func addAccountMenuTo(layout string, stack inertiaStack) (bool, error) {
 		return true, nil
 	}
 	m := stack.accountMarker.FindSubmatchIndex(src)
-	// The import of Flash, with its indentation (a Svelte layout's
-	// imports are indented in <script>), which AccountMenu's goes before.
-	imp := regexp.MustCompile(`(?m)^([ \t]*)` + regexp.QuoteMeta(stack.uiImport) + `[ \t]*\r?$`).FindSubmatchIndex(src)
+	// The import of the components, with its indentation (a Svelte
+	// layout's imports are indented in <script>), which AccountMenu's
+	// goes before.
+	imp := stack.uiImport.FindSubmatchIndex(src)
 	if m == nil || imp == nil {
 		return false, nil
 	}

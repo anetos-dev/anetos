@@ -5,5 +5,5 @@
   let { term, children }: { term: string; children?: Snippet } = $props()
 </script>
 
-<dt>{term}</dt>
-<dd>{@render children?.()}</dd>
+<dt[[.Cls "dt"]]>{term}</dt>
+<dd[[.Cls "dd"]]>{@render children?.()}</dd>

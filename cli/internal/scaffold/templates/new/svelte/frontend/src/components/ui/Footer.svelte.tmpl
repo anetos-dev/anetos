@@ -1,0 +1,13 @@
+<script lang="ts">
+  // Footer is the bottom of every page.
+  import type { Snippet } from 'svelte'
+
+  let { children }: { children?: Snippet } = $props()
+</script>
+[[if .C "footer-inner"]]
+<footer[[.Cls "footer"]]>
+  <div[[.Cls "footer-inner"]]>{@render children?.()}</div>
+</footer>
+[[- else]]
+<footer[[.Cls "footer"]]>{@render children?.()}</footer>
+[[- end]]

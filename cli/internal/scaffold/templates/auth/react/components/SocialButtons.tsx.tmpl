@@ -1,5 +1,5 @@
 import type { SocialButton } from '../types/api'
-import { Note, Stack } from './ui'
+import { ErrorText, LinkButton, Note, Stack } from './ui'
 import { useT } from '../i18n'
 import { route } from '../types/routes'
 
@@ -15,14 +15,14 @@ export default function SocialButtons({ social, error }: { social: SocialButton[
           <Note>{t('auth.social.or')}</Note>
           <Stack>
             {social.map((b) => (
-              <a key={b.name} className="button secondary full" href={route('social.redirect', { provider: b.name })}>
+              <LinkButton key={b.name} href={route('social.redirect', { provider: b.name })} variant="secondary" full external>
                 {t('auth.social.login_with', { provider: b.title })}
-              </a>
+              </LinkButton>
             ))}
           </Stack>
         </>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <ErrorText text={error} />}
     </>
   )
 }

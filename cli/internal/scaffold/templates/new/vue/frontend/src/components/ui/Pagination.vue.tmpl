@@ -6,15 +6,35 @@ defineProps<{ label: string; prev?: string; prevLabel: string; status?: string; 
 </script>
 
 <template>
-  <nav class="pagination" :aria-label="label">
-[[- if .SPA]]
-    <RouterLink v-if="prev" :to="prev" rel="prev">{{ prevLabel }}</RouterLink>
-    <span v-if="status">{{ status }}</span>
-    <RouterLink v-if="next" :to="next" rel="next">{{ nextLabel }}</RouterLink>
-[[- else]]
-    <Link v-if="prev" :href="prev" rel="prev">{{ prevLabel }}</Link>
-    <span v-if="status">{{ status }}</span>
-    <Link v-if="next" :href="next" rel="next">{{ nextLabel }}</Link>
-[[- end]]
+[[- if eq .Kit "bootstrap"]]
+  <nav :aria-label="label">
+    <ul class="[[.C "pagination-list"]]">
+      <li v-if="prev" class="page-item"><[[if .SPA]]RouterLink[[else]]Link[[end]] class="page-link" [[if .SPA]]:to[[else]]:href[[end]]="prev" rel="prev">{{ prevLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]></li>
+      <li v-if="status" class="page-item disabled"><span class="page-link">{{ status }}</span></li>
+      <li v-if="next" class="page-item"><[[if .SPA]]RouterLink[[else]]Link[[end]] class="page-link" [[if .SPA]]:to[[else]]:href[[end]]="next" rel="next">{{ nextLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]></li>
+    </ul>
   </nav>
+[[- else if eq .Kit "bulma"]]
+  <nav class="[[.C "pagination"]]" :aria-label="label">
+    <[[if .SPA]]RouterLink[[else]]Link[[end]] v-if="prev" class="pagination-previous" [[if .SPA]]:to[[else]]:href[[end]]="prev" rel="prev">{{ prevLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+    <[[if .SPA]]RouterLink[[else]]Link[[end]] v-if="next" class="pagination-next" [[if .SPA]]:to[[else]]:href[[end]]="next" rel="next">{{ nextLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+    <ul v-if="status" class="pagination-list">
+      <li><span class="pagination-ellipsis">{{ status }}</span></li>
+    </ul>
+  </nav>
+[[- else if eq .Kit "pico"]]
+  <nav class="pagination" :aria-label="label">
+    <ul>
+      <li v-if="prev"><[[if .SPA]]RouterLink[[else]]Link[[end]] [[if .SPA]]:to[[else]]:href[[end]]="prev" rel="prev">{{ prevLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]></li>
+      <li v-if="status" class="muted">{{ status }}</li>
+      <li v-if="next"><[[if .SPA]]RouterLink[[else]]Link[[end]] [[if .SPA]]:to[[else]]:href[[end]]="next" rel="next">{{ nextLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]></li>
+    </ul>
+  </nav>
+[[- else]]
+  <nav[[.Cls "pagination"]] :aria-label="label">
+    <[[if .SPA]]RouterLink[[else]]Link[[end]] v-if="prev" [[if .SPA]]:to[[else]]:href[[end]]="prev" rel="prev">{{ prevLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+    <span v-if="status"[[.Cls "page-status"]]>{{ status }}</span>
+    <[[if .SPA]]RouterLink[[else]]Link[[end]] v-if="next" [[if .SPA]]:to[[else]]:href[[end]]="next" rel="next">{{ nextLabel }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+  </nav>
+[[- end]]
 </template>

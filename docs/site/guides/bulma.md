@@ -20,6 +20,12 @@ build step.
 A project made with `anetos new blog --css=bulma`, or switched to it
 with `go tool anetos css:use bulma`.
 
+A React, Vue or Svelte frontend (the react, vue and svelte stacks, an
+api project's single-page app) can have Bulma's components too
+(`--css` or `css:use`, since v0.7). This guide is about a web project's
+`views/ui`: [Style your app](styling.md#9-style-a-react-vue-or-svelte-frontend)
+says what differs in a frontend.
+
 ## Steps
 
 ### 1. Know its files

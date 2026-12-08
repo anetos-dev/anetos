@@ -11,12 +11,6 @@
     "prepare": "svelte-kit sync || echo ''"
   },
   "devDependencies": {
-    "@sveltejs/adapter-static": "^[[.SvelteAdapterStaticVersion]]",
-    "@sveltejs/kit": "^[[.SvelteKitVersion]]",
-    "@sveltejs/vite-plugin-svelte": "^[[.SveltePluginVersion]]",
-    "svelte": "^[[.SvelteVersion]]",
-    "svelte-check": "^[[.SvelteCheckVersion]]",
-    "typescript": "~[[.TypeScript6Version]]",
-    "vite": "^[[.ViteVersion]]"
+[[.DevDeps "@sveltejs/adapter-static" .SvelteAdapterStaticVersion "@sveltejs/kit" .SvelteKitVersion "@sveltejs/vite-plugin-svelte" .SveltePluginVersion "svelte" .SvelteVersion "svelte-check" .SvelteCheckVersion "typescript" (print "~" .TypeScript6Version) "vite" .ViteVersion]]
   }
 }

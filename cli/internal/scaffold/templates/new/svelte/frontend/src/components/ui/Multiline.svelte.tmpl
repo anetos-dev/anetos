@@ -3,4 +3,4 @@
   let { text }: { text: string } = $props()
 </script>
 
-<span class="prewrap">{text}</span>
+[[if eq .Kit "none"]]<span style="white-space: pre-wrap">{text}</span>[[else]]<span[[.Cls "prewrap"]]>{text}</span>[[end]]

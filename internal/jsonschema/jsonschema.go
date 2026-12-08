@@ -651,17 +651,20 @@ func NameComponents(comps []*Component) {
 
 // BaseName is t's name made a component's: type arguments' names follow
 // a generic type's, without their packages.
-func BaseName(t reflect.Type) string {
-	name := t.Name()
+func BaseName(t reflect.Type) string { return baseName(t.Name()) }
+
+// baseName is BaseName of a type's name ("Page[shop/app/handlers.ProductResponse]").
+func baseName(name string) string {
 	base, args, generic := strings.Cut(name, "[")
 	if !generic {
 		return cmp.Or(sanitize(name), "Schema")
 	}
 	var b strings.Builder
 	b.WriteString(cmp.Or(sanitize(base), "Schema"))
-	// Each argument's last identifier: "shop/app/handlers.ProductResponse".
+	// Each argument's last identifier: "shop/app/handlers.ProductResponse",
+	// whose module path may have - or ~ ("my-shop/app/handlers…").
 	for _, word := range strings.FieldsFunc(args, func(r rune) bool {
-		return r != '_' && r != '.' && r != '/' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
+		return r != '_' && r != '.' && r != '/' && r != '-' && r != '~' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
 	}) {
 		if i := strings.LastIndexByte(word, '.'); i >= 0 {
 			word = word[i+1:]

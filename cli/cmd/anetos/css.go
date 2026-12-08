@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
+	"anetos.dev/anetos/cli/internal/frontend"
 	"anetos.dev/anetos/cli/internal/scaffold"
 	"anetos.dev/anetos/cli/internal/tailwind"
 )
@@ -104,7 +105,7 @@ func logTo(w io.Writer, cmd string) func(string, ...any) {
 	}
 }
 
-const cssUseUsage = `Usage: anetos css:use [<framework>] [--force]
+const cssUseUsage = `Usage: anetos css:use [<framework>] [--force] [--skip-install]
 
 Switches the project to another CSS framework: anetos (the starter
 theme), none (plain HTML), pico, bootstrap, bulma or tailwind. It writes
@@ -120,14 +121,21 @@ It refuses when a file it wrote for the old framework changed since (a
 component you edited, your colors in app.css), naming them: --force
 overwrites them; commit first, so git shows what changed. With the
 framework the project has, it updates its files to this anetos's
-version. Without <framework>, it prints the project's. A project of an
-Inertia stack (anetos new --stack=react, vue or svelte) has the starter
-theme, in frontend/src/theme.css, for now.
+version. Without <framework>, it prints the project's.
+
+In a project with a frontend in React, Vue or Svelte (an Inertia stack,
+or an api project's single-page app from --frontend), it switches the
+frontend's components and theme.css (frontend/src/theme.css;
+src/lib/theme.css in the Svelte SPA) the same way, records
+the framework in frontend/css.json, sets the CSS package in
+frontend/package.json (and, for tailwind, its Vite plugin in
+vite.config.ts), then installs the packages, unless --skip-install.
 `
 
 func cssUse(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("anetos css:use", flag.ContinueOnError)
-	force := fs.Bool("force", false, "overwrite the files of views/ui and public/static changed since anetos wrote them")
+	force := fs.Bool("force", false, "overwrite the kit's files changed since anetos wrote them (views/ui and public/static; a frontend's components and theme.css)")
+	skip := fs.Bool("skip-install", false, "a frontend's: don't install its packages")
 	pos, code := parse(fs, args, stderr, cssUseUsage)
 	if code >= 0 {
 		return code
@@ -148,15 +156,11 @@ func cssUse(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "views")); err != nil {
-		return fail(errors.New("the project has no views/: an api project has no pages to style"))
+	if fw, _ := scaffold.FrontKitFramework(root); fw != "" {
+		return cssUseFront(ctx, root, pos, *force, *skip, stdout, stderr)
 	}
-	if fw := scaffold.InertiaFramework(root); fw != "" {
-		if len(pos) == 0 || pos[0] == "anetos" {
-			fmt.Fprintln(stdout, "anetos (the starter theme: frontend/src/theme.css, yours to change)")
-			return 0
-		}
-		return fail(fmt.Errorf("a %s project's pages use the starter theme (frontend/src/theme.css) for now; other CSS frameworks come in v0.7", fw))
+	if _, err := os.Stat(filepath.Join(root, "views")); err != nil {
+		return fail(errors.New("the project has no views/: an api project has no pages to style (its single-page app has, when anetos wrote it: --frontend)"))
 	}
 	rec, recErr := scaffold.ReadKitRecord(root)
 	if len(pos) == 0 {
@@ -252,6 +256,92 @@ func cssUse(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "The files for %s are this anetos's.\n", scaffold.CSSName(kit))
 	} else {
 		fmt.Fprintf(stdout, "The project uses %s. Pages with classes of their own keep them.\n", scaffold.CSSName(kit))
+		agentFilesHint(root, stdout)
+	}
+	return 0
+}
+
+// agentFilesHint says to update the agent files, which name the CSS
+// framework, after a switch.
+func agentFilesHint(root string, stdout io.Writer) {
+	if len(scaffold.InstalledAgents(root)) > 0 {
+		fmt.Fprintln(stdout, "Run go tool anetos agent:update so coding agents know about it.")
+	}
+}
+
+// cssUseFront is css:use in a project of a frontend stack, or with the
+// scaffold's SPA (design D411): its components and theme.css, the kit's
+// packages and Vite's plugin, then the packages installed.
+func cssUseFront(ctx context.Context, root string, pos []string, force, skip bool, stdout, stderr io.Writer) int {
+	fail := func(err error) int {
+		fmt.Fprintln(stderr, "anetos css:use:", err)
+		return 1
+	}
+	if len(pos) == 0 {
+		rec, err := scaffold.ReadFrontKitRecord(root)
+		switch {
+		case err == nil && rec.Version != "":
+			fmt.Fprintf(stdout, "%s (its framework v%s, written by anetos %s)\n", rec.Kit, rec.Version, rec.Anetos)
+		case err == nil:
+			fmt.Fprintf(stdout, "%s (written by anetos %s)\n", rec.Kit, rec.Anetos)
+		case errors.Is(err, scaffold.ErrBadKitRecord):
+			fmt.Fprintf(stdout, "unknown: %v\n", err)
+		default:
+			fmt.Fprintf(stdout, "unknown: the project has no %s\n", scaffold.FrontKitRecordFile)
+		}
+		return 0
+	}
+	kit := pos[0]
+	c, err := scaffold.UseFrontKit(root, kit, force)
+	switch {
+	case errors.Is(err, scaffold.ErrKitChanged):
+		fmt.Fprintf(stderr, "anetos css:use: these files changed since anetos wrote them for %s, or aren't its:\n", scaffold.CSSName(c.From))
+		for _, f := range c.Changed {
+			fmt.Fprintln(stderr, "  "+f)
+		}
+		fmt.Fprintln(stderr, "Nothing was written. Run again with --force to replace them (commit first: git then shows what changed), or undo the changes.")
+		return 1
+	case errors.Is(err, scaffold.ErrNoFrontKitRecord):
+		return fail(fmt.Errorf("%w: run again with --force to replace the frontend's components and theme.css (commit first: git then shows what changed)", err))
+	case errors.Is(err, scaffold.ErrBadKitRecord):
+		return fail(fmt.Errorf("%w. Fix the file, or run again with --force, which writes a new one (commit first: git then shows what changed)", err))
+	case err != nil:
+		for _, f := range c.Written {
+			fmt.Fprintln(stderr, "wrote", f)
+		}
+		return fail(fmt.Errorf("%w; run the command again", err))
+	}
+	changed := map[string]bool{}
+	for _, f := range c.Changed {
+		changed[f] = true
+	}
+	for _, f := range c.Written {
+		if changed[f] {
+			f += " (it had changed)"
+		}
+		fmt.Fprintln(stdout, "wrote", f)
+	}
+	for _, f := range c.Removed {
+		fmt.Fprintln(stdout, "removed", f)
+	}
+	if len(c.Manual) > 0 {
+		fmt.Fprintln(stdout, "\nChange by hand:")
+		for _, m := range c.Manual {
+			fmt.Fprintln(stdout, "  - "+m)
+		}
+	}
+	if !skip {
+		if err := frontend.CheckNodeIn(ctx, filepath.Join(root, frontend.Dir)); err != nil {
+			fmt.Fprintf(stdout, "\nNot installing the frontend's packages: %v.\nOnce Node.js is installed, anetos dev installs them.\n", err)
+		} else if err := installFrontend(ctx, root, stdout); err != nil {
+			return fail(fmt.Errorf("the CSS framework was switched, but %w", err))
+		}
+	}
+	if c.From == kit {
+		fmt.Fprintf(stdout, "The files for %s are this anetos's.\n", scaffold.CSSName(kit))
+	} else {
+		fmt.Fprintf(stdout, "The frontend uses %s. Pages and components with classes of their own keep them.\n", scaffold.CSSName(kit))
+		agentFilesHint(root, stdout)
 	}
 	return 0
 }

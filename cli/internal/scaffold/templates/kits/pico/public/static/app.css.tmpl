@@ -1,3 +1,14 @@
+[[- if or .Inertia .SPA -]]
+@import '@picocss/pico/css/pico.min.css';
+
+/*
+ * The app's styles, after Pico's (v[[.KitVersion]], from npm): yours to
+ * change. Pico styles plain HTML; the components add the few classes
+ * below for what it has no style of (the header's layout, a danger,
+ * ghost or small button, badges, colored messages). Light and dark
+ * follow the system, or data-theme="dark" (or "light") on <html>.
+ */
+[[- else -]]
 /*
  * The app's styles, after Pico's (pico.min.css, v[[.KitVersion]]): yours to
  * change. Pico styles plain HTML; the components of views/ui add the few
@@ -5,6 +16,7 @@
  * danger, ghost or small button, badges, colored messages). Light and
  * dark follow the system, or data-theme="dark" (or "light") on <html>.
  */
+[[- end]]
 
 :root {
 	--danger: #c62828;
@@ -90,3 +102,9 @@ td.actions > * + * { margin-left: .5rem; }
 	.details dd { margin-bottom: .6rem; }
 }
 .pagination { justify-content: center; }
+[[- if .SPA]]
+
+/* A list's column headers that sort it. */
+th a { color: inherit; text-decoration: none; }
+th a:hover { text-decoration: underline; }
+[[- end]]

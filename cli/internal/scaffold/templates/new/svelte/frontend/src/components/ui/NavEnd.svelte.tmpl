@@ -1,0 +1,13 @@
+<script lang="ts">
+  // NavEnd is the end of the header: the account's links and buttons.
+  import type { Snippet } from 'svelte'
+
+  let { children }: { children?: Snippet } = $props()
+</script>
+[[if eq .Kit "bootstrap"]]
+<ul class="[[.C "nav-end"]]">{@render children?.()}</ul>
+[[- else if eq .Kit "pico"]]
+<div class="nav-end"><ul>{@render children?.()}</ul></div>
+[[- else]]
+<div[[.Cls "nav-end"]]>{@render children?.()}</div>
+[[- end]]

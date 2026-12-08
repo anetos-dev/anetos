@@ -1,0 +1,59 @@
+<script setup lang="ts">
+// Header is the top of every page: the app's name, linking to home,
+// then its content (a Nav, and a NavEnd with the account's links)[[if or (eq .Kit "bootstrap") (eq .Kit "bulma")]],
+// behind a menu button (named menu) on a small screen[[end]].
+[[if .SPA]]import { RouterLink } from 'vue-router'[[else]]import { Link } from '@inertiajs/vue3'[[end]]
+[[- if or (eq .Kit "bootstrap") (eq .Kit "bulma")]]
+import { ref } from 'vue'
+[[- end]]
+
+defineProps<{ brand: string; home: string; menu: string }>()
+[[- if or (eq .Kit "bootstrap") (eq .Kit "bulma")]]
+const open = ref(false)
+// A link or a button of the menu closes it.
+const close = (e: MouseEvent) => {
+  if ((e.target as Element).closest('a, button')) open.value = false
+}
+[[- end]]
+</script>
+
+<template>
+[[- if eq .Kit "bootstrap"]]
+  <header class="[[.C "header"]]">
+    <div class="[[.C "header-inner"]]">
+      <[[if .SPA]]RouterLink[[else]]Link[[end]] class="[[.C "brand"]]" [[if .SPA]]:to[[else]]:href[[end]]="home">{{ brand }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+      <button class="navbar-toggler" type="button" aria-controls="navbar" :aria-expanded="open" :aria-label="menu" @click="open = !open">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div :class="['collapse navbar-collapse', { show: open }]" id="navbar" @click="close"><slot /></div>
+    </div>
+  </header>
+[[- else if eq .Kit "bulma"]]
+  <header class="[[.C "header"]]">
+    <div class="[[.C "header-inner"]]">
+      <div class="[[.C "header-brand"]]">
+        <[[if .SPA]]RouterLink[[else]]Link[[end]] class="[[.C "brand"]]" [[if .SPA]]:to[[else]]:href[[end]]="home">{{ brand }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+        <button type="button" :class="['navbar-burger', { 'is-active': open }]" :aria-label="menu" :aria-expanded="open" aria-controls="navbar" @click="open = !open">
+          <span aria-hidden="true"></span>
+          <span aria-hidden="true"></span>
+          <span aria-hidden="true"></span>
+          <span aria-hidden="true"></span>
+        </button>
+      </div>
+      <div :class="['navbar-menu', { 'is-active': open }]" id="navbar" @click="close"><slot /></div>
+    </div>
+  </header>
+[[- else if eq .Kit "none"]]
+  <header>
+    <[[if .SPA]]RouterLink[[else]]Link[[end]] [[if .SPA]]:to[[else]]:href[[end]]="home">{{ brand }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>{{ ' ' }}
+    <slot />
+  </header>
+[[- else]]
+  <header[[.Cls "header"]]>
+    <div[[.Cls "header-inner"]]>
+      <[[if .SPA]]RouterLink[[else]]Link[[end]][[.Cls "brand"]] [[if .SPA]]:to[[else]]:href[[end]]="home">{{ brand }}</[[if .SPA]]RouterLink[[else]]Link[[end]]>
+      <slot />
+    </div>
+  </header>
+[[- end]]
+</template>

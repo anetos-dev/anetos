@@ -6,7 +6,7 @@ import { useAuth } from '../auth'
 import { useT } from '../i18n'
 import { useNotice } from '../notice'
 import NavLink from './NavLink.vue'
-import { Button, LinkButton } from './ui'
+import { Button, LinkButton, NavItem } from './ui'
 
 const { user, setUser } = useAuth()
 const t = useT()
@@ -33,10 +33,10 @@ async function logOut() {
 <template>
   <template v-if="user">
     <NavLink to="/account" :label="user.name" />
-    <Button type="button" variant="ghost" @click="logOut">{{ t('auth.dashboard.logout') }}</Button>
+    <NavItem><Button type="button" variant="ghost" @click="logOut">{{ t('auth.dashboard.logout') }}</Button></NavItem>
   </template>
   <template v-else>
     <NavLink to="/login" :label="t('auth.login.title')" />
-    <LinkButton href="/register" small>{{ t('auth.register.title') }}</LinkButton>
+    <NavItem><LinkButton href="/register" small>{{ t('auth.register.title') }}</LinkButton></NavItem>
   </template>
 </template>

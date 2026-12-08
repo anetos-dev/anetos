@@ -49,6 +49,28 @@ All notable changes to this project are documented here. The format follows
   components in `src/lib` (imported as `#lib/...`), and the types in
   `src/lib/types`; `make:auth` and `make:crud` write its pages as
   folders. It needs Node.js 22.17 or later.
+- CSS frameworks for the React, Vue and Svelte frontends (K5): the
+  react, vue and svelte stacks and the single-page apps take `--css`
+  (`anetos new --stack=vue --css=bulma`, `anetos new --stack=api
+  --frontend=react --css=tailwind`, `vite:install --frontend=svelte
+  --css=pico`), as the web stack does: the starter theme, `none`, Pico,
+  Bootstrap, Bulma or Tailwind CSS. The frontend's components write the
+  framework's markup, with the same names and props in each, so the
+  layout and `make:auth`'s and `make:crud`'s pages are the same; the
+  layouts are now made of them (`Header`, `Nav`, `HeaderLink`,
+  `NavEnd`, `NavItem`, `Main`, `Footer`, `Languages`), and with
+  Bootstrap and Bulma the header has a menu button on phones.
+  `frontend/src/theme.css` (`src/lib/` in the Svelte SPA) imports the
+  framework from npm, a development dependency (Tailwind CSS built by
+  `@tailwindcss/vite`), and `frontend/css.json` records it. `css:use`
+  switches a frontend's framework (its components, `theme.css`,
+  `package.json` and, for Tailwind, `vite.config.ts`) under the web
+  stack's rules, then installs the packages unless `--skip-install`.
+  Projects made before keep their components and the starter theme.
+  `css:use --force` writes the new components and theme, but not the
+  layout, `AccountMenu` or `SocialButtons`, which keep the starter
+  theme's classes: it says so; remake them as a new project's are, and
+  add `nav.menu` to the catalogs.
 - `web/typescript`: `Config.Messages`, the app's translator, also writes
   `messages.ts` and `messages/<locale>.json`: each supported locale's
   app messages, its names and writing directions, and `loadMessages`,
@@ -67,6 +89,11 @@ All notable changes to this project are documented here. The format follows
   the Gemini and OpenAI SDKs.
 
 ### Fixed
+- `openapi` and `web/typescript`: in a project whose module path has a
+  hyphen or a tilde, a generic type's name took part of the path:
+  `db.Page[NoteResponse]` was `PageAreactNoteResponse` in the module
+  `a-react`; it is `PageNoteResponse`, as in any other module, once
+  `go run . openapi` or `go run . types` runs again (K5).
 - The React, Svelte and Vue guides said the pages load their scripts
   from Vite's own port under `anetos dev`; they load them through the
   app's address, which forwards `/build/` to Vite. The Vite guide now

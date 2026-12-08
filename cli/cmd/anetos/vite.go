@@ -11,12 +11,13 @@ import (
 	"io"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"anetos.dev/anetos/cli/internal/frontend"
 	"anetos.dev/anetos/cli/internal/scaffold"
 )
 
-const viteInstallUsage = `Usage: anetos vite:install [--js | --frontend=react|vue|svelte] [--skip-install]
+const viteInstallUsage = `Usage: anetos vite:install [--js | --frontend=react|vue|svelte [--css=framework]] [--skip-install]
 
 Adds a frontend that Vite builds: frontend/ with package.json,
 vite.config.ts, tsconfig.json and src/main.ts (with --js, vite.config.js
@@ -43,8 +44,9 @@ public/spa.
 
 --frontend=react, in an API project, makes the single-page app a React
 one (TypeScript): React Router and its routes (src/routes.tsx), the
-Layout, the starter theme's components (src/components/ui.tsx) and
-stylesheet, the pages' text from the app's catalogs (locales/en/spa.yaml;
+Layout, the components (src/components/ui.tsx) and their stylesheet
+(src/theme.css) in --css's framework (see anetos new; the default is
+the starter theme), the pages' text from the app's catalogs (locales/en/spa.yaml;
 typescript.Register's Messages writes them into src/types/messages),
 the API's client and a form helper, Home and NotFound pages; make:auth
 and make:crud then write its pages (account pages already there when
@@ -63,6 +65,7 @@ func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	fs := flag.NewFlagSet("anetos vite:install", flag.ContinueOnError)
 	js := fs.Bool("js", false, "JavaScript instead of TypeScript")
 	framework := fs.String("frontend", "", "an API project's single-page app in a framework: react, vue or svelte")
+	css := fs.String("css", "", "with --frontend, the single-page app's CSS framework: "+strings.Join(scaffold.Kits, ", ")+" (default anetos, the starter theme)")
 	skip := fs.Bool("skip-install", false, "don't install the frontend's packages")
 	pos, code := parse(fs, args, stderr, viteInstallUsage)
 	if code >= 0 {
@@ -86,10 +89,12 @@ func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	var res scaffold.ViteResult
 	switch {
+	case *css != "" && *framework == "":
+		return fail(errors.New("--css is the CSS framework of --frontend's single-page app"))
 	case *framework != "" && *js:
 		return fail(errors.New("--frontend's single-page app is in TypeScript: leave out --js"))
 	case *framework != "":
-		res, err = scaffold.AddSPA(root, *framework)
+		res, err = scaffold.AddSPA(root, *framework, *css)
 	default:
 		res, err = scaffold.AddVite(root, lang)
 	}

@@ -1,8 +1,18 @@
+[[- if or .Inertia .SPA -]]
+@import 'bulma/css/bulma.min.css';
+
+/*
+ * The app's styles, after Bulma's (v[[.KitVersion]], from npm): yours to
+ * change. Bulma's own classes do most of the work; the components write
+ * them. Light and dark follow the system.
+ */
+[[- else -]]
 /*
  * The app's styles, after Bulma's (bulma.min.css, v[[.KitVersion]]): yours to
  * change. Bulma's own classes do most of the work; the components of
  * views/ui write them. Light and dark follow the system.
  */
+[[- end]]
 
 .narrow { max-width: 42rem; }
 .auth-card { max-width: 26rem; margin: 1rem auto; }
@@ -26,3 +36,9 @@
 
 /* A ghost button in the header (log out) placed as its links are. */
 .navbar .button.is-ghost { padding-inline: 0; height: auto; color: inherit; }
+[[- if .SPA]]
+
+/* A list's column headers that sort it. */
+th a { color: inherit; text-decoration: none; }
+th a:hover { text-decoration: underline; }
+[[- end]]

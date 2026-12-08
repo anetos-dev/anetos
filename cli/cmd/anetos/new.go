@@ -40,14 +40,18 @@ frontend that Vite builds (frontend/, in TypeScript, or JavaScript with
 a single-page app at / (in development, Vite's address,
 http://localhost:5173). --frontend=react, vue or svelte makes an api
 project's single-page app a React (React Router), Vue (Vue Router) or
-Svelte (SvelteKit) one: the starter theme's components, the app's
+Svelte (SvelteKit) one: components in --css's framework, the app's
 catalogs for its text, and make:auth's and make:crud's pages. --vite
 and --frontend=vue need Node.js 20.19 or 22.12 or later,
 --frontend=svelte 22.17 or later, --frontend=react 22.22 or later (see
 anetos vite:install). The react, vue and svelte stacks (--stack=react,
 --stack=vue, --stack=svelte) are the web stack's Go side with pages that
 are React, Vue or Svelte components, which Inertia's client renders
-(frontend/, TypeScript, the starter theme; Node.js needed). Then it
+(frontend/, TypeScript; Node.js needed). For a frontend (these stacks,
+and --frontend), --css picks the components' framework the same way,
+its CSS from npm, imported by frontend/src/theme.css (src/lib/ in the
+Svelte SPA; Tailwind CSS
+built by its Vite plugin). Then it
 downloads the dependencies and generates the views (web and the
 Inertia stacks), openapi.json (api) or the frontend's types (the
 Inertia stacks), and
@@ -61,7 +65,7 @@ func newProject(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	fs := flag.NewFlagSet("anetos new", flag.ContinueOnError)
 	module := fs.String("module", "", "Go module path (default: the directory's name)")
 	dbName := fs.String("db", "sqlite", "database: sqlite, postgres or mysql")
-	css := fs.String("css", "", "web stack's CSS framework (views/ui and its stylesheet): anetos (the starter theme; the default), none (plain HTML, no styles), pico, bootstrap, bulma or tailwind")
+	css := fs.String("css", "", "the pages' CSS framework (the web stack's views/ui and stylesheet; a frontend's components and theme.css): anetos (the starter theme; the default), none (plain HTML, no styles), pico, bootstrap, bulma or tailwind")
 	stack := fs.String("stack", "web", "kind of app: web (pages, sessions), api (JSON only), react, vue or svelte (pages in React, Vue or Svelte, with Inertia)")
 	replace := fs.String("replace", "", "use a local Anetos checkout at this path (for framework development)")
 	skip := fs.Bool("skip-install", false, "don't download dependencies or generate code")

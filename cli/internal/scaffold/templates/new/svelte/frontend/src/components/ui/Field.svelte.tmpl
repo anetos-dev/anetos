@@ -18,9 +18,22 @@
   })
 </script>
 
-<div class="field">
-  {#if label}<label for={name}>{label}</label>{/if}
+<div[[.Cls "field"]]>
+[[- if eq .Kit "none"]]
+  {#if label}<label for={name}>{label}</label><br />{/if}
+[[- else]]
+  {#if label}<label[[.Cls "label"]] for={name}>{label}</label>{/if}
+[[- end]]
+[[- if eq .Kit "bulma"]]
+  <div class="control">{@render children?.()}</div>
+[[- else]]
   {@render children?.()}
-  {#if hint}<p class="hint">{hint}</p>{/if}
-  {#if error}<p class="error" id={name + '-error'}>{error}</p>{/if}
+[[- end]]
+[[- if eq .Kit "pico"]]
+  {#if error}<small class="error" id={name + '-error'}>{error}</small>{/if}
+  {#if hint}<small class="hint">{hint}</small>{/if}
+[[- else]][[$e := "p"]][[if eq .Kit "bootstrap"]][[$e = "div"]][[end]]
+  {#if hint}<[[$e]][[.Cls "hint"]]>{hint}</[[$e]]>{/if}
+  {#if error}<[[$e]][[.Cls "error"]] id={name + '-error'}>{error}</[[$e]]>{/if}
+[[- end]]
 </div>

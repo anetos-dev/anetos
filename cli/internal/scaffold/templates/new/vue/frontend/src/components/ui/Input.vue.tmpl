@@ -6,7 +6,7 @@
 import { onMounted, useAttrs, useTemplateRef } from 'vue'
 import { useControl } from './look'
 
-const control = useControl()
+const control = useControl('input')
 const attrs = useAttrs()
 const input = useTemplateRef<HTMLInputElement>('input')
 onMounted(() => {

@@ -673,6 +673,16 @@ func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, erro
 	return res, err
 }
 
+// frontNavEnd is where a layout's header's nav ends (its </Nav>, or the
+// </nav> of a layout made before the components had the header's), -1
+// when it has none.
+func frontNavEnd(layout string) int {
+	if i := strings.Index(layout, "</Nav>"); i >= 0 {
+		return i
+	}
+	return strings.Index(layout, "</nav>")
+}
+
 // addNavLinkTo adds <NavLink route=… label={t(key)} /> (as the stack
 // writes it) to an Inertia project's Layout (frontend/src/Layout.tsx),
 // after its header's last NavLink, and reports whether the header has
@@ -689,11 +699,11 @@ func addNavLinkTo(layout string, stack inertiaStack, route, key string) (bool, e
 	if bytes.Contains(src, []byte(link)) {
 		return true, nil
 	}
-	header, _, ok := bytes.Cut(src, []byte("</nav>"))
-	if !ok {
+	end := frontNavEnd(string(src))
+	if end < 0 {
 		return false, nil
 	}
-	all := stack.navLinkLine.FindAllSubmatchIndex(header, -1)
+	all := stack.navLinkLine.FindAllSubmatchIndex(src[:end], -1)
 	if len(all) == 0 {
 		return false, nil
 	}

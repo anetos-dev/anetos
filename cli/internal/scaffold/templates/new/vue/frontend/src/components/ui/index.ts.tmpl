@@ -1,6 +1,7 @@
-// The pages' building blocks: the starter theme's markup (theme.css), as
-// the web stack's views/ui writes it, a component a file. Pages use these
-// rather than classes of their own, so the look stays in one place.
+// The pages' building blocks, a component a file, as the web stack's
+// views/ui writes them: [[if eq .Kit "anetos"]]the starter theme's markup, which theme.css styles[[else if eq .Kit "none"]]plain HTML, without classes[[else]][[.KitName]]'s markup (theme.css imports its
+// stylesheet)[[end]]. The layout and the pages use these rather than
+// markup of their own, so the look stays in one place.
 export { default as Actions } from './Actions.vue'
 export { default as ActionsCell } from './ActionsCell.vue'
 export { default as AuthCard } from './AuthCard.vue'
@@ -13,12 +14,22 @@ export { default as Cluster } from './Cluster.vue'
 export { default as Detail } from './Detail.vue'
 export { default as Details } from './Details.vue'
 export { default as Empty } from './Empty.vue'
+export { default as ErrorText } from './ErrorText.vue'
 export { default as Field } from './Field.vue'
 export { default as Flash } from './Flash.vue'
+export { default as Footer } from './Footer.vue'
+export { default as Header } from './Header.vue'
+export { default as HeaderLink } from './HeaderLink.vue'
 export { default as Input } from './Input.vue'
+export { default as LanguageLink } from './LanguageLink.vue'
+export { default as Languages } from './Languages.vue'
 export { default as LinkButton } from './LinkButton.vue'
+export { default as Main } from './Main.vue'
 export { default as Multiline } from './Multiline.vue'
 export { default as Narrow } from './Narrow.vue'
+export { default as Nav } from './Nav.vue'
+export { default as NavEnd } from './NavEnd.vue'
+export { default as NavItem } from './NavItem.vue'
 export { default as Note } from './Note.vue'
 export { default as PageHeader } from './PageHeader.vue'
 export { default as Pagination } from './Pagination.vue'

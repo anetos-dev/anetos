@@ -11,10 +11,23 @@ provide(fieldKey, { name: toRef(props, 'name'), error: toRef(props, 'error') })
 </script>
 
 <template>
-  <div class="field">
-    <label v-if="label" :for="name">{{ label }}</label>
+  <div[[.Cls "field"]]>
+[[- if eq .Kit "none"]]
+    <template v-if="label"><label :for="name">{{ label }}</label><br /></template>
+[[- else]]
+    <label v-if="label"[[.Cls "label"]] :for="name">{{ label }}</label>
+[[- end]]
+[[- if eq .Kit "bulma"]]
+    <div class="control"><slot /></div>
+[[- else]]
     <slot />
-    <p v-if="hint" class="hint">{{ hint }}</p>
-    <p v-if="error" :id="name + '-error'" class="error">{{ error }}</p>
+[[- end]]
+[[- if eq .Kit "pico"]]
+    <small v-if="error" :id="name + '-error'" class="error">{{ error }}</small>
+    <small v-if="hint" class="hint">{{ hint }}</small>
+[[- else]][[$e := "p"]][[if eq .Kit "bootstrap"]][[$e = "div"]][[end]]
+    <[[$e]] v-if="hint"[[.Cls "hint"]]>{{ hint }}</[[$e]]>
+    <[[$e]] v-if="error" :id="name + '-error'"[[.Cls "error"]]>{{ error }}</[[$e]]>
+[[- end]]
   </div>
 </template>

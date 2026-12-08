@@ -5,7 +5,7 @@
   let { title, children }: { title: string; children?: Snippet } = $props()
 </script>
 
-<div class="card-header">
-  <h2>{title}</h2>
+<[[if eq .Kit "pico"]]header[[else]]div[[end]][[.Cls "card-header"]]>
+  <h2[[.Cls "card-header-title"]]>{title}</h2>
   {@render children?.()}
-</div>
+</[[if eq .Kit "pico"]]header[[else]]div[[end]]>

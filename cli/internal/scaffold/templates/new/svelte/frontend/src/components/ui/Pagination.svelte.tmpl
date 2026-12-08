@@ -13,17 +13,36 @@
     nextLabel,
   }: { label: string; prev?: string; prevLabel: string; status?: string; next?: string; nextLabel: string } = $props()
 </script>
-
-<nav class="pagination" aria-label={label}>
-[[- if .SPA]]
-  {#if prev}<a href={prev} rel="prev">{prevLabel}</a>{/if}
-  {#if status}<span>{status}</span>{/if}
-  {#if next}<a href={next} rel="next">{nextLabel}</a>{/if}
-[[- else]]
-  <!-- Keyed by href: Inertia's Link keeps the href it was made with for
-       an <a>'s visit. -->
-  {#if prev}{#key prev}<Link href={prev} rel="prev">{prevLabel}</Link>{/key}{/if}
-  {#if status}<span>{status}</span>{/if}
-  {#if next}{#key next}<Link href={next} rel="next">{nextLabel}</Link>{/key}{/if}
+[[if not .SPA]]
+<!-- Links keyed by href: Inertia's Link keeps the href it was made with
+     for an <a>'s visit. -->
 [[- end]]
+[[if eq .Kit "bootstrap"]]
+<nav aria-label={label}>
+  <ul class="[[.C "pagination-list"]]">
+    {#if prev}<li class="page-item">[[if .SPA]]<a class="page-link" rel="prev" href={prev}>{prevLabel}</a>[[else]]{#key prev}<Link class="page-link" rel="prev" href={prev}>{prevLabel}</Link>{/key}[[end]]</li>{/if}
+    {#if status}<li class="page-item disabled"><span class="page-link">{status}</span></li>{/if}
+    {#if next}<li class="page-item">[[if .SPA]]<a class="page-link" rel="next" href={next}>{nextLabel}</a>[[else]]{#key next}<Link class="page-link" rel="next" href={next}>{nextLabel}</Link>{/key}[[end]]</li>{/if}
+  </ul>
 </nav>
+[[- else if eq .Kit "bulma"]]
+<nav class="[[.C "pagination"]]" aria-label={label}>
+  {#if prev}[[if .SPA]]<a class="pagination-previous" rel="prev" href={prev}>{prevLabel}</a>[[else]]{#key prev}<Link class="pagination-previous" rel="prev" href={prev}>{prevLabel}</Link>{/key}[[end]]{/if}
+  {#if next}[[if .SPA]]<a class="pagination-next" rel="next" href={next}>{nextLabel}</a>[[else]]{#key next}<Link class="pagination-next" rel="next" href={next}>{nextLabel}</Link>{/key}[[end]]{/if}
+  {#if status}<ul class="pagination-list"><li><span class="pagination-ellipsis">{status}</span></li></ul>{/if}
+</nav>
+[[- else if eq .Kit "pico"]]
+<nav class="pagination" aria-label={label}>
+  <ul>
+    {#if prev}<li>[[if .SPA]]<a rel="prev" href={prev}>{prevLabel}</a>[[else]]{#key prev}<Link rel="prev" href={prev}>{prevLabel}</Link>{/key}[[end]]</li>{/if}
+    {#if status}<li class="muted">{status}</li>{/if}
+    {#if next}<li>[[if .SPA]]<a rel="next" href={next}>{nextLabel}</a>[[else]]{#key next}<Link rel="next" href={next}>{nextLabel}</Link>{/key}[[end]]</li>{/if}
+  </ul>
+</nav>
+[[- else]]
+<nav[[.Cls "pagination"]] aria-label={label}>
+  {#if prev}[[if .SPA]]<a rel="prev" href={prev}>{prevLabel}</a>[[else]]{#key prev}<Link rel="prev" href={prev}>{prevLabel}</Link>{/key}[[end]]{/if}
+  {#if status}<span[[.Cls "page-status"]]>{status}</span>{/if}
+  {#if next}[[if .SPA]]<a rel="next" href={next}>{nextLabel}</a>[[else]]{#key next}<Link rel="next" href={next}>{nextLabel}</Link>{/key}[[end]]{/if}
+</nav>
+[[- end]]

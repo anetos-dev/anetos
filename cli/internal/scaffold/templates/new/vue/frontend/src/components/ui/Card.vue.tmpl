@@ -4,8 +4,22 @@ defineProps<{ title?: string }>()
 </script>
 
 <template>
-  <section class="card">
-    <h2 v-if="title">{{ title }}</h2>
+[[- if eq .Kit "pico"]]
+  <article class="card">
+    <header v-if="title"><h2>{{ title }}</h2></header>
+    <slot />
+  </article>
+[[- else if eq .Kit "bootstrap"]]
+  <section class="[[.C "card"]]">
+    <div class="[[.C "card-body"]]">
+      <h2 v-if="title" class="[[.C "card-title"]]">{{ title }}</h2>
+      <slot />
+    </div>
+  </section>
+[[- else]]
+  <section[[.Cls "card"]]>
+    <h2 v-if="title"[[.Cls "card-title"]]>{{ title }}</h2>
     <slot />
   </section>
+[[- end]]
 </template>

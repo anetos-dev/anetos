@@ -5,12 +5,19 @@ import { useControl } from './look'
 
 defineOptions({ inheritAttrs: false })
 defineProps<{ label: string }>()
-const control = useControl()
+const control = useControl('check')
 </script>
 
 <template>
-  <label class="check">
+[[- if eq .Kit "bootstrap"]]
+  <div class="[[.C "check"]]">
+    <input type="checkbox" value="1" v-bind="{ ...control, ...$attrs }" />
+    <label class="[[.C "check-label"]]" :for="control.id">{{ label }}</label>
+  </div>
+[[- else]]
+  <label[[.Cls "check"]]>
     <input type="checkbox" value="1" v-bind="{ ...control, ...$attrs }" />
     {{ label }}
   </label>
+[[- end]]
 </template>

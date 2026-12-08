@@ -31,7 +31,8 @@ go tool anetos dev
 The react, vue and svelte stacks are the web stack's Go side (routes,
 handlers, sessions, CSRF protection, validation, translations) with
 pages that are React, Vue or Svelte components in TypeScript, styled by
-the starter theme.
+the starter theme, or the CSS framework `--css` picks
+([Style your app](styling.md#9-style-a-react-vue-or-svelte-frontend)).
 In the react stack:
 
 - `app/handlers/pages.go` declares the pages, `page[P](component)`, and

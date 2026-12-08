@@ -1,5 +1,6 @@
 <script lang="ts">
-  // LinkButton is a link of the app that looks like a button.
+  // LinkButton is a link of the app that looks like a button; external
+  // for a plain link, which leaves the app (a provider's login page).
 [[- if not .SPA]]
   import { Link } from '@inertiajs/svelte'
 [[- end]]
@@ -11,15 +12,20 @@
     variant,
     small,
     full,
+    external,
     children,
-  }: { href: string; variant?: Variant; small?: boolean; full?: boolean; children?: Snippet } = $props()
+  }: { href: string; variant?: Variant; small?: boolean; full?: boolean; external?: boolean; children?: Snippet } = $props()
 </script>
 
-[[if .SPA]]<!-- SvelteKit's router follows the app's links. -->
-<a class={buttonClass(variant, true, small, full)} {href}>{@render children?.()}</a>
-[[- else]]<!-- Made again when href changes: Inertia's Link keeps the href it was
-     made with for an <a>'s visit. -->
-{#key href}
-  <Link class={buttonClass(variant, true, small, full)} {href}>{@render children?.()}</Link>
-{/key}
-[[- end]]
+[[if .SPA]]<!-- SvelteKit's router follows the app's links; not an external one. -->
+<a class={buttonClass(variant, true, small, full)}[[if eq .Kit "pico"]] role="button"[[end]] {href} data-sveltekit-reload={external || undefined}>{@render children?.()}</a>
+[[- else]]{#if external}
+  <a class={buttonClass(variant, true, small, full)}[[if eq .Kit "pico"]] role="button"[[end]] {href}>{@render children?.()}</a>
+{:else}
+  <!-- Made again when href changes: Inertia's Link keeps the href it was
+       made with for an <a>'s visit. -->
+  {#key href}
+    <Link class={buttonClass(variant, true, small, full)}[[if eq .Kit "pico"]] role="button"[[end]] {href}>{@render children?.()}</Link>
+  {/key}
+{/if}
+[[- end]][[if eq .Kit "none"]]{' '}[[end]]

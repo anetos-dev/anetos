@@ -1,5 +1,6 @@
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+[[if eq .Kit "tailwind"]]import tailwindcss from '@tailwindcss/vite'
+[[end]]import { defineConfig } from 'vite'
 
 // The frontend of [[.Title]]: its pages are Vue components that
 // Inertia's client renders. `vite build` writes it into public/build,
@@ -14,7 +15,7 @@ const embeddable = (name: string) => name.replace(/^[_.]+/, '') || 'chunk'
 
 export default defineConfig({
   base: '/build/',
-  plugins: [vue()],
+  plugins: [ [[- if eq .Kit "tailwind"]]tailwindcss(), [[end]]vue()],
   build: {
     outDir: '../public/build',
     emptyOutDir: true,

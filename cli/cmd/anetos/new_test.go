@@ -357,7 +357,7 @@ func TestNewAPIProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _, errOut := runCmd(t, "new", filepath.Join(t.TempDir(), "x"), "--stack=api", "--css=none", "--skip-install"); code != 1 || !strings.Contains(errOut, "--css is for the web stack") {
+	if code, _, errOut := runCmd(t, "new", filepath.Join(t.TempDir(), "x"), "--stack=api", "--css=none", "--skip-install"); code != 1 || !strings.Contains(errOut, "--css styles pages") {
 		t.Errorf("--stack=api --css=none: %d %s", code, errOut)
 	}
 	if code, _, errOut := runCmd(t, "new", filepath.Join(t.TempDir(), "x"), "--stack=solid", "--skip-install"); code != 1 || !strings.Contains(errOut, "--stack must be one of web, api") {
