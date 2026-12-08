@@ -7,6 +7,9 @@ tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- `cloud.google.com/go/auth` v0.24.5 (was v0.24.4) (DEP1, Dependabot).
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed

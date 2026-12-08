@@ -7,6 +7,10 @@ tagged `drivers/sqlite/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The driver at `modernc.org/sqlite` v1.64.0 (was v1.63.0) (DEP1,
+  Dependabot).
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed

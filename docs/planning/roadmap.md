@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.6.0 released 2026-12-08 (v0.5.0, 2026-10-25, was the first public release); v0.7 next, organizations (#31), to be planned |
+| **Status** | v0.6.0 released 2026-12-08 (v0.5.0, 2026-10-25, was the first public release); v0.7, the frontend scaffolds and CSS kits, planned 2026-12-08; organizations (#31) after it, discussed first |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-10-26 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
@@ -119,6 +119,7 @@ gracefully.
 | **v0.4** | API stack | Us + early testers | API-only apps: `anetos new --stack=api`, token auth endpoints, JSON CRUD, an OpenAPI spec generated from typed handlers |
 | **v0.5** | Design kits & public release | **Public release** | Bootstrap, Bulma, Pico and Tailwind as kits a developer picks or switches to; API stability pass, release plumbing, versioned docs, launch |
 | **v0.6** | Frontends | Public | Vue, React and Svelte two ways: separate frontends on the API (login, types, serving them), and stacks tied to the Go app on Inertia |
+| **v0.7** | Frontend scaffolds & CSS kits | Public | An API project with a React, Vue or Svelte SPA scaffolded (`--frontend=`); the six CSS kits for every frontend stack |
 | **v1.0** | Stable | Public | API stability promise |
 
 The plan changed on 2026-10-07 (design D243): the public release moved from
@@ -132,7 +133,7 @@ Estimated effort, part-time, with Claude Code assisting: v0.1 **6–10 weeks**,
 v0.2 **6–10 weeks**, v0.3 **4–6 weeks** (plus **4–6 weeks** for the search
 and AI work packages added on 2026-10-02), v0.4 **3–5 weeks** (OpenAPI is
 the least predictable part), v0.5 **3–5 weeks** with the launch work, v0.6
-**4–6 weeks**. These are rough;
+**4–6 weeks**, v0.7 **5–7 weeks**. These are rough;
 the data layer (F7–F9) is the least predictable. We'll re-estimate at the end
 of each milestone.
 
@@ -647,7 +648,7 @@ is the largest and least predictable.
 | V3c Inertia stack: Svelte | ✅ Done 2026-10-28 (design §12.2, D379–D380): `anetos new --stack=svelte` (Svelte 5 components with runes: `Layout.svelte`, `NavLink.svelte`, `components/ui/` with `Title`, `routes.ts` following the page's locale prefix; `svelte-check` on TypeScript 6); `make:auth`'s and `make:crud`'s Svelte pages; CI's frontend job (`make test-frontend`), apart from the cli part, which had reached 14 of its 15 minutes. Browser-tested by hand as V3a and V3b |
 | SD1 Security docs | ✅ Done 2026-10-28: "Secure your app" rewritten as the hub (what Anetos protects, by stack; the tools: `check`, `doctor`, `security:check`, its live checks, the agents' MCP tool and skill; the checklist before going live); new guide "Protect your app in the browser" (CSRF per stack, the SPA's session cookie, CORS, a Content-Security-Policy that fits every stack's pages, escaping, the session cookie); links from the security check's rules and the frontend guides; the `anetos-security` skill points to both. The policy was tried in the browser on generated web (starter theme, Bootstrap, Pico), React, Vue and Svelte projects and `examples/spa`. Review90's findings fixed, among them the `systemd-run` command of step 1, which now runs as the service's user (not tried on a systemd host). A `web.CSP` helper with nonces is in the backlog |
 | V4 Docs and exit check | ✅ Done 2026-10-28 (CI green on V4c). **V4a** (2026-10-28): "Build pages in React", "in Svelte", "in Vue"; "Move htmx pages to Inertia" and "Move htmx pages to an API and an SPA"; the concept page "Frontends" (Samiul's choices: the guides' code illustrative, checked once in generated projects with a browser; both moves as guides; one concept page; four docs-only readers in V4b). Tried while writing: the drafts page in each stack, a web project moved to React page by page then whole, an API project on a web project's database. `inertia.Middleware` loads non-Inertia pages whole for the client's visits (D381); `make:crud`'s formatting fixed. **V4b** (2026-10-28): four docs-only readers (a React shop, a Svelte library in two languages, a web project moved to Vue, an API with a Svelte SPA), each on SQLite, PostgreSQL and MySQL and a production binary, and an audit of the API and the docs; what they found is fixed (below). **V4c**: the coding agents' files (`AGENTS.md`, the crud, page, api and test skills) carry the findings |
-| V5 Release | ✅ v0.6.0 released 2026-12-08 (Samiul: v0.6.0 without a release candidate; v0.7 next, for organizations, #31). First (`834c3a3`): the dependencies of Dependabot's open pull requests (#18, #21–#23, #28–#30), gRPC and the Google API client no longer held back (GO-2026-6443 doesn't affect gRPC's releases), templ v0.3.1118; `Schema.Alter` drops and renames columns outside a search index (#27). Then the release commit: the CHANGELOGs dated, the README's status and its v0.6 entry, `make release VERSION=v0.6.0`; the website's news post |
+| V5 Release | ✅ v0.6.0 released 2026-12-08 (Samiul: v0.6.0 without a release candidate). First (`834c3a3`): the dependencies of Dependabot's open pull requests (#18, #21–#23, #28–#30), gRPC and the Google API client no longer held back (GO-2026-6443 doesn't affect gRPC's releases), templ v0.3.1118; `Schema.Alter` drops and renames columns outside a search index (#27). Then the release commit: the CHANGELOGs dated, the README's status and its v0.6 entry, `make release VERSION=v0.6.0`; the website's news post |
 
 
 **Exit criteria check (2026-10-28)**
@@ -688,9 +689,61 @@ dev`, warning when a page's prop takes a shared prop's name, a locale
 switcher written by the stacks, a decimal type in `make:crud`.
 ---
 
-### Backlog (after v0.6, unordered)
+### v0.7 — Frontend scaffolds and CSS kits
 
-separate frontends: `anetos new --frontend=vue\|react\|svelte` scaffolds (v0.7, D333) · a Content-Security-Policy helper (`web.CSP`, with nonces for inline scripts; `anetos new` setting a policy per stack; SD1 documents one by hand) · OpenAPI client code generation for languages other than TypeScript · WebSockets/broadcasting · debug dashboard (requests, queries, jobs and mail of a running app) · notifications (mail, SMS, Slack channels) · multi-tenancy · feature
+Goal: finish v0.6's frontend work (`docs/planning/v07-plan.md`, agreed
+with Samiul 2026-12-08). Organizations (#31) come after v0.7, discussed
+first.
+
+1. **SPA scaffolds for API projects**: `anetos new --stack=api
+   --frontend=react|vue|svelte` (D333's second half): the SPA with
+   `make:auth`'s and `make:crud`'s pages, on the generated client,
+   served by the binary. React with React Router, Vue with Vue Router,
+   Svelte on SvelteKit in SPA mode; each reuses its framework's Inertia
+   components.
+2. **CSS kits for the frontend stacks**: all six of the web stack's
+   kits (`anetos`, `none`, `pico`, `bootstrap`, `bulma`, `tailwind`)
+   for the react, vue and svelte stacks and the SPAs, their CSS from npm
+   through Vite.
+3. **v0.6's readers' leftovers**: a fixed Vite port under `anetos dev`,
+   a warning when a page's prop takes a shared prop's name, a locale
+   switcher written by the stacks.
+
+| WP | Work package | Notes |
+|---|---|---|
+| DEP1 | Dependencies (#32) | Dependabot's grouped bumps, with `examples/inertia` and `examples/spa` tidied: Dependabot has skipped those two modules (the only ones with a nested `frontend/go.mod`) in every group, so each group failed CI |
+| L1 | Readers' leftovers | A fixed Vite port under `anetos dev`; a development-time warning when a page's prop takes a shared prop's name; the stacks write a locale switcher |
+| SP3 | SPA scaffolds: design and React | The flag and its rules, the SPA's layout (router, layout, login state, the Inertia stack's components), `make:auth`'s and `make:crud`'s pages on the generated client, serving, the agent files; React first |
+| SP4a | Vue SPA | The same for Vue (Vue Router) |
+| SP4b | Svelte SPA | The same for Svelte, on SvelteKit in SPA mode (its build set for `//go:embed` and `vite.SPA`) |
+| K5 | CSS kits for the frontend stacks | `--css` (six kits) for the three stacks and their SPAs, the CSS from npm through Vite (Tailwind through `@tailwindcss/vite`); `css:use` for an existing frontend; CI builds each |
+| E7 | Docs and exit check | The guides and the concept page; docs-only readers and an audit |
+| R7 | Release | The dependencies Dependabot proposes then, the bugs reported since v0.6, v0.7.0 |
+
+**Order** (agreed 2026-12-08): DEP1, L1, SP3, SP4a, SP4b, K5, E7, R7.
+Estimate: 5–7 weeks part-time; K5 (six kits on six frontends) and the
+Svelte SPA are the least predictable.
+
+**Exit criteria**
+
+- `anetos new notes --stack=api --frontend=react` (and `vue`,
+  `svelte`), `make:auth`, `make:crud Note …` give a tested app whose
+  SPA logs in by its session cookie, built into one binary, on SQLite,
+  PostgreSQL and MySQL.
+- Each frontend stack and SPA builds with each of the six kits.
+- No known P0/P1 bugs; every public API documented.
+
+**Progress**
+
+| WP | Status |
+|---|---|
+| DEP1 Dependencies (#32) | ✅ Done 2026-12-08: Dependabot's bumps (`golang.org/x/crypto` v0.60.0, the MySQL driver v1.11.0, go-redis v9.24.1, `modernc.org/sqlite` v1.64.0, genai v1.80.0, openai-go v3.111.0, Google's auth v0.24.5, gofakes3 v1.4.0) with `examples/inertia` and `examples/spa` tidied |
+
+---
+
+### Backlog (after v0.7, unordered)
+
+a Content-Security-Policy helper (`web.CSP`, with nonces for inline scripts; `anetos new` setting a policy per stack; SD1 documents one by hand) · OpenAPI client code generation for languages other than TypeScript · WebSockets/broadcasting · debug dashboard (requests, queries, jobs and mail of a running app) · notifications (mail, SMS, Slack channels) · multi-tenancy · feature
 flags · search engine drivers behind `Search` (Meilisearch, Typesense, OpenSearch) · Inertia SSR, infinite scroll and Precognition · read/write DB splitting ·
 roles and permissions: scope hierarchies, roles a team defines for itself, `make:auth` with roles ·
 teams (a teams module extending auth, managed in the admin) · content review workflow (drafts, reviewers, a review queue in the admin) · soft deletes that cascade to related rows · audit log: tamper evidence (hash chain), database triggers for raw SQL on PostgreSQL, pivot writes ·
@@ -870,3 +923,4 @@ something, and we fix the API rather than add the hook.
 | 2026-10-28 | V3b (Inertia stack: Vue) done (design D377–D378) |
 | 2026-10-28 | V3c (Inertia stack: Svelte) done, and CI's frontend job (design D379–D380) |
 | 2026-10-28 | SD1 (security docs) added and done, before V4 |
+| 2026-12-08 | v0.7 planned with Samiul (`v07-plan.md`): SPA scaffolds for API projects (`--frontend=`; Svelte on SvelteKit in SPA mode), the six CSS kits for the frontend stacks (from npm through Vite), the readers' leftovers; the work packages DEP1, L1, SP3, SP4a, SP4b, K5, E7, R7 in that order, exit criteria; organizations (#31) after v0.7. DEP1 (#32) done |

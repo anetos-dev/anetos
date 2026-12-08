@@ -7,6 +7,10 @@ tagged `drivers/redis/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The client at `github.com/redis/go-redis/v9` v9.24.1 (was v9.24.0)
+  (DEP1, Dependabot).
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed

@@ -7,6 +7,10 @@ tagged `drivers/openai/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The SDK at `github.com/openai/openai-go/v3` v3.111.0 (was v3.108.0)
+  (DEP1, Dependabot).
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed

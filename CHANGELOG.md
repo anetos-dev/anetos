@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 - An Anetos built from this source reports `v0.7.0-dev`, and
   `plugins/postmark` works with Anetos v0.7 too (`Requires`:
   `>= v0.2.0, < v0.8.0`) (after v0.6.0).
+- Dependencies updated in the core, `admin`, the drivers, postmark and
+  the examples (DEP1, Dependabot, #32): among them `golang.org/x/crypto`
+  v0.60.0, the MySQL and Redis clients, `modernc.org/sqlite` v1.64.0 and
+  the Gemini and OpenAI SDKs.
 
 ## [0.6.0] - 2026-12-08
 
