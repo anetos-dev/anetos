@@ -5,7 +5,7 @@ Changes to the `drivers/postgres` module. The format follows
 tagged `drivers/postgres/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Changed
 - The driver at `github.com/jackc/pgx/v5` v5.13.0 (was v5.11.0) (V5).

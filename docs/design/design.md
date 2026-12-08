@@ -10,7 +10,7 @@
 
 | | |
 |---|---|
-| **Status** | Living document: the decisions up to v0.5.0, the first public release, and v0.6's |
+| **Status** | Living document: the decisions up to v0.6.0, and v0.7's as they are made |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-10-26 |
 | **Related** | [Roadmap](../planning/roadmap.md) · [Documentation guide](../contributing/documentation-guide.md) · [ADRs](adr/) |

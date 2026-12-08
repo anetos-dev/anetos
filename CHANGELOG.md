@@ -4,7 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
+
+Frontends in React, Svelte and Vue, two ways. Pages written as
+components and rendered by Inertia, with the routes, handlers, sessions,
+validation and logins in Go (`anetos new --stack=react`, `svelte` or
+`vue`; `make:auth` and `make:crud` write the stack's pages); or a
+single-page app in front of an API project, served by its binary and
+logged in with a session cookie (`examples/spa`, in React). Vite in
+web projects; TypeScript types and a client generated from the Go types;
+guides for each stack, for moving from htmx, for deploying to cloud
+platforms, and for security in the browser. The names v0.5 deprecated
+are removed. Upgrading from v0.5:
+[the upgrade guide](docs/site/upgrade/v0.6.md).
 
 ### Added
 - `db`: `col.ContainsFold(s)` and `col.StartsWithFold(s)`, the

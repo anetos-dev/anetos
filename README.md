@@ -17,9 +17,10 @@ code generation instead of runtime magic, and a supervised runtime where HTTP,
 queue workers, pub/sub listeners and the scheduler run together in **one
 binary**.
 
-**Status:** early. v0.5.0 is the first public release: it installs with
-`go install`, and the [upgrade guides](docs/site/upgrade/) say what
-changes between releases. APIs will still change before v1.
+**Status:** early. v0.6.0 is the latest release, and v0.5.0 was the
+first public one: it installs with `go install`, and the [upgrade
+guides](docs/site/upgrade/) say what changes between releases. APIs
+will still change before v1.
 
 - **v0.1, the foundation:** the app, configuration, runtime
   supervisor, HTTP layer, validation, data layer with relations,
@@ -73,6 +74,15 @@ changes between releases. APIs will still change before v1.
   [guide](docs/site/guides/security-check.md));
   contributor docs, governance and a code of conduct
   ([Contributing](#contributing)).
+- **v0.6, frontends:** pages written as React, Svelte or Vue
+  components and rendered by Inertia, with the Go side unchanged
+  (`anetos new --stack=react`, `svelte` or `vue`; `make:auth` and
+  `make:crud` write the stack's pages); Vite for web projects;
+  TypeScript types and a client generated from the Go code; a
+  single-page app served by an API project's binary and logged in
+  with a session cookie ([`examples/spa`](examples/spa)); guides for
+  each stack, for moving from htmx, and for deploying to cloud
+  platforms ([Frontends](docs/site/concepts/frontends.md)).
 
 The [tutorial](docs/site/getting-started/tutorial/README.md) builds an
 issue tracker step by step, and [`examples/tracker`](examples/tracker),

@@ -3,7 +3,7 @@ module anetos.dev/anetos/drivers/sqlite
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.5.0
+	anetos.dev/anetos v0.6.0
 	modernc.org/sqlite v1.63.0
 )
 

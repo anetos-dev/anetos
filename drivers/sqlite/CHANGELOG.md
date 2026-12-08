@@ -5,7 +5,7 @@ Changes to the `drivers/sqlite` module. The format follows
 tagged `drivers/sqlite/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Changed
 - The driver at `modernc.org/sqlite` v1.63.0 (was v1.60.1) (V5).

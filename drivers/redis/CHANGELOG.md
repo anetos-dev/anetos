@@ -5,7 +5,7 @@ Changes to the `drivers/redis` module. The format follows
 tagged `drivers/redis/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Changed
 - The client at `github.com/redis/go-redis/v9` v9.24.0 (was v9.23.0) (V5).

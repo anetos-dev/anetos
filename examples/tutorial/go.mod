@@ -3,13 +3,13 @@ module tracker
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.5.0
-	anetos.dev/anetos/drivers/sqlite v0.5.0
+	anetos.dev/anetos v0.6.0
+	anetos.dev/anetos/drivers/sqlite v0.6.0
 	github.com/a-h/templ v0.3.1118
 )
 
 require (
-	anetos.dev/anetos/cli v0.5.0 // indirect
+	anetos.dev/anetos/cli v0.6.0 // indirect
 	github.com/a-h/parse v0.0.42 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect

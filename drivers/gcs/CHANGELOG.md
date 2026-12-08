@@ -5,7 +5,7 @@ Changes to the `drivers/gcs` module. The format follows
 tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Changed
 - The SDK at `cloud.google.com/go/storage` v1.71.1 (was v1.69.0), with

@@ -5,7 +5,7 @@ Changes to the `drivers/s3` module. The format follows
 tagged `drivers/s3/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Changed
 - The client at `github.com/minio/minio-go/v7` v7.4.1 (was v7.3.0) (V5).

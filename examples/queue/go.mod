@@ -3,9 +3,9 @@ module anetos.dev/anetos/examples/queue
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.5.0
-	anetos.dev/anetos/drivers/redis v0.5.0
-	anetos.dev/anetos/drivers/sqlite v0.5.0
+	anetos.dev/anetos v0.6.0
+	anetos.dev/anetos/drivers/redis v0.6.0
+	anetos.dev/anetos/drivers/sqlite v0.6.0
 )
 
 require (
@@ -15,7 +15,7 @@ require (
 )
 
 require (
-	anetos.dev/anetos/plugins/postmark v0.5.0
+	anetos.dev/anetos/plugins/postmark v0.6.0
 	github.com/a-h/parse v0.0.42 // indirect
 	github.com/a-h/templ v0.3.1118
 	github.com/andybalholm/brotli v1.3.0 // indirect
