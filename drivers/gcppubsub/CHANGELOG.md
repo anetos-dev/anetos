@@ -5,6 +5,8 @@ Changes to the `drivers/gcppubsub` module. The format follows
 tagged `drivers/gcppubsub/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.6.0] - 2026-12-08
 
 ### Changed

@@ -5,6 +5,8 @@ Changes to the `drivers/anthropic` module. The format follows
 tagged `drivers/anthropic/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.6.0] - 2026-12-08
 
 Released with the framework's v0.6.0; no changes.
