@@ -1,0 +1,94 @@
+<script lang="ts">
+  // [[.Plural]]: a page of [[.PluralW]] (anetos make:crud), from +page.ts: yours
+  // to change. Its text is in locales/en/[[.Key]].yaml.
+  import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, LinkButton, PageHeader, Pagination, SROnly, Table, Title } from '#lib/components/ui/index.js'
+  import { [[if .HasListFormat]]useFormat, [[end]]useT } from '#lib/i18n.svelte.js'
+  import type { PageProps } from './$types'
+
+  type Sort = PageProps['data']['sort']
+
+  let { data }: PageProps = $props()
+  const t = useT()
+[[- if .HasListFormat]]
+  const f = useFormat()
+[[- end]]
+
+  // query is the list's URL query: the page (the first's left out) and
+  // the order.
+  function query(n: number, s: Sort): string {
+    const q = new URLSearchParams()
+    if (n > 1) q.set('page', String(n))
+    if (s) q.set('sort', s)
+    return '?' + q.toString()
+  }
+  const at = (n: number) => (n >= 1 && n <= data.page.last_page ? query(n, data.sort) : undefined)
+
+  // A column's header sorts the list by it: ascending, then descending;
+  // the first page.
+  const order = (column: Sort) => (data.sort === column ? 'ascending' : data.sort === '-' + column ? 'descending' : undefined)
+  const sortBy = (column: Sort) => query(1, (data.sort === column ? '-' + column : column) as Sort)
+  const arrow = (column: Sort) => ({ ascending: ' ↑', descending: ' ↓', none: '' })[order(column) ?? 'none']
+</script>
+
+<Title text={t('[[.Key]].title')} />
+<PageHeader title={t('[[.Key]].title')}>
+  <LinkButton href="/[[.Path]]/new">{t('[[.Key]].new')}</LinkButton>
+</PageHeader>
+{#if data.page.total === 0}
+  <Empty text={t('[[.Key]].empty')} />
+{:else}
+  <Table>
+    <thead>
+      <tr>
+[[- if not .TitleF]]
+        <th aria-sort={order('id')}><a href={sortBy('id')}>#{arrow('id')}</a></th>
+[[- end]]
+[[- range .ListFields]]
+[[- if .Sortable]]
+        <th aria-sort={order('[[.Name]]')}><a href={sortBy('[[.Name]]')}>{t('[[$.Key]].fields.[[.Name]]')}{arrow('[[.Name]]')}</a></th>
+[[- else]]
+        <th>{t('[[$.Key]].fields.[[.Name]]')}</th>
+[[- end]]
+[[- end]]
+        <th><SROnly text={t('[[.Key]].actions')} /></th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each data.page.data as row (row.id)}
+        <tr>
+[[- if not .TitleF]]
+          <td><a href="/[[.Path]]/{row.id}">{row.id}</a></td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+          <td><a href="/[[$.Path]]/{row.id}">{row.[[.Name]]}</a></td>
+[[- else if eq .Kind "bool"]]
+          <td>
+            {#if row.[[.Name]]}<Badge tone="success">{t('[[$.Key]].answer_yes')}</Badge>{:else}<Badge>{t('[[$.Key]].answer_no')}</Badge>{/if}
+          </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+          <td>{f.number(row.[[.Name]])}</td>
+[[- else if eq .Kind "date"]]
+          <td>{row.[[.Name]] && f.date(row.[[.Name]])}</td>
+[[- else]]
+          <td>{row.[[.Name]]}</td>
+[[- end]]
+[[- end]]
+          <ActionsCell>
+            <LinkButton href="/[[.Path]]/{row.id}/edit" variant="secondary" small>{t('[[.Key]].edit')}</LinkButton>
+          </ActionsCell>
+        </tr>
+      {/each}
+    </tbody>
+  </Table>
+  {#if data.page.last_page > 1}
+    <Pagination
+      label={t('[[.Key]].pages')}
+      prev={at(data.page.current_page - 1)}
+      prevLabel={t('[[.Key]].previous')}
+      status={t('[[.Key]].page', { page: data.page.current_page, pages: data.page.last_page })}
+      next={at(data.page.current_page + 1)}
+      nextLabel={t('[[.Key]].next')}
+    />
+  {/if}
+{/if}

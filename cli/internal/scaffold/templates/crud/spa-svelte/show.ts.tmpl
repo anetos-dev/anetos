@@ -1,0 +1,14 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// The [[.Words]] of the URL's id (anetos make:crud); one the API doesn't
+// have is the missing page.
+export const load: PageLoad = async ({ params, parent }) => {
+  await parent() // the layouts' loads first: in (user)/, the login check
+  try {
+    return { item: await api.[[.Client]].show({ id: Number(params.id) }) }
+  } catch (err) {
+    failed(err)
+  }
+}

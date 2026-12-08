@@ -58,9 +58,10 @@ func Except(prefix string) SPAOption {
 //	srv.Router().Fallback(spa)
 //
 // A GET or HEAD request for a file of the build gets it (the files under
-// assets/, which Vite names with a hash of their content, cached for a
-// year, so keep files of frontend/public out of an assets/ folder; the
-// others revalidated); one for any other path that a browser opens (it
+// assets/, which Vite names with a hash of their content, and under
+// app/immutable/, SvelteKit's with appDir "app", cached for a year, so
+// keep files of frontend/public (frontend/static) out of those folders;
+// the others revalidated); one for any other path that a browser opens (it
 // accepts text/html), the root, and /index.html, gets index.html, whose
 // router shows the page (with Vary: Accept); any other request, and any
 // under a prefix of [Except], gets 404, as problem details with

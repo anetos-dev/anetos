@@ -1,0 +1,103 @@
+<script lang="ts">
+  // Two-factor authentication on and off (anetos make:auth): yours to
+  // change. Off: the password starts it; being set up: the QR code to
+  // scan and a code to confirm it; on: new recovery codes or off, with the
+  // password. The recovery codes show once, just after they're made. The
+  // status comes from +page.ts, loaded again after each change.
+  import { invalidateAll } from '$app/navigation'
+  import { api } from '#lib/api.js'
+  import Form from '#lib/components/Form.svelte'
+  import { Actions, Button, Card, Field, Flash, Input, LinkButton, Narrow, PageHeader, Stack, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import type { TwoFactorSetupResponse } from '#lib/types/api.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  let setup = $state<TwoFactorSetupResponse | null>(null)
+  let codes = $state<string[]>([])
+  let notice = $state('')
+
+  async function start(v: FormData) {
+    setup = await api.twoFactorStart({ password: text(v, 'password') })
+    notice = ''
+  }
+
+  async function confirm(v: FormData) {
+    codes = (await api.twoFactorConfirm({ code: text(v, 'code') })).recovery_codes
+    setup = null
+    notice = t('auth.status.two_factor_on')
+    await invalidateAll()
+  }
+
+  async function manage(v: FormData) {
+    const password = text(v, 'password')
+    if (text(v, 'action') === 'disable') {
+      await api.twoFactorDisable({ password })
+      codes = []
+      notice = t('auth.status.two_factor_off')
+    } else {
+      codes = (await api.twoFactorRecoveryCodes({ password })).recovery_codes
+      notice = ''
+    }
+    await invalidateAll()
+  }
+</script>
+
+<Title text={t('auth.two_factor.title')} />
+<Narrow>
+  <Stack>
+    <PageHeader title={t('auth.two_factor.title')}>
+      <LinkButton href="/account" variant="secondary">{t('auth.spa.account')}</LinkButton>
+    </PageHeader>
+    {#if notice}<Flash>{notice}</Flash>{/if}
+    <Card>
+      {#if codes.length}
+        <p>{t('auth.two_factor.codes')}</p>
+        <ul>
+          {#each codes as c (c)}
+            <li><code>{c}</code></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if data.status.enabled}
+        <p>{t('auth.two_factor.on', { count: data.status.recovery_codes })}</p>
+        <Form send={manage} reset>
+          {#snippet children({ errors, processing })}
+            <Field name="password" label={t('auth.fields.password')} error={errors.password}>
+              <Input type="password" autocomplete="current-password" />
+            </Field>
+            <Actions>
+              <Button name="action" value="codes" variant="secondary" disabled={processing}>{t('auth.two_factor.new_codes')}</Button>
+              <Button name="action" value="disable" variant="danger" disabled={processing}>{t('auth.two_factor.disable')}</Button>
+            </Actions>
+          {/snippet}
+        </Form>
+      {:else if setup}
+        <p>{t('auth.two_factor.scan')}</p>
+        <!-- The API's SVG of the QR code (package qr). -->
+        <p>{@html setup.qr_code}</p>
+        <p>{t('auth.two_factor.key')} <code>{setup.secret}</code></p>
+        <Form send={confirm}>
+          {#snippet children({ errors, processing })}
+            <Field name="code" label={t('auth.fields.code')} error={errors.code}>
+              <Input autocomplete="one-time-code" inputmode="numeric" autofocus />
+            </Field>
+            <Button disabled={processing}>{t('auth.two_factor.confirm')}</Button>
+          {/snippet}
+        </Form>
+      {:else}
+        <p>{t('auth.two_factor.off')}</p>
+        <Form send={start}>
+          {#snippet children({ errors, processing })}
+            <Field name="password" label={t('auth.fields.password')} error={errors.password}>
+              <Input type="password" autocomplete="current-password" />
+            </Field>
+            <Button disabled={processing}>{t('auth.two_factor.enable')}</Button>
+          {/snippet}
+        </Form>
+      {/if}
+    </Card>
+  </Stack>
+</Narrow>

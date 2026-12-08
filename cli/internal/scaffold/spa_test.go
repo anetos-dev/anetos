@@ -26,7 +26,7 @@ func TestSPAFrontendRules(t *testing.T) {
 		{Project{Stack: "web", Frontend: "react"}, "--frontend is the single-page app of an api project"},
 		{Project{Stack: "react", Frontend: "react"}, "--stack=react has its pages"},
 		{Project{Stack: "api", Vite: "ts", Frontend: "react"}, "pick one"},
-		{Project{Stack: "api", Frontend: "angular"}, "--frontend must be one of react, vue"},
+		{Project{Stack: "api", Frontend: "angular"}, "--frontend must be one of react, vue, svelte"},
 	} {
 		c.p.Dir, c.p.DB = filepath.Join(t.TempDir(), "a"), "sqlite"
 		if _, err := Create(c.p); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -239,6 +239,101 @@ func TestSPAScaffoldVue(t *testing.T) {
 	}
 }
 
+// A new API project's Svelte SPA (design D402–D406): SvelteKit's routes
+// folder, make:auth's and make:crud's pages as its folders, and, where
+// the app's own edits moved the layout's links, what to add by hand.
+func TestSPAScaffoldSvelte(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+	files, err := Create(Project{Dir: dir, Module: "example.com/shop", DB: "sqlite", Replace: "../../..", Stack: "api", Frontend: "svelte", Agents: Agents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"frontend/vite.config.ts", "frontend/src/app.html", "frontend/src/routes/+layout.svelte", "frontend/src/routes/+layout.ts",
+		"frontend/src/routes/+page.svelte", "frontend/src/routes/+error.svelte", "frontend/src/lib/api.ts", "frontend/src/lib/app.css",
+		"frontend/src/lib/theme.css", "frontend/src/lib/i18n.svelte.ts", "frontend/src/lib/components/Form.svelte",
+		"frontend/src/lib/components/ui/LinkButton.svelte", "frontend/src/lib/components/ui/index.ts", "locales/en/spa.yaml"} {
+		if !slices.Contains(files, want) {
+			t.Errorf("no %s in %v", want, files)
+		}
+	}
+	if slices.Contains(files, "frontend/src/lib/components/ui/PostButton.svelte") || slices.ContainsFunc(files, func(f string) bool { return strings.HasPrefix(f, "frontend/src/pages/") }) {
+		t.Errorf("the Svelte SPA has Inertia's files: %v", files)
+	}
+	if SPAFramework(dir) != "svelte" {
+		t.Fatal("SPAFramework isn't svelte")
+	}
+	if stale := mustStale(t, dir); len(stale) != 0 {
+		t.Errorf("stale agent files: %v", stale)
+	}
+	if a := read(t, filepath.Join(dir, "AGENTS.md")); !strings.Contains(a, "The single-page app in Svelte") || !strings.Contains(a, "`src/routes`") ||
+		!strings.Contains(a, "`src/lib/types/`") || !strings.Contains(a, "never `{@html}`") {
+		t.Errorf("AGENTS.md:\n%s", a)
+	}
+	ui := filepath.Join(dir, "frontend", "src", "lib", "components", "ui")
+	if lb := read(t, filepath.Join(ui, "LinkButton.svelte")); !strings.Contains(lb, "<a ") || strings.Contains(lb, "inertia") {
+		t.Errorf("LinkButton.svelte:\n%s", lb)
+	}
+	if idx := read(t, filepath.Join(ui, "index.ts")); strings.Contains(idx, "PostButton") || strings.Contains(idx, "[[") {
+		t.Errorf("index.ts:\n%s", idx)
+	}
+	if theme := read(t, filepath.Join(dir, "frontend", "src", "lib", "theme.css")); !strings.Contains(theme, "(src/routes/+layout.svelte)") ||
+		!strings.Contains(theme, "src/lib/components write") || !strings.Contains(theme, "th a {") {
+		t.Errorf("theme.css:\n%.400s", theme)
+	}
+	if m := read(t, filepath.Join(dir, "main.go")); !strings.Contains(m, `Dir: "frontend/src/lib/types", Messages: tr`) {
+		t.Errorf("main.go:\n%s", m)
+	}
+	for _, f := range []string{".gitignore", ".dockerignore"} {
+		if !strings.Contains(read(t, filepath.Join(dir, f)), "/frontend/.svelte-kit/\n") {
+			t.Errorf("%s doesn't leave out SvelteKit's files", f)
+		}
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	res, err := MakeAuth(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SPA != "svelte" || len(res.SPAManual) != 0 || !slices.Contains(res.Created, "frontend/src/routes/(guest)/login/+page.svelte") ||
+		!slices.Contains(res.Created, "frontend/src/routes/(user)/+layout.ts") || !slices.Contains(res.Created, "frontend/src/routes/verify-email/+page.svelte") ||
+		!slices.Contains(res.Created, "frontend/src/lib/auth.svelte.ts") || !slices.Contains(res.Created, "locales/en/spa-auth.yaml") {
+		t.Errorf("make:auth: %+v", res)
+	}
+	layout := filepath.Join(dir, "frontend", "src", "routes", "+layout.svelte")
+	if l := read(t, layout); !strings.Contains(l, "      <div class=\"nav-end\">\n        <AccountMenu />\n") ||
+		!strings.Contains(l, "  import AccountMenu from '#lib/components/AccountMenu.svelte'\n") {
+		t.Errorf("+layout.svelte:\n%s", l)
+	}
+	if y := read(t, filepath.Join(dir, "locales", "en", "spa-auth.yaml")); !strings.Contains(y, "frontend/src/\n# routes)") {
+		t.Errorf("spa-auth.yaml:\n%.300s", y)
+	}
+	cres, err := MakeCrud(dir, "ShoppingItem", []string{"name:string", "done:bool"}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"+page.ts", "+page.svelte", "Form.svelte", "new/+page.svelte", "[id]/+page.ts", "[id]/+page.svelte", "[id]/edit/+page.ts", "[id]/edit/+page.svelte"} {
+		if !slices.Contains(cres.Created, "frontend/src/routes/shopping-items/"+want) {
+			t.Errorf("make:crud: no %s in %v", want, cres.Created)
+		}
+	}
+	if cres.SPA != "svelte" || len(cres.SPAManual) != 0 {
+		t.Errorf("make:crud: %+v", cres)
+	}
+	if l := read(t, layout); !strings.Contains(l,
+		"        <NavLink to=\"/\" label={t('nav.home')} />\n        <NavLink to=\"/shopping-items\" label={t('shopping_items.title')} />\n") {
+		t.Errorf("+layout.svelte:\n%s", l)
+	}
+	// A layout without the NavLink lines: the link is for the app to add.
+	write(t, layout, strings.ReplaceAll(read(t, layout), "<NavLink ", "<MyLink "))
+	cres, err = MakeCrud(dir, "Label", []string{"name:string"}, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cres.SPAManual) != 1 || !strings.Contains(cres.SPAManual[0], `<NavLink to="/labels" label={t('labels.title')} />`) ||
+		!slices.Contains(cres.Created, "frontend/src/routes/labels/[id]/+page.svelte") {
+		t.Errorf("make:crud: %+v", cres)
+	}
+}
+
 // The SPA's patches keep a Windows checkout's line endings, and leave a
 // file without the shape they look for to the app.
 func TestSPAPatches(t *testing.T) {
@@ -378,7 +473,7 @@ func TestSPAMessageKeys(t *testing.T) {
 		flatten("", v)
 	}
 	used := regexp.MustCompile(`\bt\(\s*'([a-z_.]+)'`)
-	for _, dir := range []string{"templates/spa-common", "templates/spa-react", "templates/spa-vue", "templates/auth/spa-react", "templates/auth/spa-vue"} {
+	for _, dir := range []string{"templates/spa-common", "templates/spa-react", "templates/spa-vue", "templates/spa-svelte", "templates/auth/spa-react", "templates/auth/spa-vue", "templates/auth/spa-svelte"} {
 		err := fs.WalkDir(templates, dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err

@@ -100,10 +100,12 @@ type agentData struct {
 	// SPAName (React), whose pages end with SPAExt (.tsx), and whose
 	// files the agent files name: the components (SPAUI), the route
 	// table, the layout, the form, the text, and how the framework writes
-	// HTML unescaped.
-	SPA                                                   bool
+	// HTML unescaped; SPALib is the shared modules' folder (src,
+	// src/lib), SPATypes `go run . types`'s, and SPAKit is set for
+	// SvelteKit's.
+	SPA, SPAKit                                           bool
 	SPAName, SPAExt, SPAUI, SPARoutes, SPALayout, SPAForm string
-	SPAI18n, SPARawHTML                                   string
+	SPAI18n, SPARawHTML, SPALib, SPATypes                 string
 	Skills                                                []skill
 	SkillDirs                                             []string
 }
@@ -137,7 +139,8 @@ func (p AgentProject) data(agents []string) agentData {
 	if d.SPA {
 		k := spaKits[p.SPA]
 		d.SPAName, d.SPAExt, d.SPAUI, d.SPARoutes, d.SPALayout = k.name, k.ext, k.uiDir(), k.routes, k.layout
-		d.SPAForm, d.SPAI18n, d.SPARawHTML = k.form, k.i18n, k.rawHTML
+		d.SPAForm, d.SPAI18n, d.SPARawHTML, d.SPALib = k.form, k.i18n, k.rawHTML, k.lib
+		d.SPATypes, d.SPAKit = cmp.Or(strings.TrimPrefix(k.typesDir, "frontend/"), "src/types"), p.SPA == "svelte"
 	}
 	switch {
 	case p.Framework != "" && d.Web:

@@ -4,6 +4,7 @@ package scaffold
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
@@ -15,11 +16,12 @@ import (
 )
 
 // SPAFramework returns the framework of an API project's single-page app
-// written by [AddSPA] ("react", "vue"), read from the project's files:
-// the SPA the app serves, the framework's router in its package.json and
-// its route table (src/routes.tsx, src/router.ts) with the comment
-// AddSPA writes at its top, which says the generators add to it. "" for
-// an SPA without a framework, one of the developer's own, or none.
+// written by [AddSPA] ("react", "vue", "svelte"), read from the
+// project's files: the SPA the app serves, the framework's router in its
+// package.json, and its route table (src/routes.tsx, src/router.ts;
+// SvelteKit's src/routes/+layout.ts) with the comment AddSPA writes at
+// its top, which says the generators add to it. "" for an SPA without a
+// framework, one of the developer's own, or none.
 func SPAFramework(root string) string {
 	if !ServesSPA(root) {
 		return ""
@@ -33,7 +35,7 @@ func SPAFramework(root string) string {
 		if !bytes.Contains(b, []byte(`"`+k.router+`"`)) {
 			continue
 		}
-		if r, err := os.ReadFile(filepath.Join(root, "frontend", filepath.FromSlash(k.routes))); err == nil && bytes.Contains(lf(r), []byte(routesMarker)) {
+		if r, err := os.ReadFile(filepath.Join(root, "frontend", filepath.FromSlash(k.markerFile()))); err == nil && bytes.Contains(lf(r), []byte(routesMarker)) {
 			return fw
 		}
 	}
@@ -41,9 +43,33 @@ func SPAFramework(root string) string {
 }
 
 // SPARoutes is the route table of an SPA in framework, relative to the
-// project (frontend/src/routes.tsx), where the generators add routes.
+// project (frontend/src/routes.tsx), where the generators add routes;
+// SvelteKit's routes folder (frontend/src/routes), where they add pages.
 func SPARoutes(framework string) string {
 	return "frontend/" + spaKits[framework].routes
+}
+
+// SPAPages is the folder of an SPA's pages in framework, relative to the
+// project: React's and Vue's frontend/src/pages/<dir>, SvelteKit's
+// frontend/src/routes/<route> (frontend/src/routes when route is "").
+func SPAPages(framework, dir, route string) string {
+	k := spaKits[framework]
+	if k.table {
+		return "frontend/" + k.pages + "/" + dir
+	}
+	return strings.TrimSuffix("frontend/"+k.pages+"/"+route, "/")
+}
+
+// SPATable reports whether framework's SPA has a route table
+// ([SPARoutes]) the generators add routes to; SvelteKit's routes are its
+// pages' folders.
+func SPATable(framework string) bool { return spaKits[framework].table }
+
+// SPATypes is where `go run . types` writes the client of the API and
+// the messages for an SPA in framework, relative to the project:
+// frontend/src/types; SvelteKit's frontend/src/lib/types.
+func SPATypes(framework string) string {
+	return cmp.Or(spaKits[framework].typesDir, "frontend/src/types")
 }
 
 // routesMarker is in the comment at the top of the route table AddSPA
@@ -57,9 +83,24 @@ type spaKit struct {
 	router string // react-router: the router package, in frontend/package.json
 	ext    string // .tsx: a page's file
 	// The files, relative to frontend: the entry, the route table the
-	// generators add routes to, the layout they add links to, and those
-	// the agent files name.
-	entry, routes, layout, form, i18n string
+	// generators add routes to (SvelteKit's routes folder, where they add
+	// pages), the layout they add links to, and those the agent files
+	// name; lib is the folder of the modules the SPAs share (api.ts,
+	// app.css, theme.css, the components), and pages the pages'.
+	entry, routes, layout, form, i18n, lib, pages string
+	// marker is the file with routesMarker: routes, unless set.
+	marker string
+	// table is set when routes is a route table the generators add
+	// routes to; SvelteKit's pages are its folders' files.
+	table bool
+	// typesDir is typescript.Config's Dir, where `go run . types` writes,
+	// unless the default (frontend/src/types).
+	typesDir string
+	// crudPages are make:crud's page templates (relative to
+	// templates/crud) and the files they become, relative to the project.
+	crudPages func(d crudData) [][2]string
+	// ignore are more lines of .gitignore and .dockerignore.
+	ignore []string
 	// ui are the Inertia stack's component templates the SPA takes,
 	// relative to templates/new/<framework>/frontend.
 	ui []string
@@ -91,11 +132,27 @@ type spaKit struct {
 	rawHTML string
 }
 
+// markerFile is the file with routesMarker, relative to frontend.
+func (k spaKit) markerFile() string { return cmp.Or(k.marker, k.routes) }
+
+// pageFiles are the React and Vue SPAs' pages of make:crud:
+// frontend/src/pages/<Plural>/Index, Show and Form.
+func pageFiles(framework, ext string) func(d crudData) [][2]string {
+	return func(d crudData) [][2]string {
+		var files [][2]string
+		for _, page := range []string{"Index", "Show", "Form"} {
+			files = append(files, [2]string{"spa-" + framework + "/" + page + ext + ".tmpl", "frontend/src/pages/" + d.Plural + "/" + page + ext})
+		}
+		return files
+	}
+}
+
 // spaKits are the SPA frameworks' kits, by framework ([SPAFrameworks]).
 var spaKits = map[string]spaKit{
 	"react": {
 		name: "React", router: "react-router", ext: ".tsx",
 		entry: "src/main.tsx", routes: "src/routes.tsx", layout: "src/Layout.tsx", form: "src/form.tsx", i18n: "src/i18n.tsx",
+		lib: "src", pages: "src/pages", table: true, crudPages: pageFiles("react", ".tsx"),
 		ui:         []string{"src/components/ui.tsx"},
 		pageImport: func(name, path string) string { return "import " + name + " from './pages/" + path + "'" },
 		route: func(path, page, access string) string {
@@ -136,6 +193,7 @@ var spaKits = map[string]spaKit{
 	"vue": {
 		name: "Vue", router: "vue-router", ext: ".vue",
 		entry: "src/main.ts", routes: "src/router.ts", layout: "src/Layout.vue", form: "src/components/Form.vue", i18n: "src/i18n.ts",
+		lib: "src", pages: "src/pages", table: true, crudPages: pageFiles("vue", ".vue"),
 		ui:         vueUI,
 		pageImport: func(name, path string) string { return "import " + name + " from './pages/" + path + ".vue'" },
 		route: func(path, page, access string) string {
@@ -184,15 +242,60 @@ var spaKits = map[string]spaKit{
 		},
 		rawHTML: "v-html",
 	},
+	"svelte": {
+		name: "Svelte", router: "@sveltejs/kit", ext: ".svelte",
+		entry: "src/routes/+layout.svelte", routes: "src/routes", layout: "src/routes/+layout.svelte",
+		form: "src/lib/components/Form.svelte", i18n: "src/lib/i18n.svelte.ts", lib: "src/lib", pages: "src/routes",
+		marker: "src/routes/+layout.ts", typesDir: "frontend/src/lib/types",
+		ui: svelteUI,
+		crudPages: func(d crudData) [][2]string {
+			dir := "frontend/src/routes/" + d.Path + "/"
+			return [][2]string{
+				{"spa-svelte/index.ts.tmpl", dir + "+page.ts"},
+				{"spa-svelte/Index.svelte.tmpl", dir + "+page.svelte"},
+				{"spa-svelte/Form.svelte.tmpl", dir + "Form.svelte"},
+				{"spa-svelte/new.svelte.tmpl", dir + "new/+page.svelte"},
+				{"spa-svelte/show.ts.tmpl", dir + "[id]/+page.ts"},
+				{"spa-svelte/Show.svelte.tmpl", dir + "[id]/+page.svelte"},
+				{"spa-svelte/edit.ts.tmpl", dir + "[id]/edit/+page.ts"},
+				{"spa-svelte/edit.svelte.tmpl", dir + "[id]/edit/+page.svelte"},
+			}
+		},
+		ignore:        []string{"/frontend/.svelte-kit/"},
+		navLinkLine:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="[^"]*" label=\{[^\n]*\} />\n`),
+		navLink:       func(to, key string) string { return "<NavLink to=\"" + to + "\" label={t('" + key + "')} />" },
+		accountMarker: regexp.MustCompile(`(?m)^([ \t]*)<!-- The account's links \(go tool anetos make:auth adds them\)\. -->\n`),
+		accountMenu:   "<AccountMenu />",
+		accountImport: "import AccountMenu from '#lib/components/AccountMenu.svelte'",
+		rawHTML:       "{@html}",
+	},
 }
+
+// svelteUI are the Svelte stack's components the Svelte SPA takes: all
+// but PostButton, which sends a request with Inertia.
+var svelteUI = func() []string {
+	var ui []string
+	for _, n := range []string{"Actions", "ActionsCell", "AuthCard", "Badge", "Button", "Card", "CardHeader", "Checkbox", "Cluster",
+		"Detail", "Details", "Empty", "Field", "Flash", "Input", "LinkButton", "Multiline", "Narrow", "Note", "PageHeader",
+		"Pagination", "Select", "SROnly", "Stack", "Table", "Textarea", "Title"} {
+		ui = append(ui, "src/components/ui/"+n+".svelte")
+	}
+	return append(ui, "src/components/ui/index.ts", "src/components/ui/look.ts")
+}()
 
 // uiDir is the SPA's components, as the agent files name them: a file
 // (src/components/ui.tsx), or a folder of them (src/components/ui/).
 func (k spaKit) uiDir() string {
 	if len(k.ui) == 1 {
-		return k.ui[0]
+		return k.uiFile(k.ui[0])
 	}
-	return path.Dir(k.ui[0]) + "/"
+	return path.Dir(k.uiFile(k.ui[0])) + "/"
+}
+
+// uiFile is where the SPA has a component of the Inertia stack's
+// (src/components/ui/Card.svelte): in lib (src/lib/components/ui/…).
+func (k spaKit) uiFile(src string) string {
+	return k.lib + strings.TrimPrefix(src, "src")
 }
 
 // vueUI are the Vue stack's components the Vue SPA takes: all but
@@ -296,9 +399,10 @@ func addSPAAuth(root, framework string) (created, manual []string, err error) {
 		}
 		created = append(created, f.rel)
 	}
-	routes, imports := k.authRoutes()
-	patches := append(slices.Clone(k.authEntry),
-		spaPatch{"frontend/" + k.routes, "frontend/" + k.routes + ": the account pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
+	patches := slices.Clone(k.authEntry)
+	if k.table {
+		routes, imports := k.authRoutes()
+		patches = append(patches, spaPatch{"frontend/" + k.routes, "frontend/" + k.routes + ": the account pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
 			func(s string) (string, bool) {
 				if k.routed(s, spaAuthPages[0].page) {
 					return s, true
@@ -308,7 +412,9 @@ func addSPAAuth(root, framework string) (created, manual []string, err error) {
 					return "", false
 				}
 				return addTSImports(s, imports...)
-			}},
+			}})
+	}
+	patches = append(patches,
 		spaPatch{"frontend/" + k.layout, "frontend/" + k.layout + ": " + k.accountMenu + " in the header (" + k.accountImport + ")",
 			func(s string) (string, bool) {
 				if strings.Contains(s, "<AccountMenu") {
@@ -345,22 +451,23 @@ func addSPARoutes(s string, notFound *regexp.Regexp, routes string) (string, boo
 	return s[:m[0]] + b.String() + s[m[0]:], true
 }
 
-// lastImport is a TypeScript file's last one-line import (a Vue
-// component's are in its script).
-var lastImport = regexp.MustCompile(`(?m)^import [^\n]* from '[^'\n]+'\n`)
+// lastImport is a TypeScript file's last one-line import (a Vue or
+// Svelte component's are in its script, Svelte's indented).
+var lastImport = regexp.MustCompile(`(?m)^([ \t]*)import [^\n]* from '[^'\n]+'\n`)
 
 // addTSImports adds import lines after a TypeScript file's last import,
-// leaving out those it has.
+// indented as it is, leaving out those it has.
 func addTSImports(s string, imports ...string) (string, bool) {
-	all := lastImport.FindAllStringIndex(s, -1)
+	all := lastImport.FindAllStringSubmatchIndex(s, -1)
 	if all == nil {
 		return "", false
 	}
-	at := all[len(all)-1][1]
+	last := all[len(all)-1]
+	at, ind := last[1], s[last[2]:last[3]]
 	var add strings.Builder
 	for _, imp := range imports {
 		if !strings.Contains(s, imp+"\n") {
-			add.WriteString(imp + "\n")
+			add.WriteString(ind + imp + "\n")
 		}
 	}
 	return s[:at] + add.String() + s[at:], true
@@ -372,20 +479,21 @@ func addTSImports(s string, imports ...string) (string, bool) {
 // to add by hand where it doesn't find the files' shape.
 func addSPAPages(root string, d crudData) ([]string, error) {
 	k := spaKits[d.Framework]
-	routes := strings.Join([]string{
-		k.route(d.Path, d.Plural+"Index", ""),
-		k.route(d.Path+"/new", d.Plural+"Form", ""),
-		k.route(d.Path+"/:id", d.Plural+"Show", ""),
-		k.route(d.Path+"/:id/edit", d.Plural+"Form", ""),
-	}, "\n")
 	link := k.navLink("/"+d.Path, d.Key+".title")
-	imports := []string{
-		k.pageImport(d.Plural+"Form", d.Plural+"/Form"),
-		k.pageImport(d.Plural+"Index", d.Plural+"/Index"),
-		k.pageImport(d.Plural+"Show", d.Plural+"/Show"),
-	}
-	patches := []spaPatch{
-		{"frontend/" + k.routes, "frontend/" + k.routes + ": the " + d.PluralW + " pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
+	var patches []spaPatch
+	if k.table {
+		routes := strings.Join([]string{
+			k.route(d.Path, d.Plural+"Index", ""),
+			k.route(d.Path+"/new", d.Plural+"Form", ""),
+			k.route(d.Path+"/:id", d.Plural+"Show", ""),
+			k.route(d.Path+"/:id/edit", d.Plural+"Form", ""),
+		}, "\n")
+		imports := []string{
+			k.pageImport(d.Plural+"Form", d.Plural+"/Form"),
+			k.pageImport(d.Plural+"Index", d.Plural+"/Index"),
+			k.pageImport(d.Plural+"Show", d.Plural+"/Show"),
+		}
+		patches = append(patches, spaPatch{"frontend/" + k.routes, "frontend/" + k.routes + ": the " + d.PluralW + " pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
 			func(s string) (string, bool) {
 				if k.routed(s, d.Plural+"Index") {
 					return s, true
@@ -395,24 +503,24 @@ func addSPAPages(root string, d crudData) ([]string, error) {
 					return "", false
 				}
 				return addTSImports(s, imports...)
-			}},
-		{"frontend/" + k.layout, "frontend/" + k.layout + ": a link to the list in the header's nav, " + link,
-			func(s string) (string, bool) {
-				if strings.Contains(s, link) {
-					return s, true
-				}
-				header, _, ok := strings.Cut(s, "</nav>")
-				if !ok {
-					return "", false
-				}
-				all := k.navLinkLine.FindAllStringSubmatchIndex(header, -1)
-				if all == nil {
-					return "", false
-				}
-				last := all[len(all)-1]
-				return s[:last[1]] + s[last[2]:last[3]] + link + "\n" + s[last[1]:], true
-			}},
+			}})
 	}
+	patches = append(patches, spaPatch{"frontend/" + k.layout, "frontend/" + k.layout + ": a link to the list in the header's nav, " + link,
+		func(s string) (string, bool) {
+			if strings.Contains(s, link) {
+				return s, true
+			}
+			header, _, ok := strings.Cut(s, "</nav>")
+			if !ok {
+				return "", false
+			}
+			all := k.navLinkLine.FindAllStringSubmatchIndex(header, -1)
+			if all == nil {
+				return "", false
+			}
+			last := all[len(all)-1]
+			return s[:last[1]] + s[last[2]:last[3]] + link + "\n" + s[last[1]:], true
+		}})
 	return applySPAPatches(root, patches)
 }
 

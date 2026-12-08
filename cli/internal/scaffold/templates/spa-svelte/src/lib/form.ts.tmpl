@@ -1,0 +1,5 @@
+/** text is a form's field's value as text ('' when it has none). */
+export function text(values: FormData, name: string): string {
+  const v = values.get(name)
+  return typeof v === 'string' ? v : ''
+}

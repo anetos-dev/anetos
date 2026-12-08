@@ -53,7 +53,7 @@ type ViteResult struct {
 
 // SPAFrameworks are the frameworks [AddSPA] writes a single-page app in
 // (anetos new --frontend, vite:install --frontend).
-var SPAFrameworks = []string{"react", "vue"}
+var SPAFrameworks = []string{"react", "vue", "svelte"}
 
 // ErrNotAPI is AddSPA's error for a project that isn't an API project.
 var ErrNotAPI = errors.New("a single-page app in a framework is for an API project (--stack=api)")
@@ -149,7 +149,7 @@ func addFrontend(root, lang, framework string) (ViteResult, error) {
 		d.Auth = err == nil
 	}
 	if framework != "" {
-		res.Entry = "src/main.tsx"
+		res.Entry = spaKits[framework].entry
 	}
 
 	// Render everything first, so a template error writes nothing.
@@ -197,7 +197,9 @@ func addFrontend(root, lang, framework string) (ViteResult, error) {
 				ViteVersion: ViteVersion, TypeScriptVersion: TypeScriptVersion, TypeScript6Version: TypeScript6Version,
 				ReactVersion: ReactVersion, ReactTypesVersion: ReactTypesVersion, ReactPluginVersion: ReactPluginVersion,
 				ReactRouterVersion: ReactRouterVersion, VueVersion: VueVersion, VuePluginVersion: VuePluginVersion,
-				VueTscVersion: VueTscVersion, VueRouterVersion: VueRouterVersion,
+				VueTscVersion: VueTscVersion, VueRouterVersion: VueRouterVersion, SvelteVersion: SvelteVersion,
+				SveltePluginVersion: SveltePluginVersion, SvelteCheckVersion: SvelteCheckVersion,
+				SvelteKitVersion: SvelteKitVersion, SvelteAdapterStaticVersion: SvelteAdapterStaticVersion,
 			})
 			files = append(files, fw...)
 		}
@@ -231,7 +233,7 @@ func addFrontend(root, lang, framework string) (ViteResult, error) {
 
 	var patches []vitePatch
 	if spa {
-		patches = spaPatches(root, module, framework != "")
+		patches = spaPatches(root, module, framework)
 	} else {
 		patches = []vitePatch{
 			{"main.go", func(b []byte) ([]byte, bool) { return patchMainVite(b, module) },
@@ -304,6 +306,7 @@ type file struct {
 // locales/en), the framework's Inertia components (the stack's
 // components/ui, with the router's links) and the starter theme.
 func spaFiles(framework string, d projectData) ([]file, error) {
+	k := spaKits[framework]
 	var files []file
 	for _, dir := range []string{"templates/spa-common", "templates/spa-" + framework} {
 		err := fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
@@ -314,6 +317,9 @@ func spaFiles(framework string, d projectData) ([]file, error) {
 			b, err := render(src, "", d)
 			if err != nil {
 				return err
+			}
+			if s, ok := strings.CutPrefix(rel, "src/"); ok && dir == "templates/spa-common" {
+				rel = k.lib + "/" + s // the shared modules: in SvelteKit's src/lib
 			}
 			to := path.Join("frontend", rel)
 			if l, ok := strings.CutPrefix(rel, "locales/"); ok {
@@ -328,10 +334,10 @@ func spaFiles(framework string, d projectData) ([]file, error) {
 	}
 	type copied struct{ src, to string }
 	var copies []copied
-	for _, ui := range spaKits[framework].ui {
-		copies = append(copies, copied{"templates/new/" + framework + "/frontend/" + ui + ".tmpl", "frontend/" + ui})
+	for _, ui := range k.ui {
+		copies = append(copies, copied{"templates/new/" + framework + "/frontend/" + ui + ".tmpl", "frontend/" + k.uiFile(ui)})
 	}
-	copies = append(copies, copied{"templates/kits/anetos/public/static/app.css.tmpl", "frontend/src/theme.css"})
+	copies = append(copies, copied{"templates/kits/anetos/public/static/app.css.tmpl", "frontend/" + k.lib + "/theme.css"})
 	for _, f := range copies {
 		b, err := render(f.src, "", d)
 		if err != nil {
@@ -354,16 +360,26 @@ type vitePatch struct {
 }
 
 // spaPatches are AddVite's changes to an API project, whose module is
-// module.
-func spaPatches(root, module string, messages bool) []vitePatch {
+// module, for an SPA in framework ("" for the plain one).
+func spaPatches(root, module, framework string) []vitePatch {
 	_, err := os.Stat(filepath.Join(root, "routes", "auth.go"))
 	auth := err == nil
-	register := "`typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix})`"
+	messages, k := framework != "", spaKits[framework]
+	dir := ""
+	if k.typesDir != "" {
+		dir = ", Dir: \"" + k.typesDir + "\""
+	}
+	register := "`typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix" + dir + "})`"
 	if messages {
-		register = "`typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix, Messages: tr})`, tr being i18n.New's translator (`tr, err := i18n.New(app, locales.FS)`)"
+		register = "`typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix" + dir + ", Messages: tr})`, tr being i18n.New's translator (`tr, err := i18n.New(app, locales.FS)`)"
+	}
+	gitignore, dockerignore := gitignoreSPA, dockerignoreSPA
+	for _, l := range k.ignore {
+		gitignore += l + "\n"
+		dockerignore += l + "\n"
 	}
 	patches := []vitePatch{
-		{"main.go", func(b []byte) ([]byte, bool) { return patchMainSPA(b, module, messages) },
+		{"main.go", func(b []byte) ([]byte, bool) { return patchMainSPA(b, module, messages, k.typesDir) },
 			"main.go: in setup, after the routes, serve the SPA for the paths they don't take, `spa, err := vite.SPA(app, public.Files, vite.Except(\"/api/\"))` then `srv.Router().Fallback(spa)`, and write its client, " + register + " (imports anetos.dev/anetos/view/vite, anetos.dev/anetos/web/typescript and " + module + "/public)", false},
 	}
 	if messages {
@@ -377,8 +393,8 @@ func spaPatches(root, module string, messages bool) []vitePatch {
 		}, "main.go: give typescript.Register's Config the app's translator, `Messages: tr`, for the SPA's text (`tr, err := i18n.New(app, locales.FS)`)", false})
 	}
 	return append(patches, []vitePatch{
-		{".gitignore", func(b []byte) ([]byte, bool) { return appendLines(b, gitignoreSPA, "/public/spa/") }, "", false},
-		{".dockerignore", func(b []byte) ([]byte, bool) { return appendLines(b, dockerignoreSPA, "/public/spa/") }, "", false},
+		{".gitignore", func(b []byte) ([]byte, bool) { return appendLines(b, gitignore, "/public/spa/") }, "", false},
+		{".dockerignore", func(b []byte) ([]byte, bool) { return appendLines(b, dockerignore, "/public/spa/") }, "", false},
 		{"Dockerfile", func(b []byte) ([]byte, bool) {
 			if bytes.Contains(b, []byte("COPY --from=frontend /src/public/spa ")) {
 				return b, true // built already
@@ -484,14 +500,19 @@ func appOrigin(src []byte) string {
 var openAPIRegister = regexp.MustCompile(`(?m)^\tif err := openapi\.Register\(app, srv, routes\.OpenAPI\); err != nil \{\n\t\treturn nil, err\n\t\}\n`)
 
 // patchMainSPA adds, after openapi.Register in setup, typescript.Register
-// (the client the SPA calls the API with) and vite.SPA as the router's
-// fallback, and their imports.
-func patchMainSPA(src []byte, module string, messages bool) ([]byte, bool) {
+// (the client the SPA calls the API with, written into dir, or
+// frontend/src/types) and vite.SPA as the router's fallback, and their
+// imports.
+func patchMainSPA(src []byte, module string, messages bool, dir string) ([]byte, bool) {
 	s := string(src)
 	if strings.Contains(s, "vite.SPA(") {
 		return src, true // served already
 	}
+	at := "frontend/src/types"
 	config := "typescript.Config{Prefix: routes.OpenAPI.Prefix}"
+	if dir != "" {
+		at, config = dir, "typescript.Config{Prefix: routes.OpenAPI.Prefix, Dir: \""+dir+"\"}"
+	}
 	// The SPA's text: the translator's catalogs (design D393), given to a
 	// typescript.Register this writes (one the app has is spaPatches').
 	if messages && !strings.Contains(s, "typescript.Register(") {
@@ -499,7 +520,7 @@ func patchMainSPA(src []byte, module string, messages bool) ([]byte, bool) {
 			return nil, false
 		}
 		s = strings.Replace(s, i18nNewLine, "\ttr, err := i18n.New(app, locales.FS)\n\tif err != nil {", 1)
-		config = "typescript.Config{Prefix: routes.OpenAPI.Prefix, Messages: tr}"
+		config = strings.TrimSuffix(config, "}") + ", Messages: tr}"
 	}
 	loc := openAPIRegister.FindStringIndex(s)
 	if loc == nil || len(openAPIRegister.FindAllString(s, -1)) != 1 {
@@ -508,7 +529,7 @@ func patchMainSPA(src []byte, module string, messages bool) ([]byte, bool) {
 	block := ""
 	imports := []string{`"anetos.dev/anetos/view/vite"`, `"` + module + `/public"`}
 	if !strings.Contains(s, "typescript.Register(") {
-		block = "\t// `go run . types`: the client of the API in frontend/src/types, which\n" +
+		block = "\t// `go run . types`: the client of the API in " + at + ", which\n" +
 			"\t// the SPA calls it with (anetos dev updates it).\n" +
 			"\tif err := typescript.Register(app, srv, " + config + "); err != nil {\n\t\treturn nil, err\n\t}\n"
 		imports = append(imports, `"anetos.dev/anetos/web/typescript"`)

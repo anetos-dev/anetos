@@ -140,11 +140,13 @@ command writes JSON endpoints instead of pages: the model and its
 migration, `app/handlers/posts.go`, `routes/posts.go` and
 `posts_test.go`, and `Posts(api)` at the end of `Register` in
 `routes/api.go`. There are no views or catalog, unless the project has
-a [React or Vue SPA](../guides/spa.md#the-react-spa) (`--frontend`,
+a [React, Vue or Svelte SPA](../guides/spa.md#the-react-spa) (`--frontend`,
 since v0.7): then the SPA gets the pages, `frontend/src/pages/Posts/`
 `Index.tsx`, `Show.tsx` and `Form.tsx` (in Vue, `.vue`) on the API's
 endpoints, routed in `src/routes.tsx` (`src/router.ts`) and linked in
-the `Layout`'s nav, with their text in `locales/en/posts.yaml`.
+the `Layout`'s nav, with their text in `locales/en/posts.yaml`. In
+Svelte, the pages are SvelteKit's folder `src/routes/posts/`, a page a
+folder (`new`, `[id]`, `[id]/edit`), with no route table.
 
 | Route | URL | Answers |
 |---|---|---|

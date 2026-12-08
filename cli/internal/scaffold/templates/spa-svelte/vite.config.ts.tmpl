@@ -1,0 +1,32 @@
+import adapter from '@sveltejs/adapter-static'
+import { sveltekit } from '@sveltejs/kit/vite'
+import { defineConfig } from 'vite'
+
+// The single-page app of [[.Title]]: SvelteKit, with no server rendering
+// (src/routes/+layout.ts). In development, open Vite's address,
+// http://localhost:5173 (anetos dev runs Vite): it serves the app with
+// hot reload, and forwards /api to the app, at anetos dev's address
+// (HTTP_ADDR, 127.0.0.1:8080). `vite build` writes it into public/spa,
+// which the binary embeds and serves at / (vite.SPA in main.go).
+export default defineConfig({
+  plugins: [
+    sveltekit({
+      // The build, with index.html for the pages' paths: vite.SPA serves
+      // it for every path that isn't a file.
+      adapter: adapter({ pages: '../public/spa', assets: '../public/spa', fallback: 'index.html' }),
+      // Go's //go:embed leaves out files whose names start with _ or .:
+      // SvelteKit's folder (_app by default) is named without.
+      appDir: 'app',
+    }),
+  ],
+  server: {
+    port: 5173,
+    strictPort: true, // HTTP_SPA_ORIGINS and AUTH_CLIENT_URL in .env name it
+    proxy: { '/api': 'http://127.0.0.1:8080' },
+  },
+  build: {
+    // The files' hashes in letters and digits, never a leading _ (as
+    // above).
+    rolldownOptions: { output: { hashCharacters: 'base36' } },
+  },
+})

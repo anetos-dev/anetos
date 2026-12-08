@@ -1,0 +1,34 @@
+// A page's notice: what just happened (logged out, deleted), which the
+// Layout shows above the page until the next one (it clears it after
+// each navigation).
+import { goto } from '$app/navigation'
+
+let message = $state('')
+
+/**
+ * useNotice returns the notice (text), and show, which sets it: on this
+ * page, or on the page to, after going there (show(t('posts.deleted'),
+ * '/posts')).
+ */
+export function useNotice() {
+  return {
+    get text() {
+      return message
+    },
+    async show(text: string, to?: string, opts?: { replace?: boolean }) {
+      if (to !== undefined) {
+        try {
+          await goto(to, opts)
+        } catch {
+          return // a navigation the user started meanwhile won
+        }
+      }
+      message = text
+    },
+  }
+}
+
+/** clearNotice forgets the notice: a new page has none. */
+export function clearNotice() {
+  message = ''
+}

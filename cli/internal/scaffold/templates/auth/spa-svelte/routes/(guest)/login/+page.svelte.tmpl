@@ -1,0 +1,74 @@
+<script lang="ts">
+  // The login (anetos make:auth): an email address and a password, then,
+  // for a user with two-factor authentication, a code of their
+  // authenticator app or a recovery code: yours to change. The session
+  // holds the login between the two steps; once logged in, the user goes
+  // on (loggedIn).
+  import { api } from '#lib/api.js'
+  import { loggedIn } from '#lib/auth.svelte.js'
+  import Form from '#lib/components/Form.svelte'
+  import { Actions, AuthCard, Button, Field, Input, Note, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import type { LoginResponse } from '#lib/types/api.js'
+
+  const t = useT()
+  let step = $state<'password' | 'code'>('password')
+
+  async function done(res: LoginResponse) {
+    // A token: the API took the page for another client, as its origin
+    // isn't in HTTP_SPA_ORIGINS.
+    if (res.token) throw new Error(t('auth.spa.token_answer'))
+    await loggedIn(res.user)
+  }
+
+  async function sendPassword(v: FormData) {
+    const res = await api.login({ email: text(v, 'email'), password: text(v, 'password') })
+    if (res.two_factor) step = 'code'
+    else await done(res)
+  }
+
+  async function sendCode(v: FormData) {
+    await done(await api.loginTwoFactor({ code: text(v, 'code') }))
+  }
+</script>
+
+{#if step === 'code'}
+  <Title text={t('auth.challenge.title')} />
+  <AuthCard title={t('auth.challenge.title')}>
+    <p>{t('auth.challenge.intro')}</p>
+    <Form send={sendCode}>
+      {#snippet children({ errors, processing })}
+        <Field name="code" label={t('auth.fields.code')} error={errors.code}>
+          <Input autocomplete="one-time-code" autofocus />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('auth.challenge.submit')}</Button>
+          <!-- After 10 minutes, the API asks to log in again. -->
+          <Button type="button" variant="ghost" onclick={() => (step = 'password')}>{t('auth.spa.start_over')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </AuthCard>
+{:else}
+  <Title text={t('auth.login.title')} />
+  <AuthCard title={t('auth.login.title')}>
+    <Form send={sendPassword}>
+      {#snippet children({ errors, processing })}
+        <Field name="email" label={t('auth.fields.email')} error={errors.email}>
+          <Input type="email" autocomplete="email" autofocus />
+        </Field>
+        <Field name="password" label={t('auth.fields.password')} error={errors.password}>
+          <Input type="password" autocomplete="current-password" />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('auth.login.submit')}</Button>
+          <a href="/forgot-password">{t('auth.forgot.title')}</a>
+        </Actions>
+      {/snippet}
+    </Form>
+    <Note>
+      {t('auth.login.no_account')} <a href="/register">{t('auth.register.title')}</a>
+    </Note>
+  </AuthCard>
+{/if}

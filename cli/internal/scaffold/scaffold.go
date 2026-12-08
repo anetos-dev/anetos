@@ -111,6 +111,9 @@ const (
 	SvelteVersion       = "5.57.2"
 	SveltePluginVersion = "7.3.1"
 	SvelteCheckVersion  = "4.7.6"
+	// The Svelte SPA's SvelteKit (in SPA mode) and its adapter.
+	SvelteKitVersion           = "3.5.2"
+	SvelteAdapterStaticVersion = "4.0.1"
 	// TypeScript6Version is the vue and svelte stacks' TypeScript:
 	// vue-tsc and svelte-check, which type-check the components, need
 	// TypeScript's JavaScript API, which TypeScript 7 doesn't have.
@@ -150,6 +153,7 @@ type projectData struct {
 	ReactRouterVersion, VueRouterVersion                            string
 	VueVersion, VuePluginVersion, VueTscVersion, TypeScript6Version string
 	SvelteVersion, SveltePluginVersion, SvelteCheckVersion          string
+	SvelteKitVersion, SvelteAdapterStaticVersion                    string
 	Kit                                                             string // the design kit, for the web stack
 	KitVersion                                                      string // its CSS framework's (KitVersions)
 	Bin                                                             string // anetos build's binary (BinaryName)

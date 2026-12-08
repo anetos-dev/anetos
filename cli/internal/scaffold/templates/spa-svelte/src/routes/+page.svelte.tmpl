@@ -1,0 +1,22 @@
+<script lang="ts">
+  // The home page. Its text is in locales/en/spa.yaml, under home; its
+  // data comes from +page.ts.
+  import { Card, Flash, PageHeader, Title } from '#lib/components/ui/index.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+</script>
+
+<Title text={t('home.title')} />
+<PageHeader title={t('home.welcome', { app: '[[.Title]]' })} lead={t('home.edit', { file: 'frontend/src/routes/+page.svelte' })} />
+{#if data.welcome}<Flash tone="info">{data.welcome}</Flash>{/if}
+{#if data.failure}<Flash tone="error">{data.failure}</Flash>{/if}
+<Card title={t('home.next')}>
+  <ul>
+    <li><code>go tool anetos make:crud Post title:string body:text</code> {t('home.crud')}</li>
+    <li><code>go tool anetos make:auth</code> {t('home.auth')}</li>
+    <li><code>go run . migrate</code> {t('home.migrate')}</li>
+  </ul>
+</Card>

@@ -1,0 +1,16 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { Api[[.Plural]]IndexInput } from '#lib/types/api.js'
+import type { PageLoad } from './$types'
+
+// The list's page (anetos make:crud): the URL's ?page= and ?sort= go to
+// the API's list.
+export const load: PageLoad = async ({ parent, url }) => {
+  await parent() // the layouts' loads first: in (user)/, the login check
+  const sort = (url.searchParams.get('sort') ?? '') as NonNullable<Api[[.Plural]]IndexInput['sort']>
+  try {
+    return { page: await api.[[.Client]].index({ page: Number(url.searchParams.get('page')) || 1, sort }), sort }
+  } catch (err) {
+    failed(err)
+  }
+}

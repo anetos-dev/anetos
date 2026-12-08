@@ -134,7 +134,7 @@ func TestCheckNodeSPAVersion(t *testing.T) {
 	}
 }
 
-// TestCheckNodeIn: a React Router app asks for its Node.js, other
+// TestCheckNodeIn: React Router and SvelteKit apps ask for their Node.js, other
 // frontends for Vite's.
 func TestCheckNodeIn(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -154,5 +154,10 @@ func TestCheckNodeIn(t *testing.T) {
 	}
 	if err := CheckNodeIn(t.Context(), spa); err == nil || !strings.Contains(err.Error(), MinNodeSPA) {
 		t.Errorf("spa: %v", err)
+	}
+	kit := t.TempDir()
+	write(t, filepath.Join(kit, "package.json"), `{"devDependencies": {"@sveltejs/kit": "^3.5.2"}}`)
+	if err := CheckNodeIn(t.Context(), kit); err == nil || !strings.Contains(err.Error(), "22.17 or later, for SvelteKit") {
+		t.Errorf("SvelteKit: %v", err)
 	}
 }

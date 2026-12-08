@@ -1,0 +1,52 @@
+<script lang="ts">
+  // Form calls send with its fields' values (their names and values,
+  // and the name and value of the button that sent it), and gives its
+  // children the API's errors by field and whether it's being sent:
+  // {#snippet children({ errors, processing })}. The messages no field
+  // shows (the error's own, a link's "token") come above the fields;
+  // after an error, the first invalid field takes the focus. With
+  // reset, the fields empty once send succeeds: a password's form.
+  import { tick, type Snippet } from 'svelte'
+  import { errorMessages } from '../api'
+  import { Flash } from './ui'
+
+  type State = { errors: Record<string, string>; processing: boolean }
+  let {
+    send,
+    reset = false,
+    children,
+  }: { send: (values: FormData) => Promise<unknown>; reset?: boolean; children: Snippet<[State]> } = $props()
+
+  let errors = $state<Record<string, string>>({})
+  let others = $state<string[]>([])
+  let processing = $state(false)
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault()
+    const el = e.currentTarget as HTMLFormElement
+    if (processing) return
+    processing = true
+    errors = {}
+    others = []
+    try {
+      await send(new FormData(el, e.submitter))
+      if (reset) el.reset()
+    } catch (err) {
+      const msgs = errorMessages(err)
+      const fields = new Set(Array.from(el.elements, (f) => (f as HTMLInputElement).name))
+      errors = msgs
+      others = Object.entries(msgs)
+        .filter(([name]) => !fields.has(name))
+        .map(([, m]) => m)
+      await tick()
+      el.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    } finally {
+      processing = false
+    }
+  }
+</script>
+
+<form onsubmit={submit}>
+  {#if others.length}<Flash tone="error">{others.join(' ')}</Flash>{/if}
+  {@render children({ errors, processing })}
+</form>

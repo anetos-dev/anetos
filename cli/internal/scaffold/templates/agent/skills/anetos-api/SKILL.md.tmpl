@@ -18,7 +18,7 @@ description: Add or change a JSON endpoint in this Anetos API - typed handlers, 
    `db.MapPage(page, toResponse)`.
 4. **The description:** `go run . openapi` updates `openapi.json`; a
    test fails when it's out of date.[[if .Frontend]] The SPA's client
-   (`frontend/src/types/api.ts`): `go run . types`, which `go tool anetos
+   (`frontend/[[or .SPATypes "src/types"]]/api.ts`): `go run . types`, which `go tool anetos
    dev`, `check` and `build` run; its functions are under `api`
    (`createApi().api.notes.create(…)`).[[end]]
 5. Protect endpoints after `make:auth`: register them in

@@ -58,7 +58,7 @@ API](../getting-started/build-an-api.md).
 | CSRF | A token in forms and htmx's header | The `XSRF-TOKEN` cookie | The `XSRF-TOKEN` cookie for the SPA; none needed with tokens |
 | Types shared with the frontend | Not needed: templ is Go | Props and routes, generated | The client, generated |
 | Node | Not needed | To build | To build the SPA (or the frontend's own) |
-| `make:auth`, `make:crud` | templ pages | The stack's components | JSON endpoints, and the React or Vue SPA's pages |
+| `make:auth`, `make:crud` | templ pages | The stack's components | JSON endpoints, and the React, Vue or Svelte SPA's pages |
 | Other clients (mobile apps, programs) | Add an API | Add an API | The same API |
 
 The app is one binary: the templ views are compiled in, and a frontend

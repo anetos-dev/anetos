@@ -16,7 +16,12 @@ description: Add a resource to this Anetos app - a model, its table, and [[if .A
    It writes the model (`app/models/`), its migration, the handlers
    (`app/handlers/<table>.go`, with the input struct and its `validate`
    tags), [[if .API]]the routes under `/api/v1` (`routes/<table>.go`, added to
-   `routes/api.go`), a test, and updates `openapi.json`[[if .SPA]]; and the SPA's pages
+   `routes/api.go`), a test, and updates `openapi.json`[[if .SPAKit]]; and the SPA's pages
+   (`frontend/src/routes/<path>/`: the list's `+page.svelte` and `+page.ts`,
+   `new/`, `[id]/` and `[id]/edit/`, with `Form.svelte`, on the API client's
+   calls; to keep visitors out, move the folder into `(user)/` and the
+   `<Models>(api)` call into `routes/auth.go`'s `loggedIn` group), with their
+   text in `locales/en/<table>.yaml`[[else if .SPA]]; and the SPA's pages
    (`frontend/src/pages/<Models>/`: `Index[[.SPAExt]]`, `Show[[.SPAExt]]` and `Form[[.SPAExt]]`, on
    the API client's calls, routed in `[[.SPARoutes]]`, with their
    text in `locales/en/<table>.yaml`)[[end]][[else]]the pages ([[if .Inertia]]`frontend/src/pages/<Models>/`: `Index`, `Show`

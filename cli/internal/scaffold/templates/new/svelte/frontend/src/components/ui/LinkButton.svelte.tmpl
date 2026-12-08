@@ -1,6 +1,8 @@
 <script lang="ts">
   // LinkButton is a link of the app that looks like a button.
+[[- if not .SPA]]
   import { Link } from '@inertiajs/svelte'
+[[- end]]
   import type { Snippet } from 'svelte'
   import { buttonClass, type Variant } from './look'
 
@@ -13,8 +15,11 @@
   }: { href: string; variant?: Variant; small?: boolean; full?: boolean; children?: Snippet } = $props()
 </script>
 
-<!-- Made again when href changes: Inertia's Link keeps the href it was
+[[if .SPA]]<!-- SvelteKit's router follows the app's links. -->
+<a class={buttonClass(variant, true, small, full)} {href}>{@render children?.()}</a>
+[[- else]]<!-- Made again when href changes: Inertia's Link keeps the href it was
      made with for an <a>'s visit. -->
 {#key href}
   <Link class={buttonClass(variant, true, small, full)} {href}>{@render children?.()}</Link>
 {/key}
+[[- end]]

@@ -23,8 +23,9 @@ import (
 //
 //	r.Get("/build/{path...}", web.WrapHandler(vite.Handler()))
 //
-// The files Vite names with a hash of their content (under assets/) may
-// be cached for a year; others must revalidate (ETag). A text file of 1
+// The files Vite names with a hash of their content (under assets/, or
+// SvelteKit's app/immutable/) may be cached for a year; others must
+// revalidate (ETag). A text file of 1
 // KiB or more goes gzipped to clients that take it. The Vite is the
 // request context's ([From]); without one, the handler answers 404.
 func Handler() http.Handler {
@@ -58,7 +59,8 @@ func (v *Vite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveFile serves full, a file of files, as name: the files Vite names
-// with a hash of their content (under assets/) cached for a year, others
+// with a hash of their content (under assets/, and app/immutable/,
+// SvelteKit's with appDir "app") cached for a year, others
 // revalidated (ETag), gzipped for clients that take it. It reports false,
 // writing nothing, when there is no such file.
 func serveFile(w http.ResponseWriter, r *http.Request, files fs.FS, cache *fileCache, full, name string) bool {
@@ -73,7 +75,7 @@ func serveFile(w http.ResponseWriter, r *http.Request, files fs.FS, cache *fileC
 	defer file.Close()
 	h := w.Header()
 	h.Set("ETag", `"`+f.hash+`"`)
-	if strings.HasPrefix(name, "assets/") {
+	if strings.HasPrefix(name, "assets/") || strings.HasPrefix(name, "app/immutable/") {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache")

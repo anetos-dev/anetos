@@ -1,0 +1,42 @@
+<script lang="ts">
+  // AccountMenu is the header's account links (anetos make:auth): the
+  // logged-in user's account and logout, or log in and register.
+  import { afterNavigate } from '$app/navigation'
+  import { api, errorText, isStatus } from '../api'
+  import { forgetReturn, loadUser, useAuth } from '../auth.svelte'
+  import { useT } from '../i18n.svelte'
+  import { useNotice } from '../notice.svelte'
+  import NavLink from './NavLink.svelte'
+  import { Button, LinkButton } from './ui'
+
+  const auth = useAuth()
+  const t = useT()
+  const notice = useNotice()
+  void loadUser()
+  afterNavigate((n) => forgetReturn(n.to?.route.id))
+
+  async function logOut() {
+    try {
+      await api.logout()
+    } catch (err) {
+      if (!isStatus(err, 401)) {
+        // 401: logged out already. Otherwise, still logged in: say why,
+        // on this page.
+        void notice.show(errorText(err))
+        return
+      }
+    }
+    // The home page first, which anyone may see: on a page of a
+    // logged-in user's, the user's data would go before the page does.
+    await notice.show(t('auth.status.logged_out'), '/')
+    auth.setUser(null)
+  }
+</script>
+
+{#if auth.user}
+  <NavLink to="/account" label={auth.user.name} />
+  <Button type="button" variant="ghost" onclick={logOut}>{t('auth.dashboard.logout')}</Button>
+{:else if auth.user === null}
+  <NavLink to="/login" label={t('auth.login.title')} />
+  <LinkButton href="/register" small>{t('auth.register.title')}</LinkButton>
+{/if}

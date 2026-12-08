@@ -1,0 +1,63 @@
+<script lang="ts">
+  // [[.Plural]]/[id]: [[.AWords]], with the buttons to edit and delete it (anetos
+  // make:crud), from +page.ts: yours to change.
+  import { api, errorText } from '#lib/api.js'
+  import { [[if .HasBool]]Badge, [[end]]Button, Card, Cluster, Detail, Details, Flash, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader, Title } from '#lib/components/ui/index.js'
+  import { useFormat, useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  const f = useFormat()
+  const notice = useNotice()
+[[- if .TitleF]]
+  const title = $derived(data.item.[[.TitleF.Name]])
+[[- else]]
+  const title = $derived(t('[[.Key]].one', { id: data.item.id }))
+[[- end]]
+  let failure = $state('')
+
+  async function remove() {
+    try {
+      await api.[[.Client]].delete({ id: data.item.id })
+      await notice.show(t('[[.Key]].deleted'), '/[[.Path]]')
+    } catch (err) {
+      failure = errorText(err)
+    }
+  }
+</script>
+
+<Title text={title} />
+<PageHeader {title}>
+  <Cluster>
+    <LinkButton href="/[[.Path]]/{data.item.id}/edit" variant="secondary">{t('[[.Key]].edit')}</LinkButton>
+    <Button type="button" variant="danger" onclick={remove}>{t('[[.Key]].delete')}</Button>
+  </Cluster>
+</PageHeader>
+{#if failure}<Flash tone="error">{failure}</Flash>{/if}
+<Card>
+  <Details>
+[[- range .Fields]]
+    <Detail term={t('[[$.Key]].fields.[[.Name]]')}>
+[[- if eq .Kind "text"]]
+      <Multiline text={data.item.[[.Name]]} />
+[[- else if eq .Kind "email"]]
+      <a href={'mailto:' + data.item.[[.Name]]}>{data.item.[[.Name]]}</a>
+[[- else if eq .Kind "bool"]]
+      {#if data.item.[[.Name]]}<Badge tone="success">{t('[[$.Key]].answer_yes')}</Badge>{:else}<Badge>{t('[[$.Key]].answer_no')}</Badge>{/if}
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+      {f.number(data.item.[[.Name]])}
+[[- else if eq .Kind "date"]]
+      {data.item.[[.Name]] && f.date(data.item.[[.Name]])}
+[[- else]]
+      {data.item.[[.Name]]}
+[[- end]]
+    </Detail>
+[[- end]]
+    <Detail term={t('[[.Key]].created_at')}>{f.dateTime(data.item.created_at)}</Detail>
+  </Details>
+</Card>
+<p>
+  <a href="/[[.Path]]">{t('[[.Key]].back')}</a>
+</p>

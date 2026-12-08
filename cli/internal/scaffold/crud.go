@@ -596,9 +596,7 @@ func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, erro
 		if d.SPA {
 			// The SPA's pages, and their text (design D395).
 			files = append(files, [2]string{"locale.yaml.tmpl", "locales/en/" + table + ".yaml"})
-			for _, page := range []string{"Index", "Show", "Form"} {
-				files = append(files, [2]string{"spa-" + d.Framework + "/" + page + d.Ext + ".tmpl", "frontend/src/pages/" + d.Plural + "/" + page + d.Ext})
-			}
+			files = append(files, spaKits[d.Framework].crudPages(d)...)
 		}
 	}
 	for _, f := range files {

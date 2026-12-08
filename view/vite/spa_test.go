@@ -21,11 +21,13 @@ import (
 // for the rest; problem details with web.JSONErrors.
 func TestSPA(t *testing.T) {
 	files := fstest.MapFS{
-		"spa/index.html":           {Data: []byte("<!doctype html><div id=app></div>")},
-		"spa/favicon.svg":          {Data: []byte("<svg/>")},
-		"spa/assets/main-abc12.js": {Data: []byte(strings.Repeat("console.log(1);\n", 200))},
-		"spa/.hidden":              {Data: []byte("secret")},
-		"public.go":                {Data: []byte("package public")},
+		"spa/index.html":                        {Data: []byte("<!doctype html><div id=app></div>")},
+		"spa/favicon.svg":                       {Data: []byte("<svg/>")},
+		"spa/assets/main-abc12.js":              {Data: []byte(strings.Repeat("console.log(1);\n", 200))},
+		"spa/app/immutable/entry/start.k3x9.js": {Data: []byte("export {}")},
+		"spa/app/version.json":                  {Data: []byte(`{"version":"1"}`)},
+		"spa/.hidden":                           {Data: []byte("secret")},
+		"public.go":                             {Data: []byte("package public")},
 	}
 	app := newApp(t, config.Map{"APP_ENV": "production", "APP_URL": "https://app.example.com"})
 	h, err := vite.SPA(app, files, vite.Except("/api/"))
@@ -56,6 +58,8 @@ func TestSPA(t *testing.T) {
 		{"GET", "/index.html", html, 200, "<div id=app>", "no-cache"},
 		{"GET", "/favicon.svg", "", 200, "<svg/>", "no-cache"},
 		{"GET", "/assets/main-abc12.js", "", 200, "console.log", "public, max-age=31536000, immutable"},
+		{"GET", "/app/immutable/entry/start.k3x9.js", "", 200, "export", "public, max-age=31536000, immutable"}, // SvelteKit's
+		{"GET", "/app/version.json", "", 200, "version", "no-cache"},
 		{"HEAD", "/login", html, 200, "", "no-cache"},
 		{"GET", "/api/v1/me", html, 200, `"ada"`, ""},
 		{"GET", "/api/v1/nope", "application/json", 404, `"status": 404`, ""},

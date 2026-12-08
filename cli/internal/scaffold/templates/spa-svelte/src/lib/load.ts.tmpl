@@ -1,0 +1,13 @@
+import { error } from '@sveltejs/kit'
+import { errorText, isStatus } from './api'
+import { ApiError } from './types/api'
+
+/**
+ * failed ends a page's load with the API's error, which +error.svelte
+ * shows: a record the API doesn't have (404, or 400 for an id that isn't
+ * one) is the missing page; another failure, its status and text.
+ */
+export function failed(err: unknown): never {
+  if (isStatus(err, 404) || isStatus(err, 400)) error(404, 'Not Found')
+  error(err instanceof ApiError && err.status >= 400 ? err.status : 503, errorText(err))
+}

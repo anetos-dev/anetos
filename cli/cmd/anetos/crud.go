@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -144,11 +145,15 @@ in (after make:auth), move the %s(api) call to routes/auth.go's loggedIn group.
 					catalog = c
 				}
 			}
+			routes := ", their routes (" + scaffold.SPARoutes(res.SPA) + ")"
+			if !scaffold.SPATable(res.SPA) {
+				routes = ""
+			}
 			fmt.Fprintf(stdout, `
 The SPA has the pages to list, show, create, edit and delete them
-(frontend/src/pages/%s), their routes (%s) and a link
+(%s)%s and a link
 in the header; their text is in %s.
-`, res.Plural, scaffold.SPARoutes(res.SPA), catalog)
+`, scaffold.SPAPages(res.SPA, res.Plural, path.Base(res.Path)), routes, catalog)
 			printSPAManual(stdout, res.SPAManual)
 		}
 		fmt.Fprintf(stdout, `

@@ -1,0 +1,32 @@
+<script lang="ts">
+  // The page of an error: a path no folder takes or a record the API
+  // doesn't have (404), else the API's failure, which a page's load
+  // reported (failed in #lib/load).
+  import { page } from '$app/state'
+  import { Flash, LinkButton, Narrow, PageHeader, Stack, Title } from '#lib/components/ui/index.js'
+  import { useT } from '#lib/i18n.svelte.js'
+
+  const t = useT()
+</script>
+
+{#if page.status === 404}
+  <Title text={t('errors.not_found')} />
+  <Narrow>
+    <Stack>
+      <PageHeader title={t('errors.not_found')} lead={t('errors.not_found_detail')} />
+      <p>
+        <LinkButton href="/">{t('errors.home')}</LinkButton>
+      </p>
+    </Stack>
+  </Narrow>
+{:else}
+  <Title text={page.error?.message} />
+  <Narrow>
+    <Stack>
+      <Flash tone="error">{page.error?.message}</Flash>
+      <p>
+        <LinkButton href="/" variant="secondary">{t('errors.home')}</LinkButton>
+      </p>
+    </Stack>
+  </Narrow>
+{/if}

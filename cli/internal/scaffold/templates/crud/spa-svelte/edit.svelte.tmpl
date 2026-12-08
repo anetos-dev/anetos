@@ -1,0 +1,12 @@
+<script lang="ts">
+  // [[.Plural]]/[id]/edit: the form for the [[.Words]] of +page.ts (anetos
+  // make:crud).
+  import Form from '../../Form.svelte'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+</script>
+
+{#key data.item.id}
+  <Form item={data.item} />
+{/key}

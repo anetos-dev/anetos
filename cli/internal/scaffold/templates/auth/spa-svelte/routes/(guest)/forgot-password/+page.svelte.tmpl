@@ -1,0 +1,35 @@
+<script lang="ts">
+  // The forgotten password (anetos make:auth): asks the API to email a
+  // link to choose a new one: yours to change. It says the same whether
+  // or not the address has an account.
+  import { api } from '#lib/api.js'
+  import Form from '#lib/components/Form.svelte'
+  import { Actions, AuthCard, Button, Field, Flash, Input, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+
+  const t = useT()
+  let sent = $state(false)
+
+  async function send(v: FormData) {
+    await api.password.email({ email: text(v, 'email') })
+    sent = true
+  }
+</script>
+
+<Title text={t('auth.forgot.title')} />
+<AuthCard title={t('auth.forgot.title')}>
+  {#if sent}<Flash>{t('auth.status.reset_sent')}</Flash>{/if}
+  <p>{t('auth.forgot.intro')}</p>
+  <Form {send}>
+    {#snippet children({ errors, processing })}
+      <Field name="email" label={t('auth.fields.email')} error={errors.email}>
+        <Input type="email" autocomplete="email" autofocus />
+      </Field>
+      <Actions>
+        <Button disabled={processing}>{t('auth.forgot.submit')}</Button>
+        <a href="/login">{t('auth.login.title')}</a>
+      </Actions>
+    {/snippet}
+  </Form>
+</AuthCard>

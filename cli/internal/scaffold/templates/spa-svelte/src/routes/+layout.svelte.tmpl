@@ -1,0 +1,71 @@
+<script lang="ts">
+  // Layout is every page's frame: the header with the app's links, a
+  // page's notice (notice.svelte.ts), the page, then the footer, with
+  // links to the app's other languages once it has some. Its markup is
+  // components/ui's, styled by theme.css.
+  import { afterNavigate, goto } from '$app/navigation'
+  import { page } from '$app/state'
+  import type { Snippet } from 'svelte'
+  import NavLink from '#lib/components/NavLink.svelte'
+  import { Flash } from '#lib/components/ui/index.js'
+  import { useI18n, useT } from '#lib/i18n.svelte.js'
+  import { clearNotice, useNotice } from '#lib/notice.svelte.js'
+  import { localeNames, locales, type Locale } from '#lib/types/messages.js'
+  import '#lib/theme.css'
+  import '#lib/app.css'
+
+  let { children }: { children: Snippet } = $props()
+  const t = useT()
+  const i18n = useI18n()
+  const notice = useNotice()
+  afterNavigate((n) => {
+    // A page's notice lasts until the next page.
+    clearNotice()
+    // Back or Forward to a page whose load redirected (a guarded one):
+    // the address bar shows the page it went to, as a link's would.
+    if (n.type === 'popstate' && n.to && location.href !== n.to.url.href) {
+      void goto(n.to.url, { replace: true, shallow: true, state: page.state })
+    }
+  })
+  const reload = () => location.reload()
+  function choose(e: MouseEvent, l: Locale) {
+    e.preventDefault()
+    i18n.setLocale(l)
+  }
+</script>
+
+{#if i18n.failed}
+  <main class="container" role="alert">
+    <!-- No messages to say it in: English, then. -->
+    <p>The page didn't load. Check your connection, then reload it.</p>
+    <button type="button" onclick={reload}>Reload</button>
+  </main>
+{:else}
+  <header class="topbar">
+    <div class="container">
+      <a class="brand" href="/">[[.Title]]</a>
+      <nav class="nav" aria-label={t('nav.label')}>
+        <NavLink to="/" label={t('nav.home')} />
+      </nav>
+      <div class="nav-end">
+        <!-- The account's links (go tool anetos make:auth adds them). -->
+      </div>
+    </div>
+  </header>
+  <main class="container">
+    {#if notice.text}<Flash>{notice.text}</Flash>{/if}
+    {@render children()}
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <p>[[.Title]]</p>
+      {#if locales.length > 1}
+        <nav class="languages" aria-label={t('nav.languages')}>
+          {#each locales.filter((l) => l !== i18n.locale) as l (l)}
+            <a href={page.url.pathname + page.url.search} hreflang={l} lang={l} data-sveltekit-preload-data="off" onclick={(e) => choose(e, l)}>{localeNames[l]}</a>
+          {/each}
+        </nav>
+      {/if}
+    </div>
+  </footer>
+{/if}

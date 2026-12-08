@@ -137,34 +137,59 @@ func checkNodeVersion(v string) error {
 // --frontend=react) needs: React Router 8 asks for 22.22 or later.
 const MinNodeSPA = "22.22"
 
+// spaNodes are the Node.js versions the SPAs' frameworks need beyond
+// Vite's, by the package in their package.json.
+var spaNodes = []struct {
+	pkg, name    string
+	major, minor int
+}{
+	{"react-router", "React Router", 22, 22},
+	{"@sveltejs/kit", "SvelteKit", 22, 17},
+}
+
 // CheckNodeSPA is CheckNode for a React single-page app, which needs
 // Node.js MinNodeSPA or later.
 func CheckNodeSPA(ctx context.Context) error {
-	out, err := exec.CommandContext(ctx, "node", "--version").Output()
-	if err != nil {
-		return fmt.Errorf("the single-page app (frontend/) needs Node.js %s or later, which isn't installed (https://nodejs.org)", MinNodeSPA)
-	}
-	return checkNodeSPAVersion(strings.TrimSpace(string(out)))
+	return checkNodeFor(ctx, 0)
 }
 
-// CheckNodeIn is CheckNode, or CheckNodeSPA for the frontend in dir when
-// it's an app on React Router (its package.json lists react-router).
+// checkNodeFor checks Node.js against spaNodes[i].
+func checkNodeFor(ctx context.Context, i int) error {
+	n := spaNodes[i]
+	out, err := exec.CommandContext(ctx, "node", "--version").Output()
+	if err != nil {
+		return fmt.Errorf("the single-page app (frontend/) needs Node.js %d.%d or later, which isn't installed (https://nodejs.org)", n.major, n.minor)
+	}
+	return checkNodeMin(strings.TrimSpace(string(out)), i)
+}
+
+// CheckNodeIn is CheckNode, or the check of a framework of spaNodes for
+// the frontend in dir when its package.json lists it (React Router,
+// SvelteKit).
 func CheckNodeIn(ctx context.Context, dir string) error {
-	if b, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil && bytes.Contains(b, []byte(`"react-router"`)) {
-		return CheckNodeSPA(ctx)
+	if b, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+		for i, n := range spaNodes {
+			if bytes.Contains(b, []byte(`"`+n.pkg+`"`)) {
+				return checkNodeFor(ctx, i)
+			}
+		}
 	}
 	return CheckNode(ctx)
 }
 
-func checkNodeSPAVersion(v string) error {
+func checkNodeSPAVersion(v string) error { return checkNodeMin(v, 0) }
+
+// checkNodeMin checks the Node.js version v against spaNodes[i].
+func checkNodeMin(v string, i int) error {
+	n := spaNodes[i]
 	m := nodeVersion.FindStringSubmatch(v)
 	if m == nil {
 		return nil
 	}
 	major, _ := strconv.Atoi(m[1])
 	minor, _ := strconv.Atoi(m[2])
-	if major < 22 || major == 22 && minor < 22 {
-		return fmt.Errorf("the single-page app (frontend/) needs Node.js %s or later, for React Router; this is %s (https://nodejs.org)", MinNodeSPA, v)
+	if major < n.major || major == n.major && minor < n.minor {
+		return fmt.Errorf("the single-page app (frontend/) needs Node.js %d.%d or later, for %s; this is %s (https://nodejs.org)", n.major, n.minor, n.name, v)
 	}
 	return nil
 }

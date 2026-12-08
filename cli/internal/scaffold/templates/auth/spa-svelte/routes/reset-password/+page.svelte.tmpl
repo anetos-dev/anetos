@@ -1,0 +1,41 @@
+<script lang="ts">
+  // The page of the emailed reset link (/reset-password?token=…;
+  // AUTH_CLIENT_URL), which sets a new password with the link's token,
+  // once (anetos make:auth): yours to change.
+  import { page } from '$app/state'
+  import { api } from '#lib/api.js'
+  import Form from '#lib/components/Form.svelte'
+  import { Actions, AuthCard, Button, Field, Input, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+
+  const t = useT()
+  const notice = useNotice()
+
+  async function send(v: FormData) {
+    await api.password.reset({
+      token: page.url.searchParams.get('token') ?? '',
+      password: text(v, 'password'),
+      password_confirmation: text(v, 'password_confirmation'),
+    })
+    await notice.show(t('auth.status.password_reset'), '/login', { replace: true })
+  }
+</script>
+
+<Title text={t('auth.reset.title')} />
+<AuthCard title={t('auth.reset.title')}>
+  <Form {send}>
+    {#snippet children({ errors, processing })}
+      <Field name="password" label={t('auth.fields.new_password')} error={errors.password}>
+        <Input type="password" autocomplete="new-password" autofocus />
+      </Field>
+      <Field name="password_confirmation" label={t('auth.fields.password_confirmation')} error={errors.password_confirmation}>
+        <Input type="password" autocomplete="new-password" />
+      </Field>
+      <Actions>
+        <Button disabled={processing}>{t('auth.reset.submit')}</Button>
+      </Actions>
+    {/snippet}
+  </Form>
+</AuthCard>

@@ -1,0 +1,13 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// Two-factor authentication's status (anetos make:auth).
+export const load: PageLoad = async ({ parent }) => {
+  await parent() // after (user)/+layout.ts's login check
+  try {
+    return { status: await api.twoFactor() }
+  } catch (err) {
+    failed(err)
+  }
+}

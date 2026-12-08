@@ -1,0 +1,94 @@
+// The logged-in user (anetos make:auth): the API says who it is (the
+// session's user: GET /api/v1/me, a 401 for nobody), once. The route
+// groups say who may see a page: src/routes/(user)/ a logged-in user's,
+// src/routes/(guest)/ a visitor's; their +layout.ts checks, and a
+// page's load that awaits parent() runs after the check.
+import { goto } from '$app/navigation'
+import { error, redirect } from '@sveltejs/kit'
+import { api, errorText, isStatus } from './api'
+import { useT } from './i18n.svelte'
+import type { UserResponse } from './types/api'
+
+// The logged-in user, null for a visitor; undefined until the API says.
+let user = $state.raw<UserResponse | null>()
+let asked: Promise<string> | undefined
+// The page a visitor was going to, for after the login: in this tab's
+// memory, which a link can't set, until they go on to another page than
+// the guest pages (forgetReturn).
+let returnTo: string | undefined
+
+/** loadUser asks the API who is logged in, the first time it's called; its failure, '' for none. */
+export function loadUser(): Promise<string> {
+  asked ??= api.me().then(
+    (u) => {
+      user = u
+      return ''
+    },
+    (err: unknown) => {
+      if (!isStatus(err, 401)) {
+        asked = undefined // the next page asks again
+        return errorText(err)
+      }
+      user = null
+      return ''
+    },
+  )
+  return asked
+}
+
+/**
+ * useAuth returns the logged-in user (null for a visitor, undefined
+ * until known), and setUser, which records a login, a logout (null) or a
+ * change.
+ */
+export function useAuth() {
+  return {
+    get user() {
+      return user
+    },
+    setUser(u: UserResponse | null) {
+      user = u
+    },
+  }
+}
+
+// known is the user, once the API has said; its failure is an error page.
+async function known(): Promise<UserResponse | null> {
+  const failure = await loadUser()
+  if (failure) error(503, useT()('auth.spa.api_down', { error: failure }))
+  return user ?? null
+}
+
+/** requireUser is (user)/+layout.ts's check: a visitor logs in, then comes back. */
+export async function requireUser(url: URL) {
+  if (!(await known())) {
+    returnTo = url.pathname + url.search
+    redirect(307, '/login')
+  }
+}
+
+/** guestOnly is (guest)/+layout.ts's check: a logged-in user goes to the account. */
+export async function guestOnly() {
+  if (await known()) redirect(307, '/account')
+}
+
+/**
+ * loggedIn records the user a login or registration answered, and goes
+ * on: to the page requireUser sent the visitor from, or their account.
+ */
+export async function loggedIn(u: UserResponse | null | undefined) {
+  user = u ?? null
+  const to = returnTo ?? '/account'
+  returnTo = undefined
+  // A navigation the visitor started meanwhile wins (goto rejects then).
+  await goto(to, { replace: true }).catch(() => {})
+}
+
+/**
+ * forgetReturn forgets the page requireUser sent the visitor from once
+ * they go on to a page (route) outside (guest)/: AccountMenu calls it
+ * after each navigation.
+ */
+export function forgetReturn(route: string | null | undefined) {
+  if (!route?.startsWith('/(guest)/')) returnTo = undefined
+}

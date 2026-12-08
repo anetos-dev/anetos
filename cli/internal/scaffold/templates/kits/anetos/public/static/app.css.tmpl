@@ -4,7 +4,7 @@
  * The frontend's entry ([[if .SPA]][[.Entry]][[else]]src/app.[[if eq .Framework "react"]]tsx[[else]]ts[[end]][[end]]) imports it: Vite updates the open
  * pages as you edit it. Plain HTML looks right as it is (forms, buttons,
  * tables); a few classes do the rest, which the components in
- * src/components write for the pages:
+ * src/[[if and .SPA (eq .Framework "svelte")]]lib/[[end]]components write for the pages:
 [[- else]]
  * No build step: edit this file and reload. Plain HTML looks right as it
  * is (forms, buttons, tables); a few classes do the rest, which the

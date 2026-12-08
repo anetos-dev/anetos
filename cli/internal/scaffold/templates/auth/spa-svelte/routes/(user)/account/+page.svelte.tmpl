@@ -1,0 +1,76 @@
+<script lang="ts">
+  // The logged-in user's page (anetos make:auth): yours to change. It asks
+  // to verify the email address until it is, changes the password, and
+  // links to two-factor authentication. It's in (user), so the user is
+  // there.
+  import { api, errorText } from '#lib/api.js'
+  import { useAuth } from '#lib/auth.svelte.js'
+  import Form from '#lib/components/Form.svelte'
+  import { Actions, Button, Card, Detail, Details, Field, Flash, Input, LinkButton, Narrow, PageHeader, Stack, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+
+  const t = useT()
+  const auth = useAuth()
+  let notice = $state('')
+
+  async function resend() {
+    try {
+      await api.verification.send()
+      notice = t('auth.status.verification_sent')
+    } catch (err) {
+      notice = errorText(err) // 429: too many emails
+    }
+  }
+
+  async function changePassword(v: FormData) {
+    await api.password.change({
+      current_password: text(v, 'current_password'),
+      password: text(v, 'password'),
+      password_confirmation: text(v, 'password_confirmation'),
+    })
+    notice = t('auth.spa.password_changed')
+  }
+</script>
+
+<Title text={t('auth.spa.account')} />
+{#if auth.user}
+  <Narrow>
+    <Stack>
+      <PageHeader title={t('auth.dashboard.hello', { name: auth.user.name })}>
+        <LinkButton href="/account/two-factor" variant="secondary">{t('auth.two_factor.title')}</LinkButton>
+      </PageHeader>
+      {#if notice}<Flash>{notice}</Flash>{/if}
+      {#if !auth.user.email_verified_at}
+        <Flash tone="warning">
+          {t('auth.dashboard.verify')}
+          <Button type="button" variant="ghost" small onclick={resend}>{t('auth.dashboard.resend')}</Button>
+        </Flash>
+      {/if}
+      <Card title={t('auth.settings.profile')}>
+        <Details>
+          <Detail term={t('auth.fields.name')}>{auth.user.name}</Detail>
+          <Detail term={t('auth.fields.email')}>{auth.user.email}</Detail>
+        </Details>
+      </Card>
+      <Card title={t('auth.settings.password_change')}>
+        <Form send={changePassword} reset>
+          {#snippet children({ errors, processing })}
+            <Field name="current_password" label={t('auth.fields.current_password')} error={errors.current_password}>
+              <Input type="password" autocomplete="current-password" />
+            </Field>
+            <Field name="password" label={t('auth.fields.new_password')} error={errors.password}>
+              <Input type="password" autocomplete="new-password" />
+            </Field>
+            <Field name="password_confirmation" label={t('auth.fields.password_confirmation')} error={errors.password_confirmation}>
+              <Input type="password" autocomplete="new-password" />
+            </Field>
+            <Actions>
+              <Button disabled={processing}>{t('auth.settings.password_change')}</Button>
+            </Actions>
+          {/snippet}
+        </Form>
+      </Card>
+    </Stack>
+  </Narrow>
+{/if}

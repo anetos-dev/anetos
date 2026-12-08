@@ -1,0 +1,12 @@
+// The pages of a logged-in user (anetos make:auth): a visitor logs in
+// first, then comes back. A folder moved in here is guarded too (its
+// path doesn't change: (user) isn't in the URL); a page's load that
+// calls the API awaits parent() first, so it runs after the check, as
+// make:crud's do.
+import { requireUser } from '#lib/auth.svelte.js'
+import type { LayoutLoad } from './$types'
+
+export const load: LayoutLoad = async ({ parent, url }) => {
+  await parent() // the language, for the API's failure
+  await requireUser(url)
+}

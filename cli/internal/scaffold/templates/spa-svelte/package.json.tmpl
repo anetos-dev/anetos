@@ -1,0 +1,22 @@
+{
+  "name": "[[.Image]]-frontend",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && vite build",
+    "prepare": "svelte-kit sync || echo ''"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^[[.SvelteAdapterStaticVersion]]",
+    "@sveltejs/kit": "^[[.SvelteKitVersion]]",
+    "@sveltejs/vite-plugin-svelte": "^[[.SveltePluginVersion]]",
+    "svelte": "^[[.SvelteVersion]]",
+    "svelte-check": "^[[.SvelteCheckVersion]]",
+    "typescript": "~[[.TypeScript6Version]]",
+    "vite": "^[[.ViteVersion]]"
+  }
+}

@@ -148,12 +148,16 @@ The emails link to the client app: AUTH_CLIENT_URL in .env.
 `)
 		switch {
 		case res.SPA != "":
+			routes := "their routes (" + scaffold.SPARoutes(res.SPA) + ")"
+			if !scaffold.SPATable(res.SPA) {
+				routes = "their guards ((user)/+layout.ts, (guest)/+layout.ts)"
+			}
 			fmt.Fprintf(stdout, `
-The SPA has its account pages (frontend/src/pages/Auth: login, registration,
-password reset, email verification, the account, two-factor authentication),
-their routes (%s) and the header's AccountMenu; their
-text is in locales/en/spa-auth.yaml.
-`, scaffold.SPARoutes(res.SPA))
+The SPA has its account pages (%s: login, registration,
+password reset, email verification, the account, two-factor
+authentication), %s
+and the header's AccountMenu; their text is in locales/en/spa-auth.yaml.
+`, scaffold.SPAPages(res.SPA, "Auth", ""), routes)
 			printSPAManual(stdout, res.SPAManual)
 		case frontend.SPA(root):
 			fmt.Fprint(stdout, `

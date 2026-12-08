@@ -33,10 +33,11 @@ see [The SPA elsewhere](#the-spa-elsewhere).
 
 ### 1. Add the SPA
 
-There are two kinds. **A React or Vue SPA** has its pages written for
-you, as the Inertia stacks' are (since v0.7): a new project has it with
-`--frontend=react` or `--frontend=vue`, an API project with
-`vite:install --frontend=react` (or `vue`):
+There are two kinds. **A React, Vue or Svelte SPA** has its pages
+written for you, as the Inertia stacks' are (since v0.7): a new project
+has it with `--frontend=react`, `--frontend=vue` or
+`--frontend=svelte`, an API project with `vite:install
+--frontend=react` (or `vue`, `svelte`):
 
 ```sh
 anetos new shop --stack=api --frontend=react
@@ -47,8 +48,10 @@ anetos make:crud` a model's pages. (`vite:install --frontend` writes
 the account pages if `make:auth` has run, but none for the models made
 before it: write those, or copy them from a scratch project where
 `make:crud` ran after.) React's needs Node.js 22.22 or later (React
-Router 8), Vue's 20.19 or 22.12 or later. [The React SPA](#the-react-spa)
-says what it writes; [the Vue SPA](#the-vue-spa), how Vue's differs.
+Router 8), Svelte's 22.17 or later (SvelteKit 3), Vue's 20.19 or 22.12
+or later. [The React SPA](#the-react-spa) says what it writes; [the Vue
+SPA](#the-vue-spa) and [the Svelte SPA](#the-svelte-spa), how theirs
+differ.
 
 **A plain SPA**, without a framework, is the place to start one of your
 own (another framework, or none). In an API project, after `make:auth`
@@ -225,7 +228,7 @@ handler answers:
 
 | Request | Answer |
 |---|---|
-| A GET or HEAD for a file of the build (`GET /assets/index-Bx1.js`) | The file: those under `assets/`, named by a hash of their content, cached for a year; the others revalidated |
+| A GET or HEAD for a file of the build (`GET /assets/index-Bx1.js`) | The file: those under `assets/` (and the Svelte SPA's `app/immutable/`), named by a hash of their content, cached for a year; the others revalidated |
 | A GET or HEAD for `/`, or for a page's path from a browser (`GET /bookmarks/12`, `Accept: text/html`) | `index.html`, whose router shows the page |
 | A path under `/api/` (`vite.Except`), from a browser too | 404, as problem details |
 | Anything else (`POST /login`, a missing file, `Accept: application/json`, `/index.html` by its name from a program) | 404, as problem details |
@@ -373,6 +376,69 @@ Put `make:crud`'s routes behind the login with `meta: { user: true }`.
 What `make:auth` and `make:crud` change in `main.ts`, `App.vue`,
 `router.ts` and `Layout.vue` they find by the shape `anetos new` wrote;
 where your changes moved it, they say what to add by hand.
+
+## The Svelte SPA
+
+`--frontend=svelte` writes the same app in Svelte 5 with
+[SvelteKit](https://svelte.dev/docs/kit) in SPA mode (TypeScript,
+checked by `svelte-check`): the browser renders every page, none is
+rendered on a server, and `adapter-static` builds it into `public/spa`
+for the app to serve as above. Its pages, their text and what the
+generators add are React's and Vue's; SvelteKit has no route table, so
+a page is a folder of `src/routes`, and the generators add folders:
+
+| File | What it holds |
+|---|---|
+| `frontend/vite.config.ts` | SvelteKit's settings (`sveltekit({...})`): the build into `public/spa`, `index.html` for every path, and Vite's forwarding of `/api` |
+| `frontend/src/routes/+layout.ts` | SPA mode (`ssr` and `prerender` off) and the language's messages, which every page waits for |
+| `frontend/src/routes/+layout.svelte` | The header, a page's notice, the page, and the footer's language switcher |
+| `frontend/src/routes/+page.svelte`, `+page.ts` | The home page and its data (the API's welcome); `+error.svelte` is the page of a path no folder takes, or of the API's failure |
+| `frontend/src/lib/components/ui/`, `theme.css` | The svelte stack's components, a component a file, with plain links (SvelteKit routes them) |
+| `frontend/src/lib/components/Form.svelte`, `form.ts` | `Form`: calls the API with its fields' values and gives its snippet the API's errors by field (`{#snippet children({ errors, processing })}`); `text(values, name)` |
+| `frontend/src/lib/i18n.svelte.ts` | The language and `useT()`, `useI18n()`, `useFormat()` |
+| `frontend/src/lib/notice.svelte.ts`, `load.ts` | `useNotice()`: a message for this page or the next (`show(t('notes.deleted'), '/notes')`); `failed(err)`: a page's `load` ends with the API's error |
+
+The modules in `src/lib` are imported as `#lib/...` (`package.json`'s
+`imports`), and `go run . types` writes the client and the catalogs
+into `src/lib/types` (`typescript.Config.Dir` in `main.go`). A page's
+`+page.ts` fetches what it shows; SvelteKit runs it again when what it
+reads of the URL changes (`url`, `params`), and when the language does,
+so the API's text follows:
+
+```ts
+// illustrative: src/routes/notes/archive/+page.ts, the page /notes/archive
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+export const load: PageLoad = async ({ parent }) => {
+  await parent() // the layouts' loads first: in (user)/, the login check
+  try {
+    return { page: await api.notes.index({ sort: '-updated_at' }) }
+  } catch (err) {
+    failed(err)
+  }
+}
+```
+
+`+page.svelte` beside it shows `data.page`, and its `<Title>` sets the
+browser's title.
+
+**Accounts.** A folder says who may see its pages: those in
+`src/routes/(user)/` are a logged-in user's (a visitor logs in, then
+comes back), those in `(guest)/` a visitor's (a logged-in user goes to
+the account). The group isn't in the URL: `(user)/account` is
+`/account`. Their `+layout.ts` checks, once the API has said who is
+logged in (`requireUser`, `guestOnly` in `src/lib/auth.svelte.ts`);
+a page's `load` that awaits `parent()` first, as `make:crud`'s do,
+runs after the check. `useAuth()` gives the user. Put `make:crud`'s
+pages behind the login by moving their folder into `(user)/`, and
+their endpoints by moving the `Notes(api)` call into `routes/auth.go`'s
+`loggedIn` group (the API's own check).
+
+What `make:auth` and `make:crud` change in `+layout.svelte` (the
+header's links) they find by the shape `anetos new` wrote; where your
+changes moved it, they say what to add by hand.
 
 ## The SPA elsewhere
 

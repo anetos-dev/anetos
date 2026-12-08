@@ -319,7 +319,7 @@ func writeTypes(ctx context.Context, root string, w io.Writer) error {
 		return nil
 	}
 	if !hasAppKey(root) {
-		fmt.Fprintln(w, "note: frontend/src/types not updated: the app's types command needs its settings (no APP_KEY in .env or the environment)")
+		fmt.Fprintln(w, "note: the frontend's types not updated: the app's types command needs its settings (no APP_KEY in .env or the environment)")
 		return nil
 	}
 	// The command runs here, whatever GOOS and GOARCH the build is for.

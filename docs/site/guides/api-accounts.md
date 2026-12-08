@@ -14,7 +14,7 @@ verification, password reset and change, and token management, as JSON
 endpoints under `/api/v1`. A client keeps its token and sends it in
 every request; the app's own single-page app can log in with a session
 cookie instead ([Log in from your SPA with a session
-cookie](spa-login.md)). In a project with the [React or Vue
+cookie](spa-login.md)). In a project with the [React, Vue or Svelte
 SPA](spa.md#the-react-spa) (since v0.7), it also writes the SPA's
 account pages: registration, login with two-factor codes, the emailed
 links' pages, and an account page for the profile, the password and

@@ -1,0 +1,79 @@
+<script lang="ts">
+  // The [[.PluralW]]' form (anetos make:crud): it creates [[.AWords]] (new/), or
+  // edits item ([id]/edit/): yours to change. The API's errors show by
+  // their fields, and what was typed stays.
+  import { api } from '#lib/api.js'
+  import SendForm from '#lib/components/Form.svelte'
+  import { Actions, Button, Card, [[if .HasBool]]Checkbox, [[end]]Field, [[if .HasInput]]Input, [[end]]Narrow[[if .HasText]], Textarea[[end]], Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import type { Api[[.Plural]]CreateInput, [[.Model]]Response } from '#lib/types/api.js'
+
+  let { item }: { item?: [[.Model]]Response } = $props()
+  const t = useT()
+  const notice = useNotice()
+  const title = $derived(t(item ? '[[.Key]].editing' : '[[.Key]].new'))
+
+  async function save(v: FormData) {
+    const saved = item ? await api.[[.Client]].update({ id: item.id, ...input(v) }) : await api.[[.Client]].create(input(v))
+    await notice.show(t(item ? '[[.Key]].updated' : '[[.Key]].created'), `/[[.Path]]/${saved.id}`)
+  }
+
+  // input is the API's input from the form's values, which are text: a
+  // checkbox sends "1", numbers are numbers, an empty optional date is
+  // left out.
+  function input(v: FormData): Api[[.Plural]]CreateInput {
+    return {
+[[- range .Fields]]
+[[- if eq .Kind "bool"]]
+      [[.Name]]: text(v, '[[.Name]]') === '1',
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+      [[.Name]]: text(v, '[[.Name]]') === '' ? 0 : Number(text(v, '[[.Name]]')),
+[[- else if .OptionalDate]]
+      [[.Name]]: text(v, '[[.Name]]') || undefined,
+[[- else]]
+      [[.Name]]: text(v, '[[.Name]]'),
+[[- end]]
+[[- end]]
+    }
+  }
+</script>
+
+<Title text={title} />
+<Narrow>
+  <h1>{title}</h1>
+  <Card>
+    <SendForm send={save}>
+      {#snippet children({ errors, processing })}
+[[- range .Fields]]
+[[- if eq .Kind "bool"]]
+        <Field name="[[.Name]]" error={errors.[[.Name]]}>
+          <Checkbox label={t('[[$.Key]].fields.[[.Name]]')} defaultChecked={item?.[[.Name]]} />
+        </Field>
+[[- else]]
+        <Field name="[[.Name]]" label={t('[[$.Key]].fields.[[.Name]]')} error={errors.[[.Name]]}>
+[[- if eq .Kind "text"]]
+          <Textarea rows={6} defaultValue={item?.[[.Name]]} />
+[[- else if eq .Kind "email"]]
+          <Input type="email" defaultValue={item?.[[.Name]]} />
+[[- else if eq .Kind "int"]]
+          <Input type="number" step="1" defaultValue={item?.[[.Name]]} />
+[[- else if eq .Kind "float"]]
+          <Input type="number" step="any" defaultValue={item?.[[.Name]]} />
+[[- else if eq .Kind "date"]]
+          <Input type="date" defaultValue={item?.[[.Name]] ?? ''} />
+[[- else]]
+          <Input defaultValue={item?.[[.Name]]} />
+[[- end]]
+        </Field>
+[[- end]]
+[[- end]]
+        <Actions>
+          <Button disabled={processing}>{t('[[.Key]].save')}</Button>
+          <a href={item ? `/[[.Path]]/${item.id}` : '/[[.Path]]'}>{t('[[.Key]].cancel')}</a>
+        </Actions>
+      {/snippet}
+    </SendForm>
+  </Card>
+</Narrow>

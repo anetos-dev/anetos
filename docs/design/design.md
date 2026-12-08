@@ -1821,6 +1821,23 @@ React; SP4a and SP4b add Vue and Svelte (SvelteKit in SPA mode, D386).
   shows an API that can't be reached. The catalogs' keys are React's,
   so one translation serves both. Type-checked by `vue-tsc` on
   TypeScript 6, as the Vue stack (D377).
+- **Svelte** (SP4b, D402–D406): `--frontend=svelte` writes a SvelteKit
+  3 app in SPA mode (`ssr = false`; adapter-static writing
+  `public/spa` with `index.html` as the fallback page), served as the
+  others. Its pages are SvelteKit's folders (Samiul's choice over one
+  route table): `make:auth` and `make:crud` write files under
+  `src/routes` and only edit the layout's header; a page's data comes
+  from its `+page.ts` `load` on the generated client, and
+  `+error.svelte` shows a missing page or record. Its modules are in
+  `src/lib` (the client, `i18n.svelte.ts`, `notice.svelte.ts`,
+  `form.ts`, the Svelte stack's components with plain links, which
+  SvelteKit's router follows), imported as `#lib/...` (`package.json`'s
+  `imports`: SvelteKit 3 has no `$lib`), and `go run . types` writes
+  into `src/lib/types`. Accounts are route groups (Samiul's choice):
+  `src/routes/(user)/` and `(guest)/`, whose `+layout.ts` checks the
+  user; a page's load that calls the API awaits `parent()` first, so it
+  runs after the check, as `make:crud`'s do; protecting a model's pages is moving its
+  folder into `(user)`. Type-checked by `svelte-check` on TypeScript 6.
 
 **Inertia stacks (V3, D370–D376).** D333's second way, scaffolded:
 `anetos new --stack=react|vue|svelte` (React in V3a, Vue in V3b, Svelte
@@ -3864,6 +3881,11 @@ unless new information arrives), **Open**, **Superseded**.
 | D399 | Vue's account pages are guarded by route `meta` (`user: true` sends a visitor to the login, `guest: true` sends a user to the account) in a `beforeEach` guard (`guardRoutes(router)`, added to `main.ts` by `make:auth`) that waits for the first `GET /api/v1/me`; logging in moves on to the page the guard came from (history state, never the URL) or `/account`; logging out goes home before forgetting the user; `AuthGate` (wrapped around `App.vue`'s view by `make:auth`) shows a failing API with a retry | Accepted | Vue Router's own way (React used wrapper components, its own way); the guard runs before a page shows, so a page never renders without its user; a redirect target from history state can't be set by a link, so no open redirect |
 | D400 | A page's message for the next page (logged out, deleted) is a notice in `notice.ts`, shown by the Layout and cleared by the next navigation, in place of React's history state | Accepted | Vue Router's history state isn't reactive, and a failed logout stays on its page (no navigation to carry state); the message isn't shown again on reload |
 | D401 | The scaffold keeps each SPA framework's differences in one table (`spaKits`: files, extensions, the generators' route, link and import lines, the markers they find), as `inertiaStacks` does for the stacks (D378); the catalogs (`spa.yaml`, `spa-auth.yaml`, a model's) have the same keys in every framework | Accepted | Svelte (SP4b) adds a row instead of conditions in each generator; the same keys let `anetos-dev/locales` translate the SPAs' text once |
+| D402 | The Svelte SPA is SvelteKit 3 in SPA mode: `ssr = false` in `src/routes/+layout.ts`, adapter-static writing `../public/spa` with `index.html` as its fallback page (no page is prerendered, so none takes its name), `appDir: 'app'` and base-36 file hashes (`go:embed` leaves out names starting with `_`, which SvelteKit's `_app` and base-64 hashes can be), its hashed `app/immutable/` cached for a year by `view/vite`'s file serving as `assets/` is (Samiul's choice after review96: a built-in rule, no option), configured in `vite.config.ts` (SvelteKit 3 has no `svelte.config.js`); the app's modules in `src/lib`, imported as `#lib/...` (a subpath import in `package.json`: SvelteKit 3 dropped the `$lib` alias), the types in `src/lib/types` (`typescript.Config.Dir`); the Svelte stack's components with plain `<a>` links; `svelte-check` on TypeScript 6; Node.js 22.17 or later (SvelteKit's) | Accepted | D386's choice, made to fit `vite.SPA` and `//go:embed` unchanged; `src/lib` is where SvelteKit expects shared code, and `#lib` imports it without paths that depend on a page's depth |
+| D403 | The Svelte SPA's pages are SvelteKit's folders: `make:auth` and `make:crud` write `+page.svelte` files (with `+page.ts` loads) under `src/routes` and edit only the layout; a page loads its data in `load` on the generated client (an API's 404 or 400 is `error(404)`, other failures `error(status, text)`), which `+error.svelte` shows, NotFound's page too; changing the language runs the loads again (`invalidateAll`) | Accepted | Samiul's choice (2026-12-09): SvelteKit's own way, without a route table to patch; loads finish before a page shows, and SvelteKit drops a superseded navigation's results |
+| D404 | The Svelte SPA's accounts are route groups: `src/routes/(user)/+layout.ts` redirects a visitor to the login, `(guest)/+layout.ts` a logged-in user to the account, after asking the API once who is logged in (again after a failure); a page's load that calls the API awaits `parent()` first, so it runs after the check (`make:crud`'s do); the page a visitor was going to is kept in the app's memory (never the URL) until the login, or until they go on to a page outside `(guest)/`; a failing API is an error page; Back or Forward to an entry whose load redirected puts the page's own address in the address bar (a shallow `goto` in the layout's `afterNavigate`: SvelteKit keeps the entry's) | Accepted | Samiul's choice (2026-12-09): a page's place says who may see it, and a new page in a group is guarded without code; a redirect from a link's `load` keeps the visit's push, so Back works; review96 found the parallel loads and the address left by Back |
+| D405 | The Svelte SPA's notice is module state: `show(text, to)` keeps it through the navigation it starts, the next one clears it (`afterNavigate`) | Accepted | As Vue's (D400); SvelteKit's history state isn't the place for a message that shouldn't come back on reload |
+| D406 | `spaKits` gains Svelte with no route table: its generators add files and the header's lines; the scaffold's SPA is known by the comment at the top of `src/routes/+layout.ts`, as React's and Vue's route tables | Accepted | The table (D401) holds what differs; a kit without a table skips the route patches |
 
 ---
 
@@ -3999,3 +4021,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-08 | SP3 done: the React SPA as designed |
 | 2026-12-08 | SP4a (the Vue SPA) designed: §12.2's SPA block; D398–D401 added |
 | 2026-12-08 | SP4a done: the Vue SPA as designed |
+| 2026-12-09 | SP4b (the Svelte SPA) designed: §12.2's SPA block; D402–D406 added |
+| 2026-12-09 | SP4b done: the Svelte SPA as designed; §12.2 and D402 name the `#lib` imports (SvelteKit 3 has no `$lib`); after review96, D402 the caching of `app/immutable/`, D404 the loads after the check and the address after Back |

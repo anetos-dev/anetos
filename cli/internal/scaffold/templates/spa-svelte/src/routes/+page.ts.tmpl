@@ -1,0 +1,12 @@
+import { api, errorText } from '#lib/api.js'
+import type { PageLoad } from './$types'
+
+// The home page's data: the API's welcome (GET /api/v1), which shows the
+// client at work, in the page's language; a failure shows on the page.
+export const load: PageLoad = async () => {
+  try {
+    return { welcome: (await api.welcome()).message, failure: '' }
+  } catch (err) {
+    return { welcome: '', failure: errorText(err) }
+  }
+}

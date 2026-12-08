@@ -2,7 +2,7 @@
   // Input is an <input> of its Field: the attributes given go on it
   // (type, autocomplete, defaultValue…). With autofocus, it takes the
   // focus when it shows, whatever has it: the pages after the first are
-  // Inertia's visits.
+  // [[if .SPA]]the router's[[else]]Inertia's visits[[end]].
   import { onMount } from 'svelte'
   import type { HTMLInputAttributes } from 'svelte/elements'
   import { control } from './look'

@@ -1,0 +1,15 @@
+// The pages, by path: the folders of src/routes (src/routes/notes/[id]
+// is /notes/:id), inside +layout.svelte. go tool anetos make:crud and
+// make:auth add theirs; +error.svelte is the page of a path no folder
+// takes.
+import { loadLanguage } from '#lib/i18n.svelte.js'
+
+// A single-page app: the browser renders every page; none is rendered
+// on a server or ahead of time.
+export const ssr = false
+export const prerender = false
+
+// Every page waits for its language's messages.
+export async function load() {
+  await loadLanguage()
+}

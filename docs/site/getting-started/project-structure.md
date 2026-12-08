@@ -65,8 +65,10 @@ at `/`; with `--frontend=react`, its pages are React components in
 `src/pages/`, routed in `src/routes.tsx`, with `src/Layout.tsx` and
 `src/components/ui.tsx` as the react stack's, and their text in
 `locales/en/spa.yaml` (with `--frontend=vue`, `.vue` pages routed in
-`src/router.ts`, with `src/Layout.vue` and `src/components/ui/`): see
-[Build a single-page app](../guides/spa.md).
+`src/router.ts`, with `src/Layout.vue` and `src/components/ui/`; with
+`--frontend=svelte`, SvelteKit's folders of `src/routes`, a page a
+folder, with `src/routes/+layout.svelte` and `src/lib/components/ui/`):
+see [Build a single-page app](../guides/spa.md).
 
 ## How a request flows
 

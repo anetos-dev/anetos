@@ -41,12 +41,23 @@ All notable changes to this project are documented here. The format follows
   `meta` (`user`, `guest`); `make:auth` and `make:crud` write its pages.
   The SPAs' catalogs have the same keys, so one translation serves both.
   It needs Node.js 20.19 or 22.12 or later.
+- A Svelte single-page app for API projects (SP4b): `--frontend=svelte`
+  writes the same app with SvelteKit 3 in SPA mode, which
+  `adapter-static` builds into `public/spa`: its pages are the folders
+  of `src/routes`, the account pages guarded by the `(user)` and
+  `(guest)` groups' layouts, the shared modules and the svelte stack's
+  components in `src/lib` (imported as `#lib/...`), and the types in
+  `src/lib/types`; `make:auth` and `make:crud` write its pages as
+  folders. It needs Node.js 22.17 or later.
 - `web/typescript`: `Config.Messages`, the app's translator, also writes
   `messages.ts` and `messages/<locale>.json`: each supported locale's
   app messages, its names and writing directions, and `loadMessages`,
   for a frontend that translates its own pages (SP3).
 
 ### Changed
+- `view/vite`: `vite.Handler` and `vite.SPA` cache the files under
+  `app/immutable/` for a year, as those under `assets/`: SvelteKit's
+  hashed files with `appDir: 'app'`, as the Svelte SPA has it (SP4b).
 - An Anetos built from this source reports `v0.7.0-dev`, and
   `plugins/postmark` works with Anetos v0.7 too (`Requires`:
   `>= v0.2.0, < v0.8.0`) (after v0.6.0).
