@@ -1,0 +1,42 @@
+<script setup lang="ts">
+// AccountMenu is the header's account links (anetos make:auth): the
+// logged-in user's account and logout, or log in and register.
+import { api, errorText, isStatus } from '../api'
+import { useAuth } from '../auth'
+import { useT } from '../i18n'
+import { useNotice } from '../notice'
+import NavLink from './NavLink.vue'
+import { Button, LinkButton } from './ui'
+
+const { user, setUser } = useAuth()
+const t = useT()
+const { show } = useNotice()
+
+async function logOut() {
+  try {
+    await api.logout()
+  } catch (err) {
+    if (!isStatus(err, 401)) {
+      // 401: logged out already. Otherwise, still logged in: say why,
+      // on this page.
+      void show(errorText(err))
+      return
+    }
+  }
+  // The home page first, which anyone may see: on a page of a logged-in
+  // user's, the user's data would go before the page does.
+  await show(t('auth.status.logged_out'), '/')
+  setUser(null)
+}
+</script>
+
+<template>
+  <template v-if="user">
+    <NavLink to="/account" :label="user.name" />
+    <Button type="button" variant="ghost" @click="logOut">{{ t('auth.dashboard.logout') }}</Button>
+  </template>
+  <template v-else>
+    <NavLink to="/login" :label="t('auth.login.title')" />
+    <LinkButton href="/register" small>{{ t('auth.register.title') }}</LinkButton>
+  </template>
+</template>

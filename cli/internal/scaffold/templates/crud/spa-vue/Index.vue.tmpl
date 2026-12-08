@@ -1,0 +1,133 @@
+<script setup lang="ts">
+// [[.Plural]]/Index lists a page of [[.PluralW]] (anetos make:crud): yours to
+// change. The URL's ?page= and ?sort= go to the API's list; its text is
+// in locales/en/[[.Key]].yaml.
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { api, errorText } from '../../api'
+import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, Flash, LinkButton, PageHeader, Pagination, SROnly, Table } from '../../components/ui'
+import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+import { useTitle } from '../../title'
+import type { Api[[.Plural]]IndexInput, Page[[.Model]]Response } from '../../types/api'
+
+type Sort = NonNullable<Api[[.Plural]]IndexInput['sort']>
+
+const t = useT()
+[[- if .HasListFormat]]
+const f = useFormat()
+[[- end]]
+const route = useRoute()
+const number = computed(() => Number(route.query.page) || 1)
+const sort = computed(() => String(route.query.sort ?? '') as Sort)
+const page = ref<Page[[.Model]]Response>()
+const failure = ref('')
+useTitle(() => t('[[.Key]].title'))
+
+watch(
+  [number, sort],
+  ([n, s], _was, onCleanup) => {
+    let current = true // false once the URL asks for another page
+    onCleanup(() => {
+      current = false
+    })
+    api.[[.Client]].index({ page: n, sort: s }).then(
+      (p) => {
+        if (!current) return
+        page.value = p
+        failure.value = ''
+      },
+      (err: unknown) => {
+        if (current) failure.value = errorText(err)
+      },
+    )
+  },
+  { immediate: true },
+)
+
+// query is the list's URL query: the page (the first's left out) and
+// the order.
+function query(n: number, s: Sort): string {
+  const q = new URLSearchParams()
+  if (n > 1) q.set('page', String(n))
+  if (s) q.set('sort', s)
+  return '?' + q.toString()
+}
+
+const at = (n: number) => (page.value && n >= 1 && n <= page.value.last_page ? query(n, sort.value) : undefined)
+
+// A column's header sorts the list by it: ascending, then descending;
+// the first page.
+const order = (column: Sort) => (sort.value === column ? 'ascending' : sort.value === '-' + column ? 'descending' : undefined)
+const sortBy = (column: Sort) => query(1, (sort.value === column ? '-' + column : column) as Sort)
+const arrow = (column: Sort) => ({ ascending: ' ↑', descending: ' ↓', none: '' })[order(column) ?? 'none']
+</script>
+
+<template>
+  <PageHeader :title="t('[[.Key]].title')">
+    <LinkButton href="/[[.Path]]/new">{{ t('[[.Key]].new') }}</LinkButton>
+  </PageHeader>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <Empty v-if="page && page.total === 0" :text="t('[[.Key]].empty')" />
+  <template v-else-if="page">
+    <Table>
+      <thead>
+        <tr>
+[[- if not .TitleF]]
+          <th :aria-sort="order('id')">
+            <RouterLink :to="sortBy('id')">#{{ arrow('id') }}</RouterLink>
+          </th>
+[[- end]]
+[[- range .ListFields]]
+[[- if .Sortable]]
+          <th :aria-sort="order('[[.Name]]')">
+            <RouterLink :to="sortBy('[[.Name]]')">{{ t('[[$.Key]].fields.[[.Name]]') }}{{ arrow('[[.Name]]') }}</RouterLink>
+          </th>
+[[- else]]
+          <th>{{ t('[[$.Key]].fields.[[.Name]]') }}</th>
+[[- end]]
+[[- end]]
+          <th><SROnly :text="t('[[.Key]].actions')" /></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in page.data" :key="row.id">
+[[- if not .TitleF]]
+          <td>
+            <RouterLink :to="`/[[.Path]]/${row.id}`">{{ row.id }}</RouterLink>
+          </td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+          <td>
+            <RouterLink :to="`/[[$.Path]]/${row.id}`">{{ row.[[.Name]] }}</RouterLink>
+          </td>
+[[- else if eq .Kind "bool"]]
+          <td>
+            <Badge v-if="row.[[.Name]]" tone="success">{{ t('[[$.Key]].answer_yes') }}</Badge>
+            <Badge v-else>{{ t('[[$.Key]].answer_no') }}</Badge>
+          </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+          <td>{{ f.number(row.[[.Name]]) }}</td>
+[[- else if eq .Kind "date"]]
+          <td>{{ row.[[.Name]] && f.date(row.[[.Name]]) }}</td>
+[[- else]]
+          <td>{{ row.[[.Name]] }}</td>
+[[- end]]
+[[- end]]
+          <ActionsCell>
+            <LinkButton :href="`/[[.Path]]/${row.id}/edit`" variant="secondary" small>{{ t('[[.Key]].edit') }}</LinkButton>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+    <Pagination
+      v-if="page.last_page > 1"
+      :label="t('[[.Key]].pages')"
+      :prev="at(page.current_page - 1)"
+      :prev-label="t('[[.Key]].previous')"
+      :status="t('[[.Key]].page', { page: page.current_page, pages: page.last_page })"
+      :next="at(page.current_page + 1)"
+      :next-label="t('[[.Key]].next')"
+    />
+  </template>
+</template>

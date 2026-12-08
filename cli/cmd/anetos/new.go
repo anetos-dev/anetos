@@ -21,7 +21,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const newUsage = `Usage: anetos new <directory> [--module=path] [--db=sqlite|postgres|mysql] [--stack=web|api|react|vue|svelte] [--css=anetos|none|pico|bootstrap|bulma|tailwind] [--vite[=ts|js] | --frontend=react]
+const newUsage = `Usage: anetos new <directory> [--module=path] [--db=sqlite|postgres|mysql] [--stack=web|api|react|vue|svelte] [--css=anetos|none|pico|bootstrap|bulma|tailwind] [--vite[=ts|js] | --frontend=react|vue]
 
 Creates an Anetos project: routes, handlers, migrations, a test, the
 files to deploy it, and a .env with a fresh APP_KEY. The web stack (the
@@ -38,11 +38,12 @@ an OpenAPI description (openapi.json); no views. --vite adds a
 frontend that Vite builds (frontend/, in TypeScript, or JavaScript with
 --vite=js): the web stack's layout loads it; the api stack serves it as
 a single-page app at / (in development, Vite's address,
-http://localhost:5173). --frontend=react makes an api project's
-single-page app a React one: React Router, the starter theme's
-components, the app's catalogs for its text, and make:auth's and
-make:crud's pages. --vite needs Node.js 20.19 or 22.12 or later,
---frontend=react 22.22 or later (see anetos vite:install). The react, vue and svelte stacks (--stack=react,
+http://localhost:5173). --frontend=react or vue makes an api project's
+single-page app a React (React Router) or Vue (Vue Router) one: the
+starter theme's components, the app's catalogs for its text, and
+make:auth's and make:crud's pages. --vite and --frontend=vue need
+Node.js 20.19 or 22.12 or later, --frontend=react 22.22 or later (see
+anetos vite:install). The react, vue and svelte stacks (--stack=react,
 --stack=vue, --stack=svelte) are the web stack's Go side with pages that
 are React, Vue or Svelte components, which Inertia's client renders
 (frontend/, TypeScript, the starter theme; Node.js needed). Then it
@@ -64,7 +65,7 @@ func newProject(ctx context.Context, args []string, stdout, stderr io.Writer) in
 	replace := fs.String("replace", "", "use a local Anetos checkout at this path (for framework development)")
 	skip := fs.Bool("skip-install", false, "don't download dependencies or generate code")
 	noAgent := fs.Bool("no-agent", false, "don't write the files coding agents read (AGENTS.md, CLAUDE.md, GEMINI.md, the skills)")
-	spaFramework := fs.String("frontend", "", "an api project's single-page app in a framework: react (needs Node.js)")
+	spaFramework := fs.String("frontend", "", "an api project's single-page app in a framework: react or vue (needs Node.js)")
 	var lang viteFlag
 	fs.Var(&lang, "vite", "add a frontend that Vite builds (frontend/; an api project's is a single-page app): --vite for TypeScript, --vite=js for JavaScript (needs Node.js)")
 	args = slices.Clone(args)
@@ -103,11 +104,8 @@ func newProject(ctx context.Context, args []string, stdout, stderr io.Writer) in
 			}
 		}
 		if hasFrontend {
-			check := frontend.CheckNode
-			if *spaFramework != "" {
-				check = frontend.CheckNodeSPA
-			}
-			if err := check(ctx); err != nil {
+			// React Router's SPA needs a later Node.js than Vite.
+			if err := frontend.CheckNodeIn(ctx, filepath.Join(dir, frontend.Dir)); err != nil {
 				fmt.Fprintf(stdout, "  Not installing the frontend's packages: %v.\n  Once Node.js is installed, anetos dev installs them.\n", err)
 			} else if err := installFrontend(ctx, dir, stdout); err != nil {
 				fmt.Fprintf(stderr, "anetos new: %v\nFix the problem, then run npm install in %s.\n", err, filepath.Join(dir, frontend.Dir))

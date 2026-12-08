@@ -95,6 +95,7 @@ func makeCrud(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		} else if frontend.UsesTypes(root) {
 			steps += " && go run . types" // the new pages' props and routes
 		}
+		printSPAManual(stdout, res.SPAManual) // the SPA's files are written too
 		fmt.Fprintf(stderr, "anetos make:crud: %v\nThe files are written; once fixed, finish with:\n\t%s\n", err, steps)
 		return 1
 	}
@@ -145,15 +146,10 @@ in (after make:auth), move the %s(api) call to routes/auth.go's loggedIn group.
 			}
 			fmt.Fprintf(stdout, `
 The SPA has the pages to list, show, create, edit and delete them
-(frontend/src/pages/%s), their routes (frontend/src/routes.tsx) and a link
+(frontend/src/pages/%s), their routes (%s) and a link
 in the header; their text is in %s.
-`, res.Plural, catalog)
-			if len(res.SPAManual) > 0 {
-				fmt.Fprintln(stdout, "\nAdd to the SPA by hand, where your changes moved things:")
-				for _, m := range res.SPAManual {
-					fmt.Fprintln(stdout, "  - "+m)
-				}
-			}
+`, res.Plural, scaffold.SPARoutes(res.SPA), catalog)
+			printSPAManual(stdout, res.SPAManual)
 		}
 		fmt.Fprintf(stdout, `
 Next:
@@ -232,4 +228,16 @@ func updateTypes(ctx context.Context, root string, stdout, stderr io.Writer) {
 		return
 	}
 	fmt.Fprintln(stdout, "Updated the frontend's types (go run . types).")
+}
+
+// printSPAManual says what make:auth or make:crud couldn't add to an
+// API project's SPA, where the app's own edits moved what it looks for.
+func printSPAManual(w io.Writer, manual []string) {
+	if len(manual) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nAdd to the SPA by hand, where your changes moved things:")
+	for _, m := range manual {
+		fmt.Fprintln(w, "  - "+m)
+	}
 }

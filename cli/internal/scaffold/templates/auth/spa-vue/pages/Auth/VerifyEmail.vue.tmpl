@@ -1,0 +1,54 @@
+<script setup lang="ts">
+// Auth/VerifyEmail is the page of the emailed verification link
+// (/verify-email?token=…; AUTH_CLIENT_URL): it sends the token to the
+// API as it opens (anetos make:auth): yours to change.
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { api, errorText } from '../../api'
+import { useAuth } from '../../auth'
+import { AuthCard, Flash, LinkButton, Note } from '../../components/ui'
+import { useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { useTitle } from '../../title'
+import { ApiError } from '../../types/api'
+
+const t = useT()
+const route = useRoute()
+const { user, setUser } = useAuth()
+const { show } = useNotice()
+const failure = ref('')
+useTitle(() => t('auth.spa.verify_title'))
+
+onMounted(async () => {
+  try {
+    await api.verification.verify({ token: String(route.query.token ?? '') })
+  } catch (err) {
+    // A bad or expired link is a 400 without details; one for an
+    // address changed since says so.
+    failure.value = err instanceof ApiError && err.status === 400 && !err.problem.detail ? t('auth.spa.link_invalid') : errorText(err)
+    return
+  }
+  const notice = t('auth.status.verified')
+  if (!user.value) {
+    await show(notice, { path: '/login', replace: true })
+    return
+  }
+  try {
+    setUser(await api.me()) // email_verified_at is set now
+  } catch {
+    // The account page shows the user as they were until a reload.
+  }
+  await show(notice, { path: '/account', replace: true })
+})
+</script>
+
+<template>
+  <AuthCard :title="t('auth.spa.verify_title')">
+    <template v-if="failure">
+      <Flash tone="error">{{ failure }}</Flash>
+      <Note>{{ t('auth.spa.link_expired') }}</Note>
+      <LinkButton :href="user ? '/account' : '/login'" variant="secondary">{{ t(user ? 'auth.spa.account' : 'auth.login.title') }}</LinkButton>
+    </template>
+    <p v-else>{{ t('auth.spa.verifying') }}</p>
+  </AuthCard>
+</template>

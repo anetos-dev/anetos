@@ -1,0 +1,74 @@
+<script setup lang="ts">
+// Auth/Account is the logged-in user's page (anetos make:auth): yours to
+// change. It asks to verify the email address until it is, changes the
+// password, and links to two-factor authentication. Its route is a
+// logged-in user's (meta user), so the user is there.
+import { ref } from 'vue'
+import { api, errorText } from '../../api'
+import { useAuth } from '../../auth'
+import Form from '../../components/Form.vue'
+import { Actions, Button, Card, Detail, Details, Field, Flash, Input, LinkButton, Narrow, PageHeader, Stack } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../title'
+
+const t = useT()
+const { user } = useAuth()
+const notice = ref('')
+useTitle(() => t('auth.spa.account'))
+
+async function resend() {
+  try {
+    await api.verification.send()
+    notice.value = t('auth.status.verification_sent')
+  } catch (err) {
+    notice.value = errorText(err) // 429: too many emails
+  }
+}
+
+async function changePassword(v: FormData) {
+  await api.password.change({
+    current_password: text(v, 'current_password'),
+    password: text(v, 'password'),
+    password_confirmation: text(v, 'password_confirmation'),
+  })
+  notice.value = t('auth.spa.password_changed')
+}
+</script>
+
+<template>
+  <Narrow v-if="user">
+    <Stack>
+      <PageHeader :title="t('auth.dashboard.hello', { name: user.name })">
+        <LinkButton href="/account/two-factor" variant="secondary">{{ t('auth.two_factor.title') }}</LinkButton>
+      </PageHeader>
+      <Flash v-if="notice">{{ notice }}</Flash>
+      <Flash v-if="!user.email_verified_at" tone="warning">
+        {{ t('auth.dashboard.verify') }}
+        <Button type="button" variant="ghost" small @click="resend">{{ t('auth.dashboard.resend') }}</Button>
+      </Flash>
+      <Card :title="t('auth.settings.profile')">
+        <Details>
+          <Detail :term="t('auth.fields.name')">{{ user.name }}</Detail>
+          <Detail :term="t('auth.fields.email')">{{ user.email }}</Detail>
+        </Details>
+      </Card>
+      <Card :title="t('auth.settings.password_change')">
+        <Form v-slot="{ errors, processing }" :send="changePassword" reset>
+          <Field name="current_password" :label="t('auth.fields.current_password')" :error="errors.current_password">
+            <Input type="password" autocomplete="current-password" />
+          </Field>
+          <Field name="password" :label="t('auth.fields.new_password')" :error="errors.password">
+            <Input type="password" autocomplete="new-password" />
+          </Field>
+          <Field name="password_confirmation" :label="t('auth.fields.password_confirmation')" :error="errors.password_confirmation">
+            <Input type="password" autocomplete="new-password" />
+          </Field>
+          <Actions>
+            <Button :disabled="processing">{{ t('auth.settings.password_change') }}</Button>
+          </Actions>
+        </Form>
+      </Card>
+    </Stack>
+  </Narrow>
+</template>

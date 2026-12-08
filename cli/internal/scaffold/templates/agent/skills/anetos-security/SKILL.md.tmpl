@@ -33,6 +33,8 @@ the guide's section for the rule. Read the section before fixing:
   request data; sanitize HTML you must keep.
 [[- if .Inertia]] In the pages, let [[.FrameworkName]] escape
   (`[[if eq .Framework "vue"]]{{ value }}[[else]]{value}[[end]]`), never `[[.RawHTML]]` with request or user data.
+[[- else if .SPA]] In the SPA's pages, let [[.SPAName]] escape
+  (`[[if eq .SPAName "Vue"]]{{ value }}[[else]]{value}[[end]]`), never `[[.SPARawHTML]]` with request or user data.
 [[- end]]
 - `source.redirect`: redirect to your own paths (starts with `/`, not
   `//`) or to a route by name (`web.RedirectRoute`).

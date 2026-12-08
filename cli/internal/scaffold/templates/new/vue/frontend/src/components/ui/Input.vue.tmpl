@@ -2,7 +2,7 @@
 // Input is an <input> of its Field: the attributes given go on it
 // (type, autocomplete, :defaultValue…). With autofocus, it takes the
 // focus when it shows: the browser does so only on a document's first
-// page, and the pages after it are Inertia's visits.
+// page, and the pages after it are [[if .SPA]]the router's[[else]]Inertia's visits[[end]].
 import { onMounted, useAttrs, useTemplateRef } from 'vue'
 import { useControl } from './look'
 

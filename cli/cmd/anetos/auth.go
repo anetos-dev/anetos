@@ -97,6 +97,7 @@ func makeAuth(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		} else if frontend.UsesTypes(root) {
 			steps += " && go run . types" // the new pages' props and routes
 		}
+		printSPAManual(stdout, res.SPAManual) // the SPA's files are written too
 		fmt.Fprintf(stderr, "anetos make:auth: %v\nThe files are written; once fixed, finish with:\n\t%s\n", err, steps)
 		return 1
 	}
@@ -147,18 +148,13 @@ The emails link to the client app: AUTH_CLIENT_URL in .env.
 `)
 		switch {
 		case res.SPA != "":
-			fmt.Fprint(stdout, `
+			fmt.Fprintf(stdout, `
 The SPA has its account pages (frontend/src/pages/Auth: login, registration,
 password reset, email verification, the account, two-factor authentication),
-their routes (frontend/src/routes.tsx) and the header's AccountMenu; their
+their routes (%s) and the header's AccountMenu; their
 text is in locales/en/spa-auth.yaml.
-`)
-			if len(res.SPAManual) > 0 {
-				fmt.Fprintln(stdout, "\nAdd to the SPA by hand, where your changes moved things:")
-				for _, m := range res.SPAManual {
-					fmt.Fprintln(stdout, "  - "+m)
-				}
-			}
+`, scaffold.SPARoutes(res.SPA))
+			printSPAManual(stdout, res.SPAManual)
 		case frontend.SPA(root):
 			fmt.Fprint(stdout, `
 The SPA in frontend/ was written before the accounts: its page doesn't log

@@ -42,7 +42,7 @@ test: ## Tests with the race detector (set ANETOS_TEST_POSTGRES_URL / ANETOS_TES
 # empties first (give it databases of its own, not the drivers' tests'). Then the examples'
 # frontends: installed, type-checked and built, and their examples'
 # tests run with the build in place.
-FRONTEND_TESTS = ^(TestNewProjectVite|TestNewAPIProjectSPA|TestNewAPIProjectReactSPA|TestNewProjectInertia|TestNewProjectInertiaServerDatabases)$$
+FRONTEND_TESTS = ^(TestNewProjectVite|TestNewAPIProjectSPA|TestNewAPIProjectReactSPA|TestNewAPIProjectVueSPA|TestNewProjectInertia|TestNewProjectInertiaServerDatabases)$$
 FRONTEND_EXAMPLES = inertia spa
 test-frontend: ## The cli tests that build frontends, and the examples' frontends (Node.js 22.22 or later, for the React SPA's React Router; npm)
 	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '$(FRONTEND_TESTS)' ./cmd/anetos

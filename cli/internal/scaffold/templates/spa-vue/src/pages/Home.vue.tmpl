@@ -1,0 +1,49 @@
+<script setup lang="ts">
+// Home is the home page. Its text is in locales/en/spa.yaml, under home;
+// the API's welcome (GET /api/v1) shows the client at work, in the
+// page's language.
+import { ref, watch } from 'vue'
+import { api, errorText } from '../api'
+import { Card, Flash, PageHeader } from '../components/ui'
+import { useI18n, useT } from '../i18n'
+import { useTitle } from '../title'
+
+const t = useT()
+const { locale } = useI18n()
+const welcome = ref('')
+const failure = ref('')
+useTitle(() => t('home.title'))
+watch(
+  locale,
+  (_locale, _was, onCleanup) => {
+    let current = true // false once a newer request is made
+    onCleanup(() => {
+      current = false
+    })
+    api.welcome().then(
+      (w) => {
+        if (!current) return
+        welcome.value = w.message
+        failure.value = ''
+      },
+      (err: unknown) => {
+        if (current) failure.value = errorText(err)
+      },
+    )
+  },
+  { immediate: true },
+)
+</script>
+
+<template>
+  <PageHeader :title="t('home.welcome', { app: '[[.Title]]' })" :lead="t('home.edit', { file: 'frontend/src/pages/Home.vue' })" />
+  <Flash v-if="welcome" tone="info">{{ welcome }}</Flash>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <Card :title="t('home.next')">
+    <ul>
+      <li><code>go tool anetos make:crud Post title:string body:text</code> {{ t('home.crud') }}</li>
+      <li><code>go tool anetos make:auth</code> {{ t('home.auth') }}</li>
+      <li><code>go run . migrate</code> {{ t('home.migrate') }}</li>
+    </ul>
+  </Card>
+</template>

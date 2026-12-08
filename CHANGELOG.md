@@ -34,6 +34,13 @@ All notable changes to this project are documented here. The format follows
   the profile, the password and two-factor codes) and `make:crud` a
   model's list, page and form. Its text is in the app's catalogs
   (`locales/en/spa.yaml`). It needs Node.js 22.22 or later.
+- A Vue single-page app for API projects (SP4a): `--frontend=vue` on
+  `anetos new --stack=api` and `vite:install` writes the same app in
+  Vue, with Vue Router (one route table, `src/router.ts`), the vue
+  stack's components, and the accounts' pages guarded by their routes'
+  `meta` (`user`, `guest`); `make:auth` and `make:crud` write its pages.
+  The SPAs' catalogs have the same keys, so one translation serves both.
+  It needs Node.js 20.19 or 22.12 or later.
 - `web/typescript`: `Config.Messages`, the app's translator, also writes
   `messages.ts` and `messages/<locale>.json`: each supported locale's
   app messages, its names and writing directions, and `loadMessages`,

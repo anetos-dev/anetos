@@ -1,0 +1,52 @@
+<script setup lang="ts">
+// Auth/Register makes an account and logs it in (anetos make:auth):
+// yours to change. The API emails a link to verify the address.
+import { RouterLink, useRouter } from 'vue-router'
+import { api } from '../../api'
+import { loggedIn } from '../../auth'
+import Form from '../../components/Form.vue'
+import { Actions, AuthCard, Button, Field, Input, Note } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../title'
+
+const t = useT()
+const router = useRouter()
+useTitle(() => t('auth.register.title'))
+
+async function send(v: FormData) {
+  const res = await api.register({
+    name: text(v, 'name'),
+    email: text(v, 'email'),
+    password: text(v, 'password'),
+    password_confirmation: text(v, 'password_confirmation'),
+  })
+  if (res.token) throw new Error(t('auth.spa.token_answer'))
+  await loggedIn(router, res.user)
+}
+</script>
+
+<template>
+  <AuthCard :title="t('auth.register.title')">
+    <Form v-slot="{ errors, processing }" :send="send">
+      <Field name="name" :label="t('auth.fields.name')" :error="errors.name">
+        <Input autocomplete="name" autofocus />
+      </Field>
+      <Field name="email" :label="t('auth.fields.email')" :error="errors.email">
+        <Input type="email" autocomplete="email" />
+      </Field>
+      <Field name="password" :label="t('auth.fields.password')" :error="errors.password">
+        <Input type="password" autocomplete="new-password" />
+      </Field>
+      <Field name="password_confirmation" :label="t('auth.fields.password_confirmation')" :error="errors.password_confirmation">
+        <Input type="password" autocomplete="new-password" />
+      </Field>
+      <Actions>
+        <Button :disabled="processing">{{ t('auth.register.submit') }}</Button>
+      </Actions>
+    </Form>
+    <Note>
+      {{ t('auth.register.have_account') }} <RouterLink to="/login">{{ t('auth.login.title') }}</RouterLink>
+    </Note>
+  </AuthCard>
+</template>

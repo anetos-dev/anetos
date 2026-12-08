@@ -1,0 +1,139 @@
+// The pages' text and language. The text is the app's catalogs
+// (locales/<locale>/*.yaml), which `go run . types` writes into
+// types/messages (anetos dev keeps it current). The language is the one
+// chosen in the footer (kept in this browser), else the browser's, else
+// the app's default (APP_LOCALE); the API is told it with every request
+// (Accept-Language, in api.ts), so its messages are in it too.
+import { computed, shallowReactive } from 'vue'
+import { setApiLanguage } from './api'
+import { defaultLocale, loadMessages, localeDirs, locales, type Locale, type Message, type Messages } from './types/messages'
+
+type Args = Record<string, string | number>
+
+// The pages' language, whose messages are loaded: one for the whole app.
+const state = shallowReactive({
+  locale: defaultLocale as Locale,
+  messages: {} as Messages,
+  ready: false, // the first language's messages are loaded
+  failed: false, // they couldn't be
+})
+
+// The localStorage key of the chosen language.
+const storageKey = 'locale'
+
+// match finds the supported locale of a language tag: the same, or its
+// language alone (bn-BD → bn).
+function match(tag: string): Locale | undefined {
+  const t = tag.toLowerCase()
+  return locales.find((l) => l.toLowerCase() === t) ?? locales.find((l) => l.toLowerCase() === t.split('-')[0])
+}
+
+function initialLocale(): Locale {
+  try {
+    const chosen = match(localStorage.getItem(storageKey) ?? '')
+    if (chosen) return chosen
+  } catch {
+    // storage blocked: the browser's language, then
+  }
+  for (const tag of navigator.languages) {
+    const l = match(tag)
+    if (l) return l
+  }
+  return defaultLocale
+}
+
+// wanted is the language being loaded: a load that ends after another
+// was asked for is dropped.
+let wanted = defaultLocale as Locale
+
+function load(locale: Locale) {
+  wanted = locale
+  loadMessages(locale).then(
+    (messages) => {
+      if (locale !== wanted) return
+      setApiLanguage(locale)
+      document.documentElement.lang = locale
+      document.documentElement.dir = localeDirs[locale]
+      Object.assign(state, { locale, messages, ready: true })
+    },
+    () => {
+      if (locale !== wanted) return
+      // The language's file didn't load (offline, or a newer build
+      // replaced it): keep the shown one, else try the default.
+      if (state.ready) wanted = state.locale
+      else if (locale !== defaultLocale) load(defaultLocale)
+      else state.failed = true
+    },
+  )
+}
+
+/** startI18n loads the first language's messages (main.ts). */
+export function startI18n() {
+  load(initialLocale())
+}
+
+/** setLocale switches the language, and remembers it in this browser. */
+export function setLocale(locale: Locale) {
+  try {
+    localStorage.setItem(storageKey, locale)
+  } catch {
+    // storage blocked: for this visit only
+  }
+  load(locale)
+}
+
+/**
+ * useI18n returns the pages' language (locale, which a page can watch to
+ * load its data again in it), setLocale, and whether the first language
+ * is loaded (ready) or couldn't be (failed).
+ */
+export function useI18n() {
+  return {
+    locale: computed(() => state.locale),
+    setLocale,
+    ready: computed(() => state.ready),
+    failed: computed(() => state.failed),
+  }
+}
+
+/**
+ * useT returns t, which gives the text of a key (t('home.title'), as
+ * i18n.T in Go), its {placeholders} filled from args. A plural message
+ * picks its form by args.count, in the page's language. A key the
+ * catalogs lack gives the key itself.
+ */
+export function useT(): (key: string, args?: Args) => string {
+  return (key, args) => translate(state.messages, state.locale, key, args)
+}
+
+export function translate(messages: Record<string, Message>, locale: string, key: string, args: Args = {}): string {
+  const m = messages[key]
+  if (m === undefined) return key
+  let text: string
+  if (typeof m === 'string') {
+    text = m
+  } else {
+    if (args.count === undefined) {
+      text = m.other ?? key // no count: the general form, as i18n.T gives
+    } else {
+      const n = Number(args.count)
+      text = m[new Intl.PluralRules(locale).select(n)] ?? m.other ?? key
+      args = { ...args, count: new Intl.NumberFormat(locale).format(n) }
+    }
+  }
+  return text.replace(/\{([^{}]+)\}/g, (all, name: string) => (name in args ? String(args[name]) : all))
+}
+
+/**
+ * useFormat formats numbers, dates and times in the page's language, as
+ * i18n.Number, i18n.Date and i18n.DateTime do in Go: number(1234.5),
+ * date('2026-10-06') (a date without a time), dateTime(createdAt), in
+ * the browser's time zone.
+ */
+export function useFormat() {
+  return {
+    number: (n: number) => new Intl.NumberFormat(state.locale).format(n),
+    date: (d: string) => new Intl.DateTimeFormat(state.locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z')),
+    dateTime: (t: string) => new Intl.DateTimeFormat(state.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(t)),
+  }
+}

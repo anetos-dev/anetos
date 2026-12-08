@@ -1,0 +1,27 @@
+// A page's notice: what just happened (logged out, deleted), which the
+// Layout shows above the page until the next one (router.ts clears it).
+import { computed, ref } from 'vue'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
+
+const message = ref('')
+
+/**
+ * useNotice returns the notice, and show, which sets it: on this page,
+ * or on the page to, after going there (show(t('posts.deleted'),
+ * '/posts')).
+ */
+export function useNotice() {
+  const router = useRouter()
+  return {
+    notice: computed(() => message.value),
+    async show(text: string, to?: RouteLocationRaw) {
+      if (to !== undefined) await router.push(to)
+      message.value = text
+    },
+  }
+}
+
+/** clearNotice forgets the notice: a new page has none. */
+export function clearNotice() {
+  message.value = ''
+}

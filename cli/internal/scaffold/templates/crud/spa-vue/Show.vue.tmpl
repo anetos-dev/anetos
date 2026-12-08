@@ -1,0 +1,100 @@
+<script setup lang="ts">
+// [[.Plural]]/Show shows [[.AWords]], with the buttons to edit and delete it
+// (anetos make:crud): yours to change.
+import { computed, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { api, errorText, isStatus } from '../../api'
+import { [[if .HasBool]]Badge, [[end]]Button, Card, Cluster, Detail, Details, Flash, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader } from '../../components/ui'
+import { useFormat, useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { useTitle } from '../../title'
+import NotFound from '../NotFound.vue'
+import type { [[.Model]]Response } from '../../types/api'
+
+const t = useT()
+const f = useFormat()
+const route = useRoute()
+const { show } = useNotice()
+const id = computed(() => Number(route.params.id))
+// The [[.Words]]: undefined while it loads, null when there's none.
+const item = ref<[[.Model]]Response | null>()
+const failure = ref('')
+[[- if .TitleF]]
+const title = computed(() => (item.value ? item.value.[[.TitleF.Name]] : ''))
+[[- else]]
+const title = computed(() => (item.value ? t('[[.Key]].one', { id: item.value.id }) : ''))
+[[- end]]
+useTitle(() => title.value)
+
+watch(
+  id,
+  (n, _was, onCleanup) => {
+    let current = true // false once the URL asks for another one
+    onCleanup(() => {
+      current = false
+    })
+    item.value = undefined
+    failure.value = ''
+    api.[[.Client]].show({ id: n }).then(
+      (it) => {
+        if (current) item.value = it
+      },
+      (err: unknown) => {
+        if (!current) return
+        if (isStatus(err, 404) || isStatus(err, 400)) item.value = null
+        else failure.value = errorText(err)
+      },
+    )
+  },
+  { immediate: true },
+)
+
+async function remove() {
+  try {
+    await api.[[.Client]].delete({ id: id.value })
+    await show(t('[[.Key]].deleted'), '/[[.Path]]')
+  } catch (err) {
+    failure.value = errorText(err)
+  }
+}
+</script>
+
+<template>
+  <NotFound v-if="item === null" />
+  <Flash v-else-if="!item && failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="item">
+    <PageHeader :title="title">
+      <Cluster>
+        <LinkButton :href="`/[[.Path]]/${item.id}/edit`" variant="secondary">{{ t('[[.Key]].edit') }}</LinkButton>
+        <Button type="button" variant="danger" @click="remove">{{ t('[[.Key]].delete') }}</Button>
+      </Cluster>
+    </PageHeader>
+    <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+    <Card>
+      <Details>
+[[- range .Fields]]
+        <Detail :term="t('[[$.Key]].fields.[[.Name]]')">
+[[- if eq .Kind "text"]]
+          <Multiline :text="item.[[.Name]]" />
+[[- else if eq .Kind "email"]]
+          <a :href="'mailto:' + item.[[.Name]]">{{ item.[[.Name]] }}</a>
+[[- else if eq .Kind "bool"]]
+          <Badge v-if="item.[[.Name]]" tone="success">{{ t('[[$.Key]].answer_yes') }}</Badge>
+          <Badge v-else>{{ t('[[$.Key]].answer_no') }}</Badge>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+          {{ f.number(item.[[.Name]]) }}
+[[- else if eq .Kind "date"]]
+          {{ item.[[.Name]] && f.date(item.[[.Name]]) }}
+[[- else]]
+          {{ item.[[.Name]] }}
+[[- end]]
+        </Detail>
+[[- end]]
+        <Detail :term="t('[[.Key]].created_at')">{{ f.dateTime(item.created_at) }}</Detail>
+      </Details>
+    </Card>
+    <p>
+      <RouterLink to="/[[.Path]]">{{ t('[[.Key]].back') }}</RouterLink>
+    </p>
+  </template>
+</template>

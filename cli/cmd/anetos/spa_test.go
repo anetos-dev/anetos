@@ -109,3 +109,84 @@ func TestNewAPIProjectReactSPA(t *testing.T) {
 		t.Fatalf("build: %d\n%s\n%s", code, out, errOut)
 	}
 }
+
+// An API project with a Vue SPA (design D398, D399): anetos new
+// --frontend=vue, make:auth and make:crud write its pages, which vue-tsc
+// accepts and the binary embeds; vite:install --frontend=vue after
+// make:auth writes the account pages too.
+func TestNewAPIProjectVueSPA(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates and builds projects")
+	}
+	if os.Getenv("ANETOS_TEST_NODE") != "1" {
+		t.Skip("set ANETOS_TEST_NODE=1 to install the frontend's packages with npm and build them with Vite")
+	}
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goIn := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "shop")
+	code, out, errOut := runCmd(t, "new", dir, "--stack=api", "--frontend=vue", "--replace", repo)
+	if code != 0 || !strings.Contains(out, "npm install (frontend/)") {
+		t.Fatalf("new --stack=api --frontend=vue: %d\n%s\n%s", code, out, errOut)
+	}
+	t.Chdir(dir)
+	code, out, errOut = runCmd(t, "make:auth")
+	if code != 0 || !strings.Contains(out, "their routes (frontend/src/router.ts)") || strings.Contains(out, "by hand") {
+		t.Fatalf("make:auth: %d\n%s\n%s", code, out, errOut)
+	}
+	code, out, errOut = runCmd(t, "make:crud", "Task", "title:string", "notes:text:optional", "points:int", "weight:float:optional",
+		"done:bool", "due:date:optional", "owner:email:optional")
+	if code != 0 || !strings.Contains(out, "The SPA has the pages") || strings.Contains(out, "by hand") {
+		t.Fatalf("make:crud: %d\n%s\n%s", code, out, errOut)
+	}
+	for _, args := range [][]string{{"Tag", "name:string"}, {"Note", "body:text", "done:bool"}, {"ShoppingItem", "name:string", "count:int"}} {
+		if code, out, errOut := runCmd(t, append([]string{"make:crud"}, args...)...); code != 0 || strings.Contains(out, "by hand") {
+			t.Fatalf("make:crud %v: %d\n%s\n%s", args, code, out, errOut)
+		}
+	}
+	router := read(t, filepath.Join(dir, "frontend", "src", "router.ts"))
+	for _, want := range []string{"{ path: 'login', component: Login, meta: { guest: true } },", "{ path: 'tasks/:id/edit', component: TasksForm },",
+		"{ path: 'shopping-items', component: ShoppingItemsIndex },", "import ShoppingItemsShow from './pages/ShoppingItems/Show.vue'"} {
+		if !strings.Contains(router, want) {
+			t.Errorf("router.ts lacks %q:\n%s", want, router)
+		}
+	}
+	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.vue")); !strings.Contains(layout, "<AccountMenu />") ||
+		!strings.Contains(layout, `<NavLink to="/shopping-items" :label="t('shopping_items.title')" />`) {
+		t.Errorf("Layout.vue:\n%s", layout)
+	}
+	goIn(dir, "vet", "./...")
+	goIn(dir, "test", "./...")
+	if code, out, errOut := runCmd(t, "build", "-o", "bin/shop"); code != 0 { // vue-tsc checks every page
+		t.Fatalf("build: %d\n%s\n%s", code, out, errOut)
+	}
+	writeFiles(t, filepath.Join(dir, "public"), map[string]string{"embed_test.go": spaEmbedTest})
+	goIn(dir, "test", "./public")
+
+	// vite:install --frontend after make:auth: the account pages.
+	authDir := filepath.Join(t.TempDir(), "accounts")
+	if code, out, errOut := runCmd(t, "new", authDir, "--stack=api", "--replace", repo); code != 0 {
+		t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
+	}
+	t.Chdir(authDir)
+	if code, out, errOut := runCmd(t, "make:auth"); code != 0 {
+		t.Fatalf("make:auth: %d\n%s\n%s", code, out, errOut)
+	}
+	code, out, errOut = runCmd(t, "vite:install", "--frontend=vue")
+	if code != 0 || !strings.Contains(out, "created frontend/src/pages/Auth/Login.vue") || !strings.Contains(out, "updated main.go") ||
+		strings.Contains(out, "Add by hand") {
+		t.Fatalf("vite:install --frontend=vue: %d\n%s\n%s", code, out, errOut)
+	}
+	if code, out, errOut := runCmd(t, "build", "-o", "bin/accounts"); code != 0 {
+		t.Fatalf("build: %d\n%s\n%s", code, out, errOut)
+	}
+}

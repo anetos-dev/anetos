@@ -86,10 +86,11 @@ project, `make:auth` accounts that log in with API tokens
 ([Add accounts to an API](../guides/api-accounts.md)), and `make:crud`
 JSON endpoints for a model ([Add pages for a model](crud.md#in-an-api-project)).
 
-With `--frontend=react` (since v0.7), the project also has a React
-single-page app that the binary serves at `/`, for which `make:auth`
-and `make:crud` write pages too; it needs Node.js 22.22 or later. See
-[Build a single-page app](../guides/spa.md#the-react-spa).
+With `--frontend=react` or `--frontend=vue` (since v0.7), the project
+also has a React or Vue single-page app that the binary serves at `/`,
+for which `make:auth` and `make:crud` write pages too; React's needs
+Node.js 22.22 or later. See [Build a single-page
+app](../guides/spa.md#the-react-spa).
 
 `openapi.json` describes the API in OpenAPI 3.1, for clients and tools,
 and the app serves it at `/api/v1/openapi.json`. `make:auth` and

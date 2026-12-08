@@ -1,0 +1,13 @@
+// The single-page app's entry, which index.html loads: App.vue, with the
+// pages by path (router.ts), once their language is loaded (i18n.ts).
+// The app serves its build at / (vite.SPA in main.go), index.html for
+// every page's path; in development, Vite does (anetos dev runs it).
+import { createApp } from 'vue'
+import App from './App.vue'
+import { startI18n } from './i18n'
+import { router } from './router'
+import './theme.css'
+import './app.css'
+
+startI18n()
+createApp(App).use(router).mount('#app')

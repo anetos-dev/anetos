@@ -23,6 +23,7 @@ export default function Show() {
 [[- end]]
   useTitle(title)
   useEffect(() => {
+    setFailure('')
     let current = true // false once the URL asks for another one
     api.[[.Client]].show({ id }).then(
       (it) => {

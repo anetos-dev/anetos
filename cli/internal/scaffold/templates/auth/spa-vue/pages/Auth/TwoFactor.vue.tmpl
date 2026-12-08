@@ -1,0 +1,114 @@
+<script setup lang="ts">
+// Auth/TwoFactor turns two-factor authentication on and off (anetos
+// make:auth): yours to change. Off: the password starts it; being set
+// up: the QR code to scan and a code to confirm it; on: new recovery
+// codes or off, with the password. The recovery codes show once, just
+// after they're made.
+import { onMounted, ref } from 'vue'
+import { api, errorText } from '../../api'
+import Form from '../../components/Form.vue'
+import { Actions, Button, Card, Field, Flash, Input, LinkButton, Narrow, PageHeader, Stack } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../title'
+import type { TwoFactorResponse, TwoFactorSetupResponse } from '../../types/api'
+
+const t = useT()
+const status = ref<TwoFactorResponse>()
+const setup = ref<TwoFactorSetupResponse | null>(null)
+const codes = ref<string[]>([])
+const notice = ref('')
+const failure = ref('')
+useTitle(() => t('auth.two_factor.title'))
+
+async function load() {
+  try {
+    status.value = await api.twoFactor()
+  } catch (err) {
+    failure.value = errorText(err)
+  }
+}
+onMounted(load)
+
+async function start(v: FormData) {
+  setup.value = await api.twoFactorStart({ password: text(v, 'password') })
+  notice.value = ''
+}
+
+async function confirm(v: FormData) {
+  codes.value = (await api.twoFactorConfirm({ code: text(v, 'code') })).recovery_codes
+  setup.value = null
+  notice.value = t('auth.status.two_factor_on')
+  await load()
+}
+
+async function manage(v: FormData) {
+  const password = text(v, 'password')
+  if (text(v, 'action') === 'disable') {
+    await api.twoFactorDisable({ password })
+    codes.value = []
+    notice.value = t('auth.status.two_factor_off')
+  } else {
+    codes.value = (await api.twoFactorRecoveryCodes({ password })).recovery_codes
+    notice.value = ''
+  }
+  await load()
+}
+</script>
+
+<template>
+  <Narrow>
+    <Stack>
+      <PageHeader :title="t('auth.two_factor.title')">
+        <LinkButton href="/account" variant="secondary">{{ t('auth.spa.account') }}</LinkButton>
+      </PageHeader>
+      <Flash v-if="notice">{{ notice }}</Flash>
+      <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+      <Card v-if="status">
+        <template v-if="codes.length">
+          <p>{{ t('auth.two_factor.codes') }}</p>
+          <ul>
+            <li v-for="c in codes" :key="c">
+              <code>{{ c }}</code>
+            </li>
+          </ul>
+        </template>
+        <template v-if="status.enabled">
+          <p>{{ t('auth.two_factor.on', { count: status.recovery_codes }) }}</p>
+          <Form v-slot="{ errors, processing }" :send="manage" reset>
+            <Field name="password" :label="t('auth.fields.password')" :error="errors.password">
+              <Input type="password" autocomplete="current-password" />
+            </Field>
+            <Actions>
+              <Button name="action" value="codes" variant="secondary" :disabled="processing">{{ t('auth.two_factor.new_codes') }}</Button>
+              <Button name="action" value="disable" variant="danger" :disabled="processing">{{ t('auth.two_factor.disable') }}</Button>
+            </Actions>
+          </Form>
+        </template>
+        <template v-else-if="setup">
+          <p>{{ t('auth.two_factor.scan') }}</p>
+          <!-- The API's SVG of the QR code (package qr). -->
+          <p v-html="setup.qr_code" />
+          <p>
+            {{ t('auth.two_factor.key') }} <code>{{ setup.secret }}</code>
+          </p>
+          <Form v-slot="{ errors, processing }" :send="confirm">
+            <Field name="code" :label="t('auth.fields.code')" :error="errors.code">
+              <Input autocomplete="one-time-code" inputmode="numeric" autofocus />
+            </Field>
+            <Button :disabled="processing">{{ t('auth.two_factor.confirm') }}</Button>
+          </Form>
+        </template>
+        <template v-else>
+          <p>{{ t('auth.two_factor.off') }}</p>
+          <Form v-slot="{ errors, processing }" :send="start">
+            <Field name="password" :label="t('auth.fields.password')" :error="errors.password">
+              <Input type="password" autocomplete="current-password" />
+            </Field>
+            <Button :disabled="processing">{{ t('auth.two_factor.enable') }}</Button>
+          </Form>
+        </template>
+      </Card>
+    </Stack>
+  </Narrow>
+</template>

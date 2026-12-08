@@ -1,0 +1,21 @@
+<script setup lang="ts">
+// App is the root (main.ts): nothing until the pages' language is
+// loaded, a message if it can't be, then the page the router shows
+// (router.ts: Layout.vue around each page).
+import { RouterView } from 'vue-router'
+import { useI18n } from './i18n'
+
+const { ready, failed } = useI18n()
+const reload = () => location.reload()
+</script>
+
+<template>
+  <main v-if="failed" class="container" role="alert">
+    <!-- No messages to say it in: English, then. -->
+    <p>The page didn't load. Check your connection, then reload it.</p>
+    <button type="button" @click="reload">Reload</button>
+  </main>
+  <template v-else-if="ready">
+    <RouterView />
+  </template>
+</template>

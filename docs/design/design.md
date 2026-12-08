@@ -1803,6 +1803,24 @@ React; SP4a and SP4b add Vue and Svelte (SvelteKit in SPA mode, D386).
 - **Tests** (D396): CI's frontend job builds a generated SPA with
   `make:auth` and `make:crud` (type check, Vite build, the binary
   embedding it, the Go tests); no JavaScript test runner in projects.
+- **Vue** (SP4a, D398–D401): `--frontend=vue` writes the same app in
+  Vue with Vue Router: `src/main.ts` (starts loading the language, then
+  mounts), `src/App.vue` (the root: nothing until the language's
+  messages load, a message if they can't, then the router's view),
+  `src/router.ts` (one route table, `createWebHistory`, which the
+  generators add to before NotFound's catch-all; Samiul's choice over
+  routes from files), `src/Layout.vue` (the parent route: header, nav,
+  the notice, footer), `src/i18n.ts` (the language as module state:
+  `useT()`, `useI18n()`, `useFormat()`, Samiul's choice over
+  vue-i18n), `src/components/Form.vue` and `src/form.ts`, `NavLink.vue`,
+  `title.ts`, `notice.ts`, the Vue stack's `components/ui/` with Vue
+  Router's `RouterLink`, `api.ts` and `theme.css` as React's. Accounts
+  guard routes by their `meta` (`user`, `guest`) in a `beforeEach`
+  guard that waits for the first `GET /me` (`auth.ts`'s `guardRoutes`,
+  which `make:auth` adds to `main.ts`), and `AuthGate` in `App.vue`
+  shows an API that can't be reached. The catalogs' keys are React's,
+  so one translation serves both. Type-checked by `vue-tsc` on
+  TypeScript 6, as the Vue stack (D377).
 
 **Inertia stacks (V3, D370–D376).** D333's second way, scaffolded:
 `anetos new --stack=react|vue|svelte` (React in V3a, Vue in V3b, Svelte
@@ -3842,6 +3860,10 @@ unless new information arrives), **Open**, **Superseded**.
 | D395 | `make:crud` in a framework SPA writes list (pages, sorting), show, form (create and edit) and delete pages on the generated client, with their routes, nav link and catalog keys | Accepted | The Inertia stacks' set (D375), on the JSON endpoints `make:crud` already writes for an API project |
 | D396 | A framework SPA is tested by CI's frontend job building a generated project with `make:auth` and `make:crud` (type check, Vite build, the binary, the Go tests); projects get no JavaScript test runner | Accepted | Samiul's choice (2026-12-08), as the Inertia stacks: the API's behavior is tested in Go; a runner would add packages and time to every project |
 | D397 | SP3 builds React; Vue (SP4a) and Svelte on SvelteKit (SP4b) follow the same design with their routers | Accepted | One framework's design settled and reviewed before it's repeated, as V3a–c did |
+| D398 | The Vue SPA: Vue Router 5 with one route table (`router.ts`, `createWebHistory`; pages imported, not loaded lazily), `App.vue` as the root, `Layout.vue` as the parent route, the language as module state in `i18n.ts` (`useT`, `useI18n`, `useFormat`; no vue-i18n), a `Form` component with a scoped slot (`errors`, `processing`), the Vue stack's `components/ui/` with `RouterLink` in `LinkButton` and `Pagination` and without `PostButton`; checked by `vue-tsc` on TypeScript 6 | Accepted | Samiul's choices (2026-12-08): one file the generators can edit reliably, as React's `routes.tsx`, and the catalogs' `t()` with no extra package; module state fits an SPA (one app per page, no server rendering) and needs no provider; the components shared with the Vue stack so K5's kits style both |
+| D399 | Vue's account pages are guarded by route `meta` (`user: true` sends a visitor to the login, `guest: true` sends a user to the account) in a `beforeEach` guard (`guardRoutes(router)`, added to `main.ts` by `make:auth`) that waits for the first `GET /api/v1/me`; logging in moves on to the page the guard came from (history state, never the URL) or `/account`; logging out goes home before forgetting the user; `AuthGate` (wrapped around `App.vue`'s view by `make:auth`) shows a failing API with a retry | Accepted | Vue Router's own way (React used wrapper components, its own way); the guard runs before a page shows, so a page never renders without its user; a redirect target from history state can't be set by a link, so no open redirect |
+| D400 | A page's message for the next page (logged out, deleted) is a notice in `notice.ts`, shown by the Layout and cleared by the next navigation, in place of React's history state | Accepted | Vue Router's history state isn't reactive, and a failed logout stays on its page (no navigation to carry state); the message isn't shown again on reload |
+| D401 | The scaffold keeps each SPA framework's differences in one table (`spaKits`: files, extensions, the generators' route, link and import lines, the markers they find), as `inertiaStacks` does for the stacks (D378); the catalogs (`spa.yaml`, `spa-auth.yaml`, a model's) have the same keys in every framework | Accepted | Svelte (SP4b) adds a row instead of conditions in each generator; the same keys let `anetos-dev/locales` translate the SPAs' text once |
 
 ---
 
@@ -3975,3 +3997,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-08 | L1 (the v0.6 readers' leftovers): §12.2 updated; D388–D390 added |
 | 2026-12-08 | SP3 (SPA scaffolds) designed: §12.2 updated; D391–D397 added |
 | 2026-12-08 | SP3 done: the React SPA as designed |
+| 2026-12-08 | SP4a (the Vue SPA) designed: §12.2's SPA block; D398–D401 added |
+| 2026-12-08 | SP4a done: the Vue SPA as designed |

@@ -9,13 +9,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 
 	"anetos.dev/anetos/cli/internal/frontend"
 	"anetos.dev/anetos/cli/internal/scaffold"
 )
 
-const viteInstallUsage = `Usage: anetos vite:install [--js | --frontend=react] [--skip-install]
+const viteInstallUsage = `Usage: anetos vite:install [--js | --frontend=react|vue] [--skip-install]
 
 Adds a frontend that Vite builds: frontend/ with package.json,
 vite.config.ts, tsconfig.json and src/main.ts (with --js, vite.config.js
@@ -49,13 +50,15 @@ the API's client and a form helper, Home and NotFound pages; make:auth
 and make:crud then write its pages (account pages already there when
 make:auth has run; models made before it get none: write them, or copy
 them from a project where make:crud ran after). It needs Node.js 22.22
-or later. Since v0.7.
+or later. --frontend=vue makes it a Vue one, the same with Vue Router
+(src/router.ts), src/Layout.vue and src/components/ui/ (Node.js 20.19
+or 22.12 or later). Since v0.7.
 `
 
 func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("anetos vite:install", flag.ContinueOnError)
 	js := fs.Bool("js", false, "JavaScript instead of TypeScript")
-	framework := fs.String("frontend", "", "an API project's single-page app in a framework: react")
+	framework := fs.String("frontend", "", "an API project's single-page app in a framework: react or vue")
 	skip := fs.Bool("skip-install", false, "don't install the frontend's packages")
 	pos, code := parse(fs, args, stderr, viteInstallUsage)
 	if code >= 0 {
@@ -121,11 +124,8 @@ func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 	}
 	if !*skip {
-		check := frontend.CheckNode
-		if *framework != "" {
-			check = frontend.CheckNodeSPA
-		}
-		if err := check(ctx); err != nil {
+		// React Router's SPA needs a later Node.js than Vite.
+		if err := frontend.CheckNodeIn(ctx, filepath.Join(root, frontend.Dir)); err != nil {
 			fmt.Fprintf(stdout, "\nNot installing the frontend's packages: %v.\nOnce Node.js is installed, anetos dev installs them.\n", err)
 		} else if err := installFrontend(ctx, root, stdout); err != nil {
 			return fail(err)

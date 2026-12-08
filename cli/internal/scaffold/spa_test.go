@@ -4,12 +4,16 @@ package scaffold
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // The flag's rules (design D391): an API project's, one kind of SPA, a
@@ -22,7 +26,7 @@ func TestSPAFrontendRules(t *testing.T) {
 		{Project{Stack: "web", Frontend: "react"}, "--frontend is the single-page app of an api project"},
 		{Project{Stack: "react", Frontend: "react"}, "--stack=react has its pages"},
 		{Project{Stack: "api", Vite: "ts", Frontend: "react"}, "pick one"},
-		{Project{Stack: "api", Frontend: "angular"}, "--frontend must be one of react"},
+		{Project{Stack: "api", Frontend: "angular"}, "--frontend must be one of react, vue"},
 	} {
 		c.p.Dir, c.p.DB = filepath.Join(t.TempDir(), "a"), "sqlite"
 		if _, err := Create(c.p); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -137,6 +141,104 @@ func TestSPAScaffold(t *testing.T) {
 	}
 }
 
+// A new API project's Vue SPA (design D398, D399), make:auth's and
+// make:crud's pages in it, and, where the app's own edits moved what
+// they look for, what to add by hand.
+func TestSPAScaffoldVue(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+	files, err := Create(Project{Dir: dir, Module: "example.com/shop", DB: "sqlite", Replace: "../../..", Stack: "api", Frontend: "vue", Agents: Agents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"frontend/src/main.ts", "frontend/src/App.vue", "frontend/src/router.ts", "frontend/src/Layout.vue",
+		"frontend/src/components/Form.vue", "frontend/src/components/ui/LinkButton.vue", "frontend/src/components/ui/index.ts",
+		"frontend/src/theme.css", "frontend/src/i18n.ts", "frontend/src/api.ts", "frontend/src/pages/NotFound.vue", "locales/en/spa.yaml"} {
+		if !slices.Contains(files, want) {
+			t.Errorf("no %s in %v", want, files)
+		}
+	}
+	if slices.Contains(files, "frontend/src/components/ui/PostButton.vue") {
+		t.Error("the Vue SPA has PostButton, which needs Inertia")
+	}
+	if SPAFramework(dir) != "vue" {
+		t.Fatal("SPAFramework isn't vue")
+	}
+	if stale := mustStale(t, dir); len(stale) != 0 {
+		t.Errorf("stale agent files: %v", stale)
+	}
+	if a := read(t, filepath.Join(dir, "AGENTS.md")); !strings.Contains(a, "The single-page app in Vue") || !strings.Contains(a, "`src/router.ts`") ||
+		!strings.Contains(a, "never `v-html`") {
+		t.Errorf("AGENTS.md:\n%s", a)
+	}
+	ui := filepath.Join(dir, "frontend", "src", "components", "ui")
+	if lb := read(t, filepath.Join(ui, "LinkButton.vue")); !strings.Contains(lb, "<RouterLink ") || strings.Contains(lb, "inertia") {
+		t.Errorf("LinkButton.vue:\n%s", lb)
+	}
+	if idx := read(t, filepath.Join(ui, "index.ts")); strings.Contains(idx, "PostButton") || strings.Contains(idx, "[[") {
+		t.Errorf("index.ts:\n%s", idx)
+	}
+	if theme := read(t, filepath.Join(dir, "frontend", "src", "theme.css")); !strings.Contains(theme, "(src/main.ts)") || !strings.Contains(theme, "th a {") {
+		t.Errorf("theme.css:\n%.400s", theme)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	res, err := MakeAuth(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SPA != "vue" || len(res.SPAManual) != 0 || !slices.Contains(res.Created, "frontend/src/pages/Auth/TwoFactor.vue") ||
+		!slices.Contains(res.Created, "frontend/src/components/AuthGate.vue") || !slices.Contains(res.Created, "locales/en/spa-auth.yaml") {
+		t.Errorf("make:auth: %+v", res)
+	}
+	if main := read(t, filepath.Join(dir, "frontend", "src", "main.ts")); !strings.Contains(main, "guardRoutes(router)\ncreateApp(App).use(router).mount('#app')\n") ||
+		!strings.Contains(main, "import { guardRoutes } from './auth'\n") {
+		t.Errorf("main.ts:\n%s", main)
+	}
+	if app := read(t, filepath.Join(dir, "frontend", "src", "App.vue")); !strings.Contains(app, "    <AuthGate>\n      <RouterView />\n    </AuthGate>\n") ||
+		!strings.Contains(app, "import AuthGate from './components/AuthGate.vue'\n") {
+		t.Errorf("App.vue:\n%s", app)
+	}
+	router := filepath.Join(dir, "frontend", "src", "router.ts")
+	src := read(t, router)
+	if !strings.Contains(src, "      { path: 'account', component: Account, meta: { user: true } },\n") ||
+		!strings.Contains(src, "      { path: 'login', component: Login, meta: { guest: true } },\n") ||
+		!strings.Contains(src, "import TwoFactor from './pages/Auth/TwoFactor.vue'\n") {
+		t.Errorf("router.ts:\n%s", src)
+	}
+	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.vue")); !strings.Contains(layout, "        <AccountMenu />\n") ||
+		!strings.Contains(layout, "import AccountMenu from './components/AccountMenu.vue'\n") {
+		t.Errorf("Layout.vue:\n%s", layout)
+	}
+	cres, err := MakeCrud(dir, "Task", []string{"title:string", "done:bool"}, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cres.SPA != "vue" || len(cres.SPAManual) != 0 || !slices.Contains(cres.Created, "frontend/src/pages/Tasks/Index.vue") {
+		t.Errorf("make:crud: %+v", cres)
+	}
+	if layout := read(t, filepath.Join(dir, "frontend", "src", "Layout.vue")); !strings.Contains(layout,
+		"        <NavLink to=\"/\" :label=\"t('nav.home')\" />\n        <NavLink to=\"/tasks\" :label=\"t('tasks.title')\" />\n") {
+		t.Errorf("Layout.vue:\n%s", layout)
+	}
+	if src := read(t, router); !strings.Contains(src, "      { path: 'tasks/:id/edit', component: TasksForm },\n      { path: ':path(.*)*', component: NotFound },\n") ||
+		!strings.Contains(src, "import TasksShow from './pages/Tasks/Show.vue'\n") {
+		t.Errorf("router.ts:\n%s", src)
+	}
+	// An app's router.ts without NotFound's route: the routes and their
+	// imports are for the app to add.
+	src = read(t, router)
+	if err := os.WriteFile(router, []byte(strings.Replace(src, "component: NotFound }", "component: Missing }", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cres, err = MakeCrud(dir, "Label", []string{"name:string"}, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cres.SPAManual) != 1 || !strings.Contains(cres.SPAManual[0], "{ path: 'labels/:id', component: LabelsShow },") ||
+		!strings.Contains(cres.SPAManual[0], "import LabelsShow from './pages/Labels/Show.vue'") {
+		t.Errorf("make:crud: %+v", cres)
+	}
+}
+
 // The SPA's patches keep a Windows checkout's line endings, and leave a
 // file without the shape they look for to the app.
 func TestSPAPatches(t *testing.T) {
@@ -148,7 +250,7 @@ func TestSPAPatches(t *testing.T) {
 	}
 	manual, err := applySPAPatches(root, []spaPatch{
 		{"routes.tsx", "", func(s string) (string, bool) {
-			s, ok := addSPARoutes(s, "{ path: 'x', element: <X /> },")
+			s, ok := addSPARoutes(s, spaKits["react"].notFound, "{ path: 'x', element: <X /> },")
 			if !ok {
 				return "", false
 			}
@@ -197,5 +299,111 @@ func TestSPAWithRegister(t *testing.T) {
 	}
 	if len(res.Manual) != 1 || !strings.Contains(res.Manual[0], "`Messages: tr`") {
 		t.Errorf("manual: %q", res.Manual)
+	}
+}
+
+// A Vue SPA of the developer's own (vue-router, a src/router.ts without
+// the scaffold's comment) isn't the scaffold's: the generators leave it.
+func TestSPAFrameworkOwn(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "own")
+	if _, err := Create(Project{Dir: dir, Module: "example.com/own", DB: "sqlite", Stack: "api", Vite: "ts"}); err != nil {
+		t.Fatal(err)
+	}
+	pkg := filepath.Join(dir, "frontend", "package.json")
+	write(t, pkg, strings.Replace(read(t, pkg), `"dependencies": {`, `"dependencies": {
+    "vue-router": "^5.6.1",`, 1))
+	write(t, filepath.Join(dir, "frontend", "src", "router.ts"), "// my routes\nexport const routes = []\n")
+	if fw := SPAFramework(dir); fw != "" {
+		t.Errorf("SPAFramework of the app's own Vue SPA: %q", fw)
+	}
+}
+
+// Where a Vue SPA's main.ts and App.vue lost the shape make:auth looks
+// for, it says what to add; a Windows checkout's line endings stay.
+func TestSPAAuthVueManual(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "shop")
+	if _, err := Create(Project{Dir: dir, Module: "example.com/shop", DB: "sqlite", Replace: "../../..", Stack: "api", Frontend: "vue"}); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "frontend", "src")
+	main := filepath.Join(src, "main.ts")
+	write(t, main, strings.Replace(read(t, main), "createApp(App).use(router).mount('#app')", "const app = createApp(App)\napp.use(router)\napp.mount('#app')", 1))
+	app := filepath.Join(src, "App.vue")
+	write(t, app, strings.Replace(read(t, app), "<RouterView />", `<RouterView v-slot="{ Component }"><component :is="Component" /></RouterView>`, 1))
+	layout := filepath.Join(src, "Layout.vue")
+	write(t, layout, strings.ReplaceAll(read(t, layout), "\n", "\r\n"))
+	res, err := MakeAuth(dir, time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.SPAManual) != 2 || !strings.Contains(res.SPAManual[0], "guardRoutes(router)") || !strings.Contains(res.SPAManual[1], "<AuthGate>") {
+		t.Errorf("manual: %q", res.SPAManual)
+	}
+	if l := read(t, layout); !strings.Contains(l, "        <AccountMenu />\r\n") || strings.Contains(strings.ReplaceAll(l, "\r\n", ""), "\n") {
+		t.Errorf("Layout.vue:\n%q", l)
+	}
+	if r := read(t, filepath.Join(src, "router.ts")); !strings.Contains(r, "component: Login, meta: { guest: true }") {
+		t.Errorf("router.ts:\n%s", r)
+	}
+}
+
+// Every message key an SPA's templates use literally (t('…')) is in
+// their catalogs: the type check can't tell.
+func TestSPAMessageKeys(t *testing.T) {
+	keys := map[string]bool{}
+	var flatten func(prefix string, v any)
+	flatten = func(prefix string, v any) {
+		m, ok := v.(map[string]any)
+		if !ok {
+			keys[prefix] = true
+			return
+		}
+		if _, plural := m["other"]; plural {
+			keys[prefix] = true
+			return
+		}
+		for k, sub := range m {
+			flatten(strings.TrimPrefix(prefix+"."+k, "."), sub)
+		}
+	}
+	for _, f := range []string{"templates/spa-common/locales/spa.yaml.tmpl", "templates/auth/spa-common/locales/spa-auth.yaml.tmpl"} {
+		b, err := fs.ReadFile(templates, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v any
+		if err := yaml.Unmarshal(b, &v); err != nil {
+			t.Fatal(f, err)
+		}
+		flatten("", v)
+	}
+	used := regexp.MustCompile(`\bt\(\s*'([a-z_.]+)'`)
+	for _, dir := range []string{"templates/spa-common", "templates/spa-react", "templates/spa-vue", "templates/auth/spa-react", "templates/auth/spa-vue"} {
+		err := fs.WalkDir(templates, dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := fs.ReadFile(templates, p)
+			if err != nil {
+				return err
+			}
+			for line := range strings.Lines(string(b)) {
+				if l := strings.TrimSpace(line); strings.HasPrefix(l, "//") || strings.HasPrefix(l, "*") {
+					continue // a comment's example
+				}
+				for _, m := range used.FindAllStringSubmatch(line, -1) {
+					if !keys[m[1]] {
+						t.Errorf("%s: %q isn't in the catalogs", p, m[1])
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(keys) < 50 {
+		t.Errorf("only %d keys read", len(keys))
 	}
 }

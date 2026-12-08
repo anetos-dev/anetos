@@ -10,81 +10,279 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // SPAFramework returns the framework of an API project's single-page app
-// written by [AddSPA] ("react"), read from the project's files: the
-// SPA the app serves, React Router in its package.json and its route
-// table, src/routes.tsx. "" for an SPA without a framework or none.
+// written by [AddSPA] ("react", "vue"), read from the project's files:
+// the SPA the app serves, the framework's router in its package.json and
+// its route table (src/routes.tsx, src/router.ts) with the comment
+// AddSPA writes at its top, which says the generators add to it. "" for
+// an SPA without a framework, one of the developer's own, or none.
 func SPAFramework(root string) string {
 	if !ServesSPA(root) {
 		return ""
 	}
 	b, err := os.ReadFile(filepath.Join(root, "frontend", "package.json"))
-	if err != nil || !bytes.Contains(b, []byte(`"react-router"`)) {
+	if err != nil {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(root, "frontend", "src", "routes.tsx")); err != nil {
-		return ""
+	for _, fw := range SPAFrameworks {
+		k := spaKits[fw]
+		if !bytes.Contains(b, []byte(`"`+k.router+`"`)) {
+			continue
+		}
+		if r, err := os.ReadFile(filepath.Join(root, "frontend", filepath.FromSlash(k.routes))); err == nil && bytes.Contains(lf(r), []byte(routesMarker)) {
+			return fw
+		}
 	}
-	return "react"
+	return ""
 }
 
-// spaAuthRoutes are the account pages' routes, which make:auth adds to
-// the SPA's routes.tsx: the emails link to /reset-password and
-// /verify-email (AUTH_CLIENT_URL).
-const spaAuthRoutes = `{ path: 'login', element: <GuestOnly><Login /></GuestOnly> },
-{ path: 'register', element: <GuestOnly><Register /></GuestOnly> },
-{ path: 'forgot-password', element: <GuestOnly><ForgotPassword /></GuestOnly> },
-{ path: 'reset-password', element: <ResetPassword /> },
-{ path: 'verify-email', element: <VerifyEmail /> },
-{ path: 'account', element: <RequireUser><Account /></RequireUser> },
-{ path: 'account/two-factor', element: <RequireUser><TwoFactor /></RequireUser> },`
+// SPARoutes is the route table of an SPA in framework, relative to the
+// project (frontend/src/routes.tsx), where the generators add routes.
+func SPARoutes(framework string) string {
+	return "frontend/" + spaKits[framework].routes
+}
 
-var spaAuthImports = []string{
-	"import { GuestOnly, RequireUser } from './auth'",
-	"import Account from './pages/Auth/Account'",
-	"import ForgotPassword from './pages/Auth/ForgotPassword'",
-	"import Login from './pages/Auth/Login'",
-	"import Register from './pages/Auth/Register'",
-	"import ResetPassword from './pages/Auth/ResetPassword'",
-	"import TwoFactor from './pages/Auth/TwoFactor'",
-	"import VerifyEmail from './pages/Auth/VerifyEmail'",
+// routesMarker is in the comment at the top of the route table AddSPA
+// writes: the generators edit only an SPA that has it.
+const routesMarker = "go tool anetos make:crud and\n// make:auth add theirs"
+
+// spaKit is what differs between the SPA frameworks (design D401): the
+// files, and the lines the generators add to them.
+type spaKit struct {
+	name   string // React: for people
+	router string // react-router: the router package, in frontend/package.json
+	ext    string // .tsx: a page's file
+	// The files, relative to frontend: the entry, the route table the
+	// generators add routes to, the layout they add links to, and those
+	// the agent files name.
+	entry, routes, layout, form, i18n string
+	// ui are the Inertia stack's component templates the SPA takes,
+	// relative to templates/new/<framework>/frontend.
+	ui []string
+	// pageImport is the route table's import of a page (pages/Auth/Login).
+	pageImport func(name, path string) string
+	// route is a route of the table, with access "user" (a logged-in
+	// user's page), "guest" (a visitor's) or "".
+	route func(path, page, access string) string
+	// routed reports whether the route table has a route of page, however
+	// the app changed its access (<Login />, component: Login).
+	routed func(table, page string) bool
+	// authImports are the route table's imports make:auth adds besides
+	// its pages'.
+	authImports []string
+	// notFound is the route table's last route, which the generators put
+	// theirs before.
+	notFound *regexp.Regexp
+	// The layout: a NavLink line, which make:crud adds one after, its
+	// link to a list, and the comment make:auth puts AccountMenu in place
+	// of, with AccountMenu's import.
+	navLinkLine   *regexp.Regexp
+	navLink       func(to, key string) string
+	accountMarker *regexp.Regexp
+	accountMenu   string
+	accountImport string
+	// authEntry are make:auth's other changes: the login around the pages.
+	authEntry []spaPatch
+	// rawHTML is how the framework writes HTML unescaped.
+	rawHTML string
+}
+
+// spaKits are the SPA frameworks' kits, by framework ([SPAFrameworks]).
+var spaKits = map[string]spaKit{
+	"react": {
+		name: "React", router: "react-router", ext: ".tsx",
+		entry: "src/main.tsx", routes: "src/routes.tsx", layout: "src/Layout.tsx", form: "src/form.tsx", i18n: "src/i18n.tsx",
+		ui:         []string{"src/components/ui.tsx"},
+		pageImport: func(name, path string) string { return "import " + name + " from './pages/" + path + "'" },
+		route: func(path, page, access string) string {
+			el := "<" + page + " />"
+			switch access {
+			case "user":
+				el = "<RequireUser>" + el + "</RequireUser>"
+			case "guest":
+				el = "<GuestOnly>" + el + "</GuestOnly>"
+			}
+			return "{ path: '" + path + "', element: " + el + " },"
+		},
+		routed:        func(table, page string) bool { return strings.Contains(table, "<"+page+" />") },
+		authImports:   []string{"import { GuestOnly, RequireUser } from './auth'"},
+		notFound:      regexp.MustCompile(`(?m)^([ \t]*)\{ path: '\*', element: <NotFound /> \},?\n`),
+		navLinkLine:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="[^"]*" label=\{[^\n]*\} />\n`),
+		navLink:       func(to, key string) string { return "<NavLink to=\"" + to + "\" label={t('" + key + "')} />" },
+		accountMarker: regexp.MustCompile(`(?m)^([ \t]*)\{/\* The account's links \(go tool anetos make:auth adds them\)\. \*/\}\n`),
+		accountMenu:   "<AccountMenu />",
+		accountImport: "import AccountMenu from './components/AccountMenu'",
+		authEntry: []spaPatch{
+			{"frontend/src/main.tsx", "frontend/src/main.tsx: put the router in the login, `<AuthProvider><RouterProvider router={router} /></AuthProvider>`, inside the I18nProvider (import { AuthProvider } from './auth')",
+				func(s string) (string, bool) {
+					if strings.Contains(s, "<AuthProvider>") {
+						return s, true
+					}
+					m := routerProviderLine.FindStringSubmatchIndex(s)
+					if m == nil {
+						return "", false
+					}
+					ind := s[m[2]:m[3]]
+					s = s[:m[0]] + ind + "<AuthProvider>\n" + ind + "  <RouterProvider router={router} />\n" + ind + "</AuthProvider>\n" + s[m[1]:]
+					return addTSImports(s, "import { AuthProvider } from './auth'")
+				}},
+		},
+		rawHTML: "dangerouslySetInnerHTML",
+	},
+	"vue": {
+		name: "Vue", router: "vue-router", ext: ".vue",
+		entry: "src/main.ts", routes: "src/router.ts", layout: "src/Layout.vue", form: "src/components/Form.vue", i18n: "src/i18n.ts",
+		ui:         vueUI,
+		pageImport: func(name, path string) string { return "import " + name + " from './pages/" + path + ".vue'" },
+		route: func(path, page, access string) string {
+			meta := ""
+			if access != "" {
+				meta = ", meta: { " + access + ": true }"
+			}
+			return "{ path: '" + path + "', component: " + page + meta + " },"
+		},
+		routed: func(table, page string) bool {
+			return strings.Contains(table, "component: "+page+",") || strings.Contains(table, "component: "+page+" }")
+		},
+		notFound:      regexp.MustCompile(`(?m)^([ \t]*)\{ path: ':path\(\.\*\)\*', component: NotFound \},?\n`),
+		navLinkLine:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="[^"]*" :label="t\('[^']*'\)" />\n`),
+		navLink:       func(to, key string) string { return "<NavLink to=\"" + to + "\" :label=\"t('" + key + "')\" />" },
+		accountMarker: regexp.MustCompile(`(?m)^([ \t]*)<!-- The account's links \(go tool anetos make:auth adds them\)\. -->\n`),
+		accountMenu:   "<AccountMenu />",
+		accountImport: "import AccountMenu from './components/AccountMenu.vue'",
+		authEntry: []spaPatch{
+			{"frontend/src/main.ts", "frontend/src/main.ts: guard the pages before the app uses the router, `guardRoutes(router)` (import { guardRoutes } from './auth')",
+				func(s string) (string, bool) {
+					if strings.Contains(s, "guardRoutes(router)") {
+						return s, true
+					}
+					m := vueMountLine.FindStringSubmatchIndex(s)
+					if m == nil {
+						return "", false
+					}
+					s = s[:m[0]] + s[m[2]:m[3]] + "guardRoutes(router)\n" + s[m[0]:]
+					return addTSImports(s, "import { guardRoutes } from './auth'")
+				}},
+			{"frontend/src/App.vue", "frontend/src/App.vue: put the page in the login, `<AuthGate><RouterView /></AuthGate>` (import AuthGate from './components/AuthGate.vue')",
+				func(s string) (string, bool) {
+					if strings.Contains(s, "<AuthGate>") {
+						return s, true
+					}
+					all := vueRouterView.FindAllStringSubmatchIndex(s, -1)
+					if len(all) != 1 {
+						return "", false
+					}
+					m := all[0]
+					ind := s[m[2]:m[3]]
+					s = s[:m[0]] + ind + "<AuthGate>\n" + ind + "  <RouterView />\n" + ind + "</AuthGate>\n" + s[m[1]:]
+					return addTSImports(s, "import AuthGate from './components/AuthGate.vue'")
+				}},
+		},
+		rawHTML: "v-html",
+	},
+}
+
+// uiDir is the SPA's components, as the agent files name them: a file
+// (src/components/ui.tsx), or a folder of them (src/components/ui/).
+func (k spaKit) uiDir() string {
+	if len(k.ui) == 1 {
+		return k.ui[0]
+	}
+	return path.Dir(k.ui[0]) + "/"
+}
+
+// vueUI are the Vue stack's components the Vue SPA takes: all but
+// PostButton, which sends a request with Inertia.
+var vueUI = func() []string {
+	var ui []string
+	for _, n := range []string{"Actions", "ActionsCell", "AuthCard", "Badge", "Button", "Card", "CardHeader", "Checkbox", "Cluster",
+		"Detail", "Details", "Empty", "Field", "Flash", "Input", "LinkButton", "Multiline", "Narrow", "Note", "PageHeader",
+		"Pagination", "Select", "SROnly", "Stack", "Table", "Textarea"} {
+		ui = append(ui, "src/components/ui/"+n+".vue")
+	}
+	return append(ui, "src/components/ui/index.ts", "src/components/ui/look.ts")
+}()
+
+// vueMountLine is the Vue SPA's main.ts line that mounts the app, which
+// make:auth's guardRoutes goes before.
+var vueMountLine = regexp.MustCompile(`(?m)^([ \t]*)createApp\(App\)\.use\(router\)\.mount\('#app'\)\n`)
+
+// vueRouterView is App.vue's view of the pages, which make:auth puts in
+// AuthGate.
+var vueRouterView = regexp.MustCompile(`(?m)^([ \t]*)<RouterView />\n`)
+
+// spaAuthPages are make:auth's pages in an SPA, with their paths and who
+// may see them: the emails link to /reset-password and /verify-email
+// (AUTH_CLIENT_URL).
+var spaAuthPages = []struct{ path, page, access string }{
+	{"login", "Login", "guest"},
+	{"register", "Register", "guest"},
+	{"forgot-password", "ForgotPassword", "guest"},
+	{"reset-password", "ResetPassword", ""},
+	{"verify-email", "VerifyEmail", ""},
+	{"account", "Account", "user"},
+	{"account/two-factor", "TwoFactor", "user"},
+}
+
+// authRoutes are the account pages' routes, which make:auth adds to the
+// route table, and their imports.
+func (k spaKit) authRoutes() (routes string, imports []string) {
+	var r []string
+	imports = slices.Clone(k.authImports)
+	for _, p := range spaAuthPages {
+		r = append(r, k.route(p.path, p.page, p.access))
+	}
+	var pages []string
+	for _, p := range spaAuthPages {
+		pages = append(pages, k.pageImport(p.page, "Auth/"+p.page))
+	}
+	slices.Sort(pages)
+	return strings.Join(r, "\n"), append(imports, pages...)
 }
 
 // spaAuthFiles are make:auth's pages for an SPA in framework:
-// templates/auth/spa-<framework>, for frontend/src (its locales/ for
-// locales/en).
+// templates/auth/spa-common's text and templates/auth/spa-<framework>'s
+// pages, for frontend/src (locales/ for locales/en).
 func spaAuthFiles(framework string) ([]file, error) {
-	dir := "templates/auth/spa-" + framework
 	var files []file
-	err := fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
-		if err != nil || de.IsDir() {
-			return err
-		}
-		rel := strings.TrimSuffix(strings.TrimPrefix(src, dir+"/"), ".tmpl")
-		b, err := render(src, "", projectData{SPA: true, Framework: framework})
+	for _, dir := range []string{"templates/auth/spa-common", "templates/auth/spa-" + framework} {
+		err := fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
+			if err != nil || de.IsDir() {
+				return err
+			}
+			rel := strings.TrimSuffix(strings.TrimPrefix(src, dir+"/"), ".tmpl")
+			b, err := render(src, "", projectData{SPA: true, Framework: framework})
+			if err != nil {
+				return err
+			}
+			to := path.Join("frontend", "src", rel)
+			if l, ok := strings.CutPrefix(rel, "locales/"); ok {
+				to = path.Join("locales", "en", l)
+			}
+			files = append(files, file{to, b})
+			return nil
+		})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		to := path.Join("frontend", "src", rel)
-		if l, ok := strings.CutPrefix(rel, "locales/"); ok {
-			to = path.Join("locales", "en", l)
-		}
-		files = append(files, file{to, b})
-		return nil
-	})
-	return files, err
+	}
+	return files, nil
 }
 
 // addSPAAuth writes make:auth's pages into the API project's SPA in
-// framework (design D394): [spaAuthFiles], then puts the pages in the
-// app: AuthProvider around the router in src/main.tsx, their routes in
-// src/routes.tsx, AccountMenu in the Layout's header. It returns the
-// files it wrote and, for a file whose shape it doesn't find (the app's
-// own edits), what to add by hand. A file in the way writes nothing.
+// framework (design D394, D399): [spaAuthFiles], then puts the pages in
+// the app: the login around them (the kit's authEntry: React's
+// AuthProvider in src/main.tsx; Vue's guard in src/main.ts and AuthGate
+// in src/App.vue), their routes in the route table, AccountMenu in the
+// Layout's header. It returns the files it wrote and, for a file whose
+// shape it doesn't find (the app's own edits), what to add by hand. A
+// file in the way writes nothing.
 func addSPAAuth(root, framework string) (created, manual []string, err error) {
+	k := spaKits[framework]
 	files, err := spaAuthFiles(framework)
 	if err != nil {
 		return nil, nil, err
@@ -98,64 +296,45 @@ func addSPAAuth(root, framework string) (created, manual []string, err error) {
 		}
 		created = append(created, f.rel)
 	}
-	patches := []spaPatch{
-		{"frontend/src/main.tsx", "frontend/src/main.tsx: put the router in the login, `<AuthProvider><RouterProvider router={router} /></AuthProvider>`, inside the I18nProvider (import { AuthProvider } from './auth')",
+	routes, imports := k.authRoutes()
+	patches := append(slices.Clone(k.authEntry),
+		spaPatch{"frontend/" + k.routes, "frontend/" + k.routes + ": the account pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
 			func(s string) (string, bool) {
-				if strings.Contains(s, "<AuthProvider>") {
+				if k.routed(s, spaAuthPages[0].page) {
 					return s, true
 				}
-				m := routerProviderLine.FindStringSubmatchIndex(s)
-				if m == nil {
-					return "", false
-				}
-				ind := s[m[2]:m[3]]
-				s = s[:m[0]] + ind + "<AuthProvider>\n" + ind + "  <RouterProvider router={router} />\n" + ind + "</AuthProvider>\n" + s[m[1]:]
-				return addTSImports(s, "import { AuthProvider } from './auth'")
-			}},
-		{"frontend/src/routes.tsx", "frontend/src/routes.tsx: the account pages' routes, before NotFound's:\n" + spaAuthRoutes + "\nwith their imports:\n" + strings.Join(spaAuthImports, "\n"),
-			func(s string) (string, bool) {
-				if strings.Contains(s, "<Login />") {
-					return s, true
-				}
-				s, ok := addSPARoutes(s, spaAuthRoutes)
+				s, ok := addSPARoutes(s, k.notFound, routes)
 				if !ok {
 					return "", false
 				}
-				return addTSImports(s, spaAuthImports...)
+				return addTSImports(s, imports...)
 			}},
-		{"frontend/src/Layout.tsx", "frontend/src/Layout.tsx: <AccountMenu /> in the header (import AccountMenu from './components/AccountMenu')",
+		spaPatch{"frontend/" + k.layout, "frontend/" + k.layout + ": " + k.accountMenu + " in the header (" + k.accountImport + ")",
 			func(s string) (string, bool) {
 				if strings.Contains(s, "<AccountMenu") {
 					return s, true
 				}
-				m := accountMenuMarker.FindStringSubmatchIndex(s)
+				m := k.accountMarker.FindStringSubmatchIndex(s)
 				if m == nil {
 					return "", false
 				}
-				s = s[:m[0]] + s[m[2]:m[3]] + "<AccountMenu />\n" + s[m[1]:]
-				return addTSImports(s, "import AccountMenu from './components/AccountMenu'")
+				s = s[:m[0]] + s[m[2]:m[3]] + k.accountMenu + "\n" + s[m[1]:]
+				return addTSImports(s, k.accountImport)
 			}},
-	}
+	)
 	manual, err = applySPAPatches(root, patches)
 	return created, manual, err
 }
 
-// routerProviderLine is main.tsx's router, which AuthProvider goes around.
+// routerProviderLine is React's main.tsx's router, which AuthProvider
+// goes around.
 var routerProviderLine = regexp.MustCompile(`(?m)^([ \t]*)<RouterProvider router=\{router\} />\n`)
 
-// accountMenuMarker is the comment anetos new leaves in the Layout's
-// header where AccountMenu goes.
-var accountMenuMarker = regexp.MustCompile(`(?m)^([ \t]*)\{/\* The account's links \(go tool anetos make:auth adds them\)\. \*/\}\n`)
-
-// notFoundRoute is routes.tsx's last route, which generators add theirs
-// before.
-var notFoundRoute = regexp.MustCompile(`(?m)^([ \t]*)\{ path: '\*', element: <NotFound /> \},?\n`)
-
-// addSPARoutes puts routes (lines of route objects) before routes.tsx's
-// NotFound route, indented as it is.
-func addSPARoutes(s, routes string) (string, bool) {
-	m := notFoundRoute.FindStringSubmatchIndex(s)
-	if m == nil || len(notFoundRoute.FindAllStringIndex(s, -1)) != 1 {
+// addSPARoutes puts routes (lines of route objects) before the route
+// table's NotFound route (notFound), indented as it is.
+func addSPARoutes(s string, notFound *regexp.Regexp, routes string) (string, bool) {
+	m := notFound.FindStringSubmatchIndex(s)
+	if m == nil || len(notFound.FindAllStringIndex(s, -1)) != 1 {
 		return "", false
 	}
 	ind := s[m[2]:m[3]]
@@ -166,7 +345,8 @@ func addSPARoutes(s, routes string) (string, bool) {
 	return s[:m[0]] + b.String() + s[m[0]:], true
 }
 
-// lastImport is a TypeScript file's last one-line import.
+// lastImport is a TypeScript file's last one-line import (a Vue
+// component's are in its script).
 var lastImport = regexp.MustCompile(`(?m)^import [^\n]* from '[^'\n]+'\n`)
 
 // addTSImports adds import lines after a TypeScript file's last import,
@@ -187,35 +367,36 @@ func addTSImports(s string, imports ...string) (string, bool) {
 }
 
 // addSPAPages puts make:crud's pages in the API project's SPA (design
-// D395): their routes in src/routes.tsx, before NotFound's, and a link
+// D395): their routes in the route table, before NotFound's, and a link
 // to the list after the Layout's header's last NavLink. It returns what
 // to add by hand where it doesn't find the files' shape.
 func addSPAPages(root string, d crudData) ([]string, error) {
+	k := spaKits[d.Framework]
 	routes := strings.Join([]string{
-		"{ path: '" + d.Path + "', element: <" + d.Plural + "Index /> },",
-		"{ path: '" + d.Path + "/new', element: <" + d.Plural + "Form /> },",
-		"{ path: '" + d.Path + "/:id', element: <" + d.Plural + "Show /> },",
-		"{ path: '" + d.Path + "/:id/edit', element: <" + d.Plural + "Form /> },",
+		k.route(d.Path, d.Plural+"Index", ""),
+		k.route(d.Path+"/new", d.Plural+"Form", ""),
+		k.route(d.Path+"/:id", d.Plural+"Show", ""),
+		k.route(d.Path+"/:id/edit", d.Plural+"Form", ""),
 	}, "\n")
-	link := "<NavLink to=\"/" + d.Path + "\" label={t('" + d.Key + ".title')} />"
+	link := k.navLink("/"+d.Path, d.Key+".title")
 	imports := []string{
-		"import " + d.Plural + "Form from './pages/" + d.Plural + "/Form'",
-		"import " + d.Plural + "Index from './pages/" + d.Plural + "/Index'",
-		"import " + d.Plural + "Show from './pages/" + d.Plural + "/Show'",
+		k.pageImport(d.Plural+"Form", d.Plural+"/Form"),
+		k.pageImport(d.Plural+"Index", d.Plural+"/Index"),
+		k.pageImport(d.Plural+"Show", d.Plural+"/Show"),
 	}
 	patches := []spaPatch{
-		{"frontend/src/routes.tsx", "frontend/src/routes.tsx: the " + d.PluralW + " pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
+		{"frontend/" + k.routes, "frontend/" + k.routes + ": the " + d.PluralW + " pages' routes, before NotFound's:\n" + routes + "\nwith their imports:\n" + strings.Join(imports, "\n"),
 			func(s string) (string, bool) {
-				if strings.Contains(s, "<"+d.Plural+"Index />") {
+				if k.routed(s, d.Plural+"Index") {
 					return s, true
 				}
-				s, ok := addSPARoutes(s, routes)
+				s, ok := addSPARoutes(s, k.notFound, routes)
 				if !ok {
 					return "", false
 				}
 				return addTSImports(s, imports...)
 			}},
-		{"frontend/src/Layout.tsx", "frontend/src/Layout.tsx: a link to the list in the header's nav, " + link,
+		{"frontend/" + k.layout, "frontend/" + k.layout + ": a link to the list in the header's nav, " + link,
 			func(s string) (string, bool) {
 				if strings.Contains(s, link) {
 					return s, true
@@ -224,7 +405,7 @@ func addSPAPages(root string, d crudData) ([]string, error) {
 				if !ok {
 					return "", false
 				}
-				all := spaNavLinkLine.FindAllStringSubmatchIndex(header, -1)
+				all := k.navLinkLine.FindAllStringSubmatchIndex(header, -1)
 				if all == nil {
 					return "", false
 				}
@@ -234,9 +415,6 @@ func addSPAPages(root string, d crudData) ([]string, error) {
 	}
 	return applySPAPatches(root, patches)
 }
-
-// spaNavLinkLine is a line of the Layout's header with a NavLink.
-var spaNavLinkLine = regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="[^"]*" label=\{[^\n]*\} />\n`)
 
 // spaPatch is a change to a file of the SPA: patch returns the file
 // changed (or as it is, when it has the change), or false when it

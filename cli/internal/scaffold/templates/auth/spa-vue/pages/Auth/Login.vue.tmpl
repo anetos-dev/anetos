@@ -1,0 +1,72 @@
+<script setup lang="ts">
+// Auth/Login logs in with an email address and a password, then, for a
+// user with two-factor authentication, a code of their authenticator app
+// or a recovery code (anetos make:auth): yours to change. The session
+// holds the login between the two steps; once logged in, the user goes
+// on (loggedIn).
+import { ref } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
+import { api } from '../../api'
+import { loggedIn } from '../../auth'
+import Form from '../../components/Form.vue'
+import { Actions, AuthCard, Button, Field, Input, Note } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../title'
+import type { LoginResponse } from '../../types/api'
+
+const t = useT()
+const router = useRouter()
+const step = ref<'password' | 'code'>('password')
+useTitle(() => t(step.value === 'code' ? 'auth.challenge.title' : 'auth.login.title'))
+
+async function done(res: LoginResponse) {
+  // A token: the API took the page for another client, as its origin
+  // isn't in HTTP_SPA_ORIGINS.
+  if (res.token) throw new Error(t('auth.spa.token_answer'))
+  await loggedIn(router, res.user)
+}
+
+async function sendPassword(v: FormData) {
+  const res = await api.login({ email: text(v, 'email'), password: text(v, 'password') })
+  if (res.two_factor) step.value = 'code'
+  else await done(res)
+}
+
+async function sendCode(v: FormData) {
+  await done(await api.loginTwoFactor({ code: text(v, 'code') }))
+}
+</script>
+
+<template>
+  <AuthCard v-if="step === 'code'" :title="t('auth.challenge.title')">
+    <p>{{ t('auth.challenge.intro') }}</p>
+    <Form v-slot="{ errors, processing }" :send="sendCode">
+      <Field name="code" :label="t('auth.fields.code')" :error="errors.code">
+        <Input autocomplete="one-time-code" autofocus />
+      </Field>
+      <Actions>
+        <Button :disabled="processing">{{ t('auth.challenge.submit') }}</Button>
+        <!-- After 10 minutes, the API asks to log in again. -->
+        <Button type="button" variant="ghost" @click="step = 'password'">{{ t('auth.spa.start_over') }}</Button>
+      </Actions>
+    </Form>
+  </AuthCard>
+  <AuthCard v-else :title="t('auth.login.title')">
+    <Form v-slot="{ errors, processing }" :send="sendPassword">
+      <Field name="email" :label="t('auth.fields.email')" :error="errors.email">
+        <Input type="email" autocomplete="email" autofocus />
+      </Field>
+      <Field name="password" :label="t('auth.fields.password')" :error="errors.password">
+        <Input type="password" autocomplete="current-password" />
+      </Field>
+      <Actions>
+        <Button :disabled="processing">{{ t('auth.login.submit') }}</Button>
+        <RouterLink to="/forgot-password">{{ t('auth.forgot.title') }}</RouterLink>
+      </Actions>
+    </Form>
+    <Note>
+      {{ t('auth.login.no_account') }} <RouterLink to="/register">{{ t('auth.register.title') }}</RouterLink>
+    </Note>
+  </AuthCard>
+</template>

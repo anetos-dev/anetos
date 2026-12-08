@@ -534,7 +534,7 @@ func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, erro
 		Inertia: framework != "", Framework: framework, Ext: inertiaStacks[framework].ext,
 	}
 	if spa := SPAFramework(root); res.API && spa != "" {
-		d.SPA, d.Framework, d.Ext, d.Client = true, spa, inertiaStacks[spa].ext, lowerCamel(table)
+		d.SPA, d.Framework, d.Ext, d.Client = true, spa, spaKits[spa].ext, lowerCamel(table)
 	}
 	if d.Plural == model {
 		return res, fmt.Errorf("%s's plural is %s too: give a name whose plural differs, such as %sItem", model, d.Plural, model)

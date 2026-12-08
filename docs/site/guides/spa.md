@@ -33,20 +33,22 @@ see [The SPA elsewhere](#the-spa-elsewhere).
 
 ### 1. Add the SPA
 
-There are two kinds. **A React SPA** has its pages written for you, as
-the Inertia stacks' are (since v0.7): a new project has it with
-`--frontend=react`, an API project with `vite:install --frontend=react`:
+There are two kinds. **A React or Vue SPA** has its pages written for
+you, as the Inertia stacks' are (since v0.7): a new project has it with
+`--frontend=react` or `--frontend=vue`, an API project with
+`vite:install --frontend=react` (or `vue`):
 
 ```sh
 anetos new shop --stack=api --frontend=react
 ```
 
 Then `go tool anetos make:auth` writes its account pages and `go tool
-anetos make:crud` a model's pages. (`vite:install --frontend=react`
-writes the account pages if `make:auth` has run, but none for the
-models made before it: write those, or copy them from a scratch project
-where `make:crud` ran after.) It needs Node.js 22.22 or later
-(React Router 8). [The React SPA](#the-react-spa) says what it writes.
+anetos make:crud` a model's pages. (`vite:install --frontend` writes
+the account pages if `make:auth` has run, but none for the models made
+before it: write those, or copy them from a scratch project where
+`make:crud` ran after.) React's needs Node.js 22.22 or later (React
+Router 8), Vue's 20.19 or 22.12 or later. [The React SPA](#the-react-spa)
+says what it writes; [the Vue SPA](#the-vue-spa), how Vue's differs.
 
 **A plain SPA**, without a framework, is the place to start one of your
 own (another framework, or none). In an API project, after `make:auth`
@@ -316,11 +318,61 @@ create and edit, and delete pages on the API's endpoints, their routes
 and a link in the header; their text is in `locales/en/notes.yaml`. The
 endpoints are open to every client until you put them behind the
 login, as [Build an API](../getting-started/build-an-api.md) shows;
-wrap their routes in `RequireUser` then.
+wrap their routes in `RequireUser` then (in Vue, `meta: { user: true }`).
 
 What `make:auth` and `make:crud` change in `main.tsx`, `routes.tsx` and
 `Layout.tsx` they find by the shape `anetos new` wrote; where your
 changes moved it, they say what to add by hand.
+
+## The Vue SPA
+
+`--frontend=vue` writes the same app in Vue (single-file components in
+TypeScript, checked by `vue-tsc`), with [Vue Router](https://router.vuejs.org).
+Its pages, their text (the same keys, so one translation serves both)
+and what the generators add are React's; the files differ:
+
+| File | What it holds |
+|---|---|
+| `frontend/src/main.ts` | The entry: starts loading the language, then mounts `App.vue` with the router; after `make:auth`, `guardRoutes(router)` first |
+| `frontend/src/App.vue` | The root: nothing until the language's messages load, then the page (after `make:auth`, inside `AuthGate`) |
+| `frontend/src/router.ts` | The pages by path, inside the `Layout`: `make:auth` and `make:crud` add theirs before `NotFound`'s catch-all, the last |
+| `frontend/src/Layout.vue` | The header, a page's notice, the page, and the footer's language switcher |
+| `frontend/src/components/ui/`, `theme.css` | The vue stack's components, a component a file, with Vue Router's links |
+| `frontend/src/components/Form.vue`, `form.ts` | `Form`: calls the API with its fields' values and gives its slot the API's errors by field (`v-slot="{ errors, processing }"`); `text(values, name)` |
+| `frontend/src/i18n.ts` | The language and `useT()`, `useI18n()`, `useFormat()` |
+| `frontend/src/notice.ts`, `title.ts` | `useNotice()`: a message for this page or the next (`show(t('notes.deleted'), '/notes')`); `useTitle(() => …)`: the browser's title |
+
+A page fetches what it shows with the client, again when what it
+depends on changes (here, the page's language, which the API's text
+follows):
+
+```vue
+<script setup lang="ts">
+// illustrative: a page of your own, routed in router.ts
+const t = useT()
+const { locale } = useI18n()
+const page = ref<PageNoteResponse>()
+useTitle(() => t('notes.archive'))
+watch(
+  locale,
+  async () => {
+    page.value = await api.notes.index({ sort: '-updated_at' })
+  },
+  { immediate: true },
+)
+</script>
+```
+
+**Accounts.** A route's `meta` says who may see it: `meta: { user: true }`
+for a logged-in user's page (a visitor logs in, then comes back),
+`meta: { guest: true }` for a visitor's (a logged-in user goes to the
+account). `guardRoutes` (in `src/auth.ts`) checks it before each page,
+once the API has said who is logged in; `useAuth()` gives the user.
+Put `make:crud`'s routes behind the login with `meta: { user: true }`.
+
+What `make:auth` and `make:crud` change in `main.ts`, `App.vue`,
+`router.ts` and `Layout.vue` they find by the shape `anetos new` wrote;
+where your changes moved it, they say what to add by hand.
 
 ## The SPA elsewhere
 

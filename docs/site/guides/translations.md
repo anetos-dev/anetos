@@ -168,7 +168,7 @@ message is an object of its forms (`{"one": "{count} post", "other":
 rules; the framework's own messages and lists are left out (since
 v0.6). The react, vue and svelte stacks send them once per language, as a shared prop.
 
-A [React SPA](spa.md#the-react-spa) (`--frontend=react`, since v0.7) has
+A [React or Vue SPA](spa.md#the-react-spa) (`--frontend`, since v0.7) has
 no request to send them with: `go run . types` writes the catalogs into
 the frontend, `messages.ts` and a JSON file per locale
 ([`typescript.Config.Messages`](../reference/typescript.md#messagests)),

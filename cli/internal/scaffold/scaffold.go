@@ -107,6 +107,7 @@ const (
 	VueVersion          = "3.5.44"
 	VuePluginVersion    = "6.0.10"
 	VueTscVersion       = "3.3.13"
+	VueRouterVersion    = "5.6.1"
 	SvelteVersion       = "5.57.2"
 	SveltePluginVersion = "7.3.1"
 	SvelteCheckVersion  = "4.7.6"
@@ -140,13 +141,13 @@ type projectData struct {
 	Web, API, Inertia                    bool
 	Framework, FrameworkName, Ext, Entry string
 	// SPA is set for an API project's single-page app in Framework
-	// (AddSPA), whose entry is src/main.tsx; Auth when the project has
-	// make:auth's routes.
+	// (AddSPA), whose entry is Entry (src/main.tsx); Auth when the
+	// project has make:auth's routes.
 	SPA, Auth bool
 	// The frontend's packages' versions, for package.json.
 	ViteVersion, TypeScriptVersion, InertiaVersion                  string
 	ReactVersion, ReactTypesVersion, ReactPluginVersion             string
-	ReactRouterVersion                                              string
+	ReactRouterVersion, VueRouterVersion                            string
 	VueVersion, VuePluginVersion, VueTscVersion, TypeScript6Version string
 	SvelteVersion, SveltePluginVersion, SvelteCheckVersion          string
 	Kit                                                             string // the design kit, for the web stack

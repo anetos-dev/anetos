@@ -1,0 +1,22 @@
+<script setup lang="ts">
+// AuthGate shows the pages (its slot: App.vue's RouterView, anetos
+// make:auth) once the API has said who is logged in, or why it couldn't.
+import { loadUser, useAuth } from '../auth'
+import { useT } from '../i18n'
+import { Button, Flash, Narrow } from './ui'
+
+const t = useT()
+const { user, failure } = useAuth()
+void loadUser()
+const reload = () => location.reload()
+</script>
+
+<template>
+  <main v-if="failure" class="container">
+    <Narrow>
+      <Flash tone="error">{{ t('auth.spa.api_down', { error: failure }) }}</Flash>
+      <Button type="button" @click="reload">{{ t('auth.spa.retry') }}</Button>
+    </Narrow>
+  </main>
+  <slot v-else-if="user !== undefined" />
+</template>

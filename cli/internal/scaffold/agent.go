@@ -80,8 +80,8 @@ type AgentProject struct {
 	// Framework is an Inertia stack's framework ("react";
 	// [InertiaFramework]), whose components are the pages.
 	Framework string
-	// SPA is the framework of an API project's single-page app ("react";
-	// [SPAFramework]). Since v0.7.
+	// SPA is the framework of an API project's single-page app ("react",
+	// "vue"; [SPAFramework]). Since v0.7.
 	SPA string
 }
 
@@ -96,10 +96,16 @@ type agentData struct {
 	// unescaped (dangerouslySetInnerHTML).
 	Inertia                                    bool
 	Framework, FrameworkName, Ext, UI, RawHTML string
-	// SPA is set for an API project's single-page app in React (AddSPA).
-	SPA       bool
-	Skills    []skill
-	SkillDirs []string
+	// SPA is set for an API project's single-page app (AddSPA) in
+	// SPAName (React), whose pages end with SPAExt (.tsx), and whose
+	// files the agent files name: the components (SPAUI), the route
+	// table, the layout, the form, the text, and how the framework writes
+	// HTML unescaped.
+	SPA                                                   bool
+	SPAName, SPAExt, SPAUI, SPARoutes, SPALayout, SPAForm string
+	SPAI18n, SPARawHTML                                   string
+	Skills                                                []skill
+	SkillDirs                                             []string
 }
 
 var kitSentences = map[string]string{
@@ -127,6 +133,11 @@ func (p AgentProject) data(agents []string) agentData {
 		Web: p.Stack != "api", API: p.Stack == "api", HasUI: p.HasUI && p.Stack != "api", Frontend: p.Frontend,
 		SPA:       p.Stack == "api" && p.SPA != "",
 		SkillDirs: skillDirs(agents),
+	}
+	if d.SPA {
+		k := spaKits[p.SPA]
+		d.SPAName, d.SPAExt, d.SPAUI, d.SPARoutes, d.SPALayout = k.name, k.ext, k.uiDir(), k.routes, k.layout
+		d.SPAForm, d.SPAI18n, d.SPARawHTML = k.form, k.i18n, k.rawHTML
 	}
 	switch {
 	case p.Framework != "" && d.Web:

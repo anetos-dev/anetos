@@ -53,7 +53,7 @@ type ViteResult struct {
 
 // SPAFrameworks are the frameworks [AddSPA] writes a single-page app in
 // (anetos new --frontend, vite:install --frontend).
-var SPAFrameworks = []string{"react"}
+var SPAFrameworks = []string{"react", "vue"}
 
 // ErrNotAPI is AddSPA's error for a project that isn't an API project.
 var ErrNotAPI = errors.New("a single-page app in a framework is for an API project (--stack=api)")
@@ -190,11 +190,14 @@ func addFrontend(root, lang, framework string) (ViteResult, error) {
 		}
 		if err == nil {
 			var fw []file
+			k := spaKits[framework]
 			fw, err = spaFiles(framework, projectData{
 				Title: d.Title, Image: d.Image, Module: d.Module, GoMinor: d.GoMinor, API: true,
-				SPA: true, Auth: d.Auth, Framework: framework, FrameworkName: "React", Ext: ".tsx", Entry: "src/main.tsx",
-				ViteVersion: ViteVersion, TypeScriptVersion: TypeScriptVersion, ReactVersion: ReactVersion,
-				ReactTypesVersion: ReactTypesVersion, ReactPluginVersion: ReactPluginVersion, ReactRouterVersion: ReactRouterVersion,
+				SPA: true, Auth: d.Auth, Framework: framework, FrameworkName: k.name, Ext: k.ext, Entry: k.entry,
+				ViteVersion: ViteVersion, TypeScriptVersion: TypeScriptVersion, TypeScript6Version: TypeScript6Version,
+				ReactVersion: ReactVersion, ReactTypesVersion: ReactTypesVersion, ReactPluginVersion: ReactPluginVersion,
+				ReactRouterVersion: ReactRouterVersion, VueVersion: VueVersion, VuePluginVersion: VuePluginVersion,
+				VueTscVersion: VueTscVersion, VueRouterVersion: VueRouterVersion,
 			})
 			files = append(files, fw...)
 		}
@@ -296,35 +299,40 @@ type file struct {
 }
 
 // spaFiles renders the single-page app of framework (AddSPA):
-// templates/spa-<framework> into frontend/ (its locales/ into the
-// project's locales/en), the framework's Inertia components (the stack's
+// templates/spa-common (the API's client, the app's CSS, the text) and
+// templates/spa-<framework> into frontend/ (locales/ into the project's
+// locales/en), the framework's Inertia components (the stack's
 // components/ui, with the router's links) and the starter theme.
 func spaFiles(framework string, d projectData) ([]file, error) {
 	var files []file
-	dir := "templates/spa-" + framework
-	err := fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
-		if err != nil || de.IsDir() {
-			return err
-		}
-		rel := strings.TrimSuffix(strings.TrimPrefix(src, dir+"/"), ".tmpl")
-		b, err := render(src, "", d)
+	for _, dir := range []string{"templates/spa-common", "templates/spa-" + framework} {
+		err := fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
+			if err != nil || de.IsDir() {
+				return err
+			}
+			rel := strings.TrimSuffix(strings.TrimPrefix(src, dir+"/"), ".tmpl")
+			b, err := render(src, "", d)
+			if err != nil {
+				return err
+			}
+			to := path.Join("frontend", rel)
+			if l, ok := strings.CutPrefix(rel, "locales/"); ok {
+				to = path.Join("locales", "en", l)
+			}
+			files = append(files, file{to, b})
+			return nil
+		})
 		if err != nil {
-			return err
+			return nil, err
 		}
-		to := path.Join("frontend", rel)
-		if l, ok := strings.CutPrefix(rel, "locales/"); ok {
-			to = path.Join("locales", "en", l)
-		}
-		files = append(files, file{to, b})
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	for _, f := range []struct{ src, to string }{
-		{"templates/new/" + framework + "/frontend/src/components/ui" + d.Ext + ".tmpl", "frontend/src/components/ui" + d.Ext},
-		{"templates/kits/anetos/public/static/app.css.tmpl", "frontend/src/theme.css"},
-	} {
+	type copied struct{ src, to string }
+	var copies []copied
+	for _, ui := range spaKits[framework].ui {
+		copies = append(copies, copied{"templates/new/" + framework + "/frontend/" + ui + ".tmpl", "frontend/" + ui})
+	}
+	copies = append(copies, copied{"templates/kits/anetos/public/static/app.css.tmpl", "frontend/src/theme.css"})
+	for _, f := range copies {
 		b, err := render(f.src, "", d)
 		if err != nil {
 			return nil, err

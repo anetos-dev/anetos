@@ -21,6 +21,7 @@ export default function Form() {
   const title = t(editing ? '[[.Key]].editing' : '[[.Key]].new')
   useTitle(title)
   useEffect(() => {
+    setFailure('')
     if (!editing) return
     let current = true // false once the URL asks for another one
     api.[[.Client]].show({ id: Number(id) }).then(
@@ -39,8 +40,10 @@ export default function Form() {
   }, [editing, id])
   if (editing && item === null) return <NotFound />
   if (editing && !item) return failure ? <Flash tone="error">{failure}</Flash> : null
+  // Its own form for each one (the key): the router keeps this page
+  // between new and edit, and a field keeps what was typed.
   return (
-    <Narrow>
+    <Narrow key={id ?? 'new'}>
       <h1>{title}</h1>
       <Card>
         <SendForm

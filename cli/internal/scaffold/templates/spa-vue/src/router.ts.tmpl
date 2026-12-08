@@ -1,0 +1,31 @@
+// The pages, by path, inside the Layout. go tool anetos make:crud and
+// make:auth add theirs before the last route, NotFound's, which takes
+// the paths no other does.
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import Layout from './Layout.vue'
+import { clearNotice } from './notice'
+import Home from './pages/Home.vue'
+import NotFound from './pages/NotFound.vue'
+
+export const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    component: Layout,
+    children: [
+      { path: '', component: Home },
+      { path: ':path(.*)*', component: NotFound },
+    ],
+  },
+]
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  // A new page starts at the top; back and forward return to where it was.
+  scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 },
+})
+
+// A page's notice (notice.ts) lasts until the next page.
+router.afterEach((_to, _from, failure) => {
+  if (!failure) clearNotice()
+})

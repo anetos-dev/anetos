@@ -1,0 +1,13 @@
+import { watchEffect } from 'vue'
+
+/**
+ * useTitle sets the browser's title: the page's, then the app's name.
+ * title is a function, so the title follows the page's language and
+ * data (useTitle(() => t('home.title'))).
+ */
+export function useTitle(title: () => string) {
+  watchEffect(() => {
+    const page = title()
+    document.title = page ? `${page} · [[.Title]]` : '[[.Title]]'
+  })
+}

@@ -1,14 +1,20 @@
 <script setup lang="ts">
 // Pagination links to the pages before and after a list's page.
-import { Link } from '@inertiajs/vue3'
+[[if .SPA]]import { RouterLink } from 'vue-router'[[else]]import { Link } from '@inertiajs/vue3'[[end]]
 
 defineProps<{ label: string; prev?: string; prevLabel: string; status?: string; next?: string; nextLabel: string }>()
 </script>
 
 <template>
   <nav class="pagination" :aria-label="label">
+[[- if .SPA]]
+    <RouterLink v-if="prev" :to="prev" rel="prev">{{ prevLabel }}</RouterLink>
+    <span v-if="status">{{ status }}</span>
+    <RouterLink v-if="next" :to="next" rel="next">{{ nextLabel }}</RouterLink>
+[[- else]]
     <Link v-if="prev" :href="prev" rel="prev">{{ prevLabel }}</Link>
     <span v-if="status">{{ status }}</span>
     <Link v-if="next" :href="next" rel="next">{{ nextLabel }}</Link>
+[[- end]]
   </nav>
 </template>

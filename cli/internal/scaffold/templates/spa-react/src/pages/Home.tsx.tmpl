@@ -31,7 +31,7 @@ export default function Home() {
   }, [locale])
   return (
     <>
-      <PageHeader title={t('home.welcome', { app: '[[.Title]]' })} lead={t('home.edit')} />
+      <PageHeader title={t('home.welcome', { app: '[[.Title]]' })} lead={t('home.edit', { file: 'frontend/src/pages/Home.tsx' })} />
       {welcome && <Flash tone="info">{welcome}</Flash>}
       {failure && <Flash tone="error">{failure}</Flash>}
       <Card title={t('home.next')}>

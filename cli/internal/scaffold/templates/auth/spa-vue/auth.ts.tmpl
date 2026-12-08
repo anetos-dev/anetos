@@ -1,0 +1,79 @@
+// The logged-in user (anetos make:auth): the API says who it is (the
+// session's user: GET /api/v1/me, a 401 for nobody), once, before the
+// first page; the pages' routes say who may see them (router.ts: meta
+// user, a logged-in user's page; meta guest, a visitor's), which
+// guardRoutes (main.ts) checks before each page.
+import { ref } from 'vue'
+import type { Router } from 'vue-router'
+import { api, errorText, isStatus } from './api'
+import type { UserResponse } from './types/api'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    // user: a logged-in user's page; a visitor logs in first, then
+    // comes back.
+    user?: boolean
+    // guest: a visitor's page (logging in, registering); a logged-in
+    // user goes to their account.
+    guest?: boolean
+  }
+}
+
+// The logged-in user, null for a visitor; undefined until the API says.
+const user = ref<UserResponse | null>()
+// Why the API couldn't say.
+const failure = ref('')
+let asked: Promise<void> | undefined
+
+/** loadUser asks the API who is logged in, the first time it's called. */
+export function loadUser(): Promise<void> {
+  asked ??= api.me().then(
+    (u) => {
+      user.value = u
+    },
+    (err: unknown) => {
+      if (isStatus(err, 401)) user.value = null
+      else failure.value = errorText(err)
+    },
+  )
+  return asked
+}
+
+/**
+ * useAuth returns the logged-in user (null for a visitor), why the API
+ * couldn't say who it is (failure), and setUser, which records a login,
+ * a logout (null) or a change.
+ */
+export function useAuth() {
+  return {
+    user,
+    failure,
+    setUser(u: UserResponse | null) {
+      user.value = u
+    },
+  }
+}
+
+/** guardRoutes checks each page's meta against the logged-in user. */
+export function guardRoutes(router: Router) {
+  router.beforeEach(async (to) => {
+    await loadUser()
+    if (to.meta.user && !user.value) {
+      // Back here after the login: the page's history state, which a
+      // link can't set. (A redirect keeps the visit's push or replace:
+      // Back still goes to the page before.)
+      return { path: '/login', state: { from: to.fullPath } }
+    }
+    if (to.meta.guest && user.value) return '/account'
+  })
+}
+
+/**
+ * loggedIn records the user a login or registration answered, and goes
+ * on: to the page the guard sent the visitor from, or their account.
+ */
+export async function loggedIn(router: Router, u: UserResponse | null | undefined) {
+  user.value = u ?? null
+  const from: unknown = window.history.state?.from
+  await router.replace(typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') ? from : '/account')
+}
