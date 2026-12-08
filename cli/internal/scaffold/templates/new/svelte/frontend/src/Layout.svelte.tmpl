@@ -1,7 +1,9 @@
 <script lang="ts">
   // Layout is every page's frame (createInertiaApp's layout in app.ts): the
-  // header with the app's links, the message a handler flashed, then the
-  // page (children). Its markup is components/ui's, styled by theme.css.
+  // header with the app's links, the message a handler flashed, the page
+  // (children), then the footer, with links to the page in the app's
+  // other languages once it has some. Its markup is components/ui's,
+  // styled by theme.css.
   import { Link, usePage } from '@inertiajs/svelte'
   import type { Snippet } from 'svelte'
   import NavLink from './components/NavLink.svelte'
@@ -44,5 +46,14 @@
 <footer class="site-footer">
   <div class="container">
     <p>{page.props.appName}</p>
+    {#if page.props.languages.length}
+      <!-- Plain links: a whole page load, as the URL may be another
+           origin's (APP_LOCALE_STRATEGY=subdomain). -->
+      <nav class="languages" aria-label={t('nav.languages')}>
+        {#each page.props.languages as l (l.locale)}
+          <a href={l.url} hreflang={l.locale} lang={l.locale}>{l.name}</a>
+        {/each}
+      </nav>
+    {/if}
   </div>
 </footer>

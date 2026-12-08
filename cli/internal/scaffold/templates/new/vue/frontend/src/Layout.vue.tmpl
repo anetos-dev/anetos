@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // Layout is every page's frame (createInertiaApp's layout in app.ts): the
-// header with the app's links, the message a handler flashed, then the
-// page (the slot). Its markup is components/ui's, styled by theme.css.
+// header with the app's links, the message a handler flashed, the page
+// (the slot), then the footer, with links to the page in the app's other
+// languages once it has some. Its markup is components/ui's, styled by
+// theme.css.
 import { Link, usePage } from '@inertiajs/vue3'
 import { watchEffect } from 'vue'
 import NavLink from './components/NavLink.vue'
@@ -39,6 +41,11 @@ watchEffect(() => {
   <footer class="site-footer">
     <div class="container">
       <p>{{ page.props.appName }}</p>
+      <!-- Plain links: a whole page load, as the URL may be another
+           origin's (APP_LOCALE_STRATEGY=subdomain). -->
+      <nav v-if="page.props.languages.length" class="languages" :aria-label="t('nav.languages')">
+        <a v-for="l in page.props.languages" :key="l.locale" :href="l.url" :hreflang="l.locale" :lang="l.locale">{{ l.name }}</a>
+      </nav>
     </div>
   </footer>
 </template>

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -1018,5 +1019,70 @@ func TestWithPages(t *testing.T) {
 	r2.Get("/b", func(c *web.Ctx) error { return b.Render(c, A{}) })
 	if rec := serve(r2, http.MethodGet, "/b", "X-Inertia", "true"); rec.Code != 200 {
 		t.Errorf("production: %d", rec.Code)
+	}
+}
+
+// A page's plain prop named as a shared one is warned of once, when New
+// runs in development and tests (listed pages, struct shared props) or
+// when it renders (a Props map); a Prop overrides on purpose, and
+// production says nothing.
+func TestHiddenSharedProp(t *testing.T) {
+	type Hides struct {
+		User  string               `json:"user"`
+		Title string               `json:"title"`
+		Name  inertia.Prop[string] `json:"appName"` // on purpose
+	}
+	hides := inertia.NewPage[Hides]("Hides")
+	shared := inertia.WithShared(func(*web.Ctx) (Shared, error) { return Shared{User: "ann", AppName: "blog"}, nil })
+	newApp := func(env string) (*anetos.App, *strings.Builder) {
+		var logs strings.Builder
+		app, err := anetos.New(anetos.WithSource(config.Map{"APP_NAME": "x", "APP_ENV": env, "APP_KEY": "base64:" + strings.Repeat("A", 43)}),
+			anetos.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = app.Close() })
+		return app, &logs
+	}
+
+	app, logs := newApp("testing")
+	in, err := inertia.New(app, root, inertia.WithPages(hides), shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(logs.String(), "takes the place of the shared prop"); got != 1 ||
+		!strings.Contains(logs.String(), "component=Hides prop=user") {
+		t.Errorf("at New, %d warnings:\n%s", got, logs)
+	}
+	// Rendering it says nothing more; a Props map is checked as it renders,
+	// once.
+	logs.Reset()
+	r := web.NewRouter(web.WithLogger(app.Logger()))
+	r.UseGlobal(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(w, req.WithContext(inertia.WithInertia(req.Context(), in)))
+		})
+	})
+	r.Get("/hides", func(c *web.Ctx) error { return hides.Render(c, Hides{User: "bob"}) })
+	r.Get("/map", func(c *web.Ctx) error { return inertia.Render(c, "Map", inertia.Props{"appName": "x", "fine": 1}) })
+	for range 2 {
+		for _, p := range []string{"/hides", "/map"} {
+			if rec := serve(r, http.MethodGet, p, "X-Inertia", "true"); rec.Code != 200 {
+				t.Fatalf("%s: %d %s", p, rec.Code, rec.Body)
+			}
+		}
+	}
+	if got := strings.Count(logs.String(), "takes the place of the shared prop"); got != 1 ||
+		!strings.Contains(logs.String(), "component=Map prop=appName") {
+		t.Errorf("rendering, %d warnings:\n%s", got, logs)
+	}
+
+	// In production: nothing.
+	prodApp, prodLogs := newApp("production")
+	if _, err := inertia.New(prodApp, root, inertia.WithPages(hides), shared); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(prodLogs.String(), "takes the place") {
+		t.Errorf("production warned:\n%s", prodLogs)
 	}
 }

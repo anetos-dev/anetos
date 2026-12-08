@@ -33,8 +33,10 @@ go tool anetos dev   # http://localhost:8080
 
 `anetos dev` runs the app and Vite, rebuilds the app when Go code
 changes, and updates the frontend's types (`go run . types`). Open the
-app's address: Vite runs on a free port of its own, which the app's
-pages load their scripts from.
+app's address, `http://localhost:8080`: the pages load their scripts,
+and the hot reload's connection, through it (`/build/`), which forwards
+them to Vite. Vite listens on `127.0.0.1` and a free port, which nothing
+needs to know ([Bundle JavaScript and CSS with Vite](vite.md#2-run-it)).
 
 ## Steps
 

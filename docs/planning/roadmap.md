@@ -738,6 +738,7 @@ Svelte SPA are the least predictable.
 | WP | Status |
 |---|---|
 | DEP1 Dependencies (#32) | ✅ Done 2026-12-08: Dependabot's bumps (`golang.org/x/crypto` v0.60.0, the MySQL driver v1.11.0, go-redis v9.24.1, `modernc.org/sqlite` v1.64.0, genai v1.80.0, openai-go v3.111.0, Google's auth v0.24.5, gofakes3 v1.4.0) with `examples/inertia` and `examples/spa` tidied |
+| L1 Readers' leftovers | ✅ Done 2026-12-08 (design D388–D390): a language switcher in every page stack's footer (`ui.LanguageSwitcher` and `ui.LocaleLinks` in the web stack's six kits, a `languages` shared prop in the react, svelte and vue stacks), shown once the app supports a second locale; `inertia.New` warns in development and tests of a page's plain prop named as a shared one; the Vite port stays free behind `anetos dev` (Samiul's choice) and the stack guides' sentence about it is corrected |
 
 ---
 
@@ -924,3 +925,4 @@ something, and we fix the API rather than add the hook.
 | 2026-10-28 | V3c (Inertia stack: Svelte) done, and CI's frontend job (design D379–D380) |
 | 2026-10-28 | SD1 (security docs) added and done, before V4 |
 | 2026-12-08 | v0.7 planned with Samiul (`v07-plan.md`): SPA scaffolds for API projects (`--frontend=`; Svelte on SvelteKit in SPA mode), the six CSS kits for the frontend stacks (from npm through Vite), the readers' leftovers; the work packages DEP1, L1, SP3, SP4a, SP4b, K5, E7, R7 in that order, exit criteria; organizations (#31) after v0.7. DEP1 (#32) done |
+| 2026-12-08 | L1 (the readers' leftovers) done (design D388–D390) |

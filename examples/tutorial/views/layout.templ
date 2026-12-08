@@ -12,8 +12,10 @@ import (
 )
 
 // Layout is the page shell: the header with the app's links, the flash
-// message, then the page, which passes its content as children. Its
-// markup is views/ui's components, styled by public/static/app.css.
+// message, then the page, which passes its content as children, and the
+// footer, with links to the page in the app's other languages once it
+// has some. Its markup is views/ui's components, styled by
+// public/static/app.css.
 templ Layout(title string) {
 	<!DOCTYPE html>
 	<html lang={ i18n.Locale(ctx) } dir={ i18n.Dir(ctx) }>
@@ -53,6 +55,7 @@ templ Layout(title string) {
 			}
 			@ui.Footer() {
 				<p>Tracker</p>
+				@ui.LanguageSwitcher(i18n.T(ctx, "nav.languages"))
 			}
 		</body>
 	</html>

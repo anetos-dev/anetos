@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A language switcher in every new project (L1): the layout's footer
+  links to the current page in each other language the app supports
+  (`APP_LOCALES`; by default every locale with a catalog), named in
+  itself, and shows nothing while the app has one. The web
+  stack's `views/ui` gains `LanguageSwitcher(label)`, styled by each CSS
+  framework, and `LocaleLinks(ctx)`; the react, svelte and vue stacks'
+  shared props gain `languages`, which their layouts link to (plain links,
+  so a subdomain's URL loads whole). The
+  catalog key `nav.languages` names it. Projects made before keep
+  theirs, or add one as the translations guide shows.
+- `web/inertia`: in development and tests, `inertia.New` logs a warning
+  for each listed page's prop named as a shared prop
+  (`inertia.WithShared`'s struct), which takes its place; for shared
+  props given as `inertia.Props`, the first render of such a page warns.
+  A page's `inertia.Prop` field is taken as an intended override, and
+  isn't warned of (L1).
+
 ### Changed
 - An Anetos built from this source reports `v0.7.0-dev`, and
   `plugins/postmark` works with Anetos v0.7 too (`Requires`:
@@ -14,6 +32,13 @@ All notable changes to this project are documented here. The format follows
   the examples (DEP1, Dependabot, #32): among them `golang.org/x/crypto`
   v0.60.0, the MySQL and Redis clients, `modernc.org/sqlite` v1.64.0 and
   the Gemini and OpenAI SDKs.
+
+### Fixed
+- The React, Svelte and Vue guides said the pages load their scripts
+  from Vite's own port under `anetos dev`; they load them through the
+  app's address, which forwards `/build/` to Vite. The Vite guide now
+  says Vite's port changes from run to run and how to run Vite yourself
+  (L1).
 
 ## [0.6.0] - 2026-12-08
 

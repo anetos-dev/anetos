@@ -228,6 +228,12 @@ func types(in *inertia.Inertia) typescript.Config {
 `vite.WithReactRefresh()` adds what React's hot reload needs in
 development; leave it out for Vue and Svelte.
 
+A page's prop takes the place of a shared prop of its name. In
+development and tests, `inertia.New` warns in the log about a listed
+page's field named as a shared one, unless the field is an
+`inertia.Prop`, the way to override a shared prop on purpose (left
+unset, it keeps the shared value). Since v0.7.
+
 ### 4. Declare the pages
 
 A page is declared once, at package level, with the Go type of its
@@ -458,7 +464,7 @@ func TestNotes(t *testing.T) {
 | The client shows a dialog with an HTML page | The response isn't Inertia's: a route outside the group with `inertia.Middleware`, or an error without `inertia.ErrorPages` | Put the page's route in the group, and set the error pages |
 | Every visit reloads the whole page | The asset version changes on each request, or the client sends another one | Leave the version to Vite's build (the default), or give `inertia.WithVersion` a value that changes only with the assets |
 | `inertia: NewPage("…"): … the prop name errors is Inertia's` | A prop named `errors` | Rename it: the page gets the validation errors there |
-| A shared prop has another value on one page (the layout's text, `<html lang>`) | A prop of the page has its name: the page's props take the place of the shared ones, without a warning | Rename one of them (the stacks' shared flash message is `notice`, not `status`, which the error page has). The generated pages' props: `page`, `item` (`make:crud`'s); `status`, `title`, `detail`, `requestId` (`Error`); `social`, `token`, `tokens`, `newToken`, `oldEmail`, `newEmail`, `on`, `started`, `secret`, `qr`, `recoveryCodes`, `recoveryCodesLeft`, and the settings page's `name`, `email`, `emailVerified`, `emailUrl`, `pendingEmail`, `hasPassword`, `locales`, `timeZones`, `localePreference`, `timeZonePreference`, `twoFactor`, `twoFactorOn`, `deleteUrl` (`make:auth`'s) |
+| A shared prop has another value on one page (the layout's text, `<html lang>`) | A prop of the page has its name: the page's props take the place of the shared ones. In development and tests the log says so when the app starts (`a page's prop takes the place of the shared prop of its name`, with the component and the prop), or when the page renders for shared props given as `inertia.Props` | Rename one of them, or, to override the shared prop on purpose, make the page's field an `inertia.Prop` (an unset one leaves the shared prop) (the stacks' shared flash message is `notice`, not `status`, which the error page has). The generated pages' props: `page`, `item` (`make:crud`'s); `status`, `title`, `detail`, `requestId` (`Error`); `social`, `token`, `tokens`, `newToken`, `oldEmail`, `newEmail`, `on`, `started`, `secret`, `qr`, `recoveryCodes`, `recoveryCodesLeft`, and the settings page's `name`, `email`, `emailVerified`, `emailUrl`, `pendingEmail`, `hasPassword`, `locales`, `timeZones`, `localePreference`, `timeZonePreference`, `twoFactor`, `twoFactorOn`, `deleteUrl` (`make:auth`'s) |
 
 ## Next steps
 

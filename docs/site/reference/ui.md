@@ -55,6 +55,7 @@ together.
 | `NavItem()` | a button, a form | An entry of a `Nav` or `NavEnd` that isn't a `NavLink`, such as the logout button. The starter theme writes the children alone; a framework wraps them as its menus need (`<li>`, `navbar-item`) |
 | `Main()` | the page | `<main class="container">` |
 | `Footer()` | its content | `<footer class="site-footer">` |
+| `LanguageSwitcher(label string)` | | `<nav class="languages">`, named `label` for screen readers: links to the current page in each other language the app supports (`LocaleLinks`; `APP_LOCALES`, by default every locale with a catalog), with `hreflang` and `lang`; nothing while it supports one. The layout's footer calls it with `nav.languages`. Since v0.7 |
 | `Flash(tone Tone)` | the message, and any buttons | `<div class="flash cluster …" role="status">` in the tone's color |
 
 ## A page's structure
@@ -146,6 +147,8 @@ In `views/ui/ui.go`, shared by every CSS framework.
 |---|---|
 | `ui.Option` | An option of a `Select`: `Value` (sent), `Label` (shown) |
 | `ui.Pages` | What `Pagination` shows: `Label` (the links' name for screen readers), `Status` (`"Page 2 of 5"`), `Prev` and `Next` (the URLs of the pages around it, `""` at the ends), `PrevLabel` and `NextLabel` (their links' text) |
+| `ui.LocaleLink` | The current page in another language: `Locale` (`"bn"`), `Name` (in itself, `"বাংলা"`, from `i18n.LanguageName`), `URL` (`web.LocaleURL`). Since v0.7 |
+| `ui.LocaleLinks(ctx)` | A `LocaleLink` for each supported locale but the request's (`APP_LOCALES`; by default every locale with a catalog), in their order; none when the app supports one. Since v0.7 |
 | `ui.PagesOf(ctx, page, label, status, prev, next)` | The `Pages` of a `db.Page[T]`, with those texts: `Prev` when `page.HasPrev()` (the last page when the page is past it), `Next` when `page.HasNext()`, built with `web.PageURL`, so the links keep the query's other parameters (a search, a filter) |
 
 ```templ
@@ -166,6 +169,7 @@ rendered for a request (`c.Render`, `web.Render`):
 | `Field`, `FieldError` | The field's validation message (`view.Errors`) |
 | `Input`, `Textarea`, `Select`, `Checkbox` | Whether their field failed validation: then `aria-invalid="true"`, which the theme shows with a red border, and `aria-describedby` naming the message |
 | `ui.PagesOf` | The request's URL, for the page links (`web.PageURL`) |
+| `LanguageSwitcher`, `ui.LocaleLinks` | The request's locale and URL, and the app's translator (`i18n.From`) |
 
 The others write only their arguments. Arguments made with
 `web.MustURL` need a request too: rendering a page outside one (with

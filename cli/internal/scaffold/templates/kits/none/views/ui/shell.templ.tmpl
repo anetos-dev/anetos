@@ -59,6 +59,19 @@ templ Footer() {
 	</footer>
 }
 
+// LanguageSwitcher links to the current page in each other language
+// the app supports (LocaleLinks), named label for screen readers: the
+// layout's footer calls it. It writes nothing while the app supports one.
+templ LanguageSwitcher(label string) {
+	if links := LocaleLinks(ctx); len(links) > 0 {
+		<nav aria-label={ label }>
+			for _, l := range links {
+				<a href={ l.URL } hreflang={ l.Locale } lang={ l.Locale }>{ l.Name }</a>
+			}
+		</nav>
+	}
+}
+
 // Flash is a message about what just happened, with any buttons beside
 // it (the tone is for CSS frameworks that color it).
 templ Flash(tone Tone) {

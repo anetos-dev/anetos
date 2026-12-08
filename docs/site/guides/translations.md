@@ -205,48 +205,68 @@ routes). Following one remembers the choice. A settings form can call
 session; `c.ForgetLocale()` drops them, back to the user's preference or
 the browser's language.
 
-In a react, svelte or vue project, the server gives the pages the links
-as a shared prop, in `app/handlers/pages.go`:
+A project made with `anetos new` has a switcher in its layout's footer
+(since v0.7): links to the current page in each other language the app
+supports (`APP_LOCALES`; by default every locale with a catalog, so
+`locale:add bn` is enough), each named in itself once its catalogs say
+so (`locale:add` writes `format.language`; until then, the locale's
+code), and nothing while the app supports one language. In the web stack,
+`views/layout.templ` calls `@ui.LanguageSwitcher(i18n.T(ctx,
+"nav.languages"))`, which each CSS framework's `views/ui` styles, and
+`ui.LocaleLinks(ctx)` gives the links to anything else that wants them.
+In a react, svelte or vue project, `app/handlers/pages.go`'s shared
+props carry them as `languages` (`localeLinks(c)`), which
+`frontend/src/Layout` links to with plain `<a>` links: a whole page
+load, since with `APP_LOCALE_STRATEGY=subdomain` the URL is another
+origin's, which Inertia's `Link` can't visit. The new page has the
+language's text and `<html lang>`. Translate the switcher's name, `nav.languages`, in
+each locale's `app.yaml`.
+
+A project made before v0.7 adds one by hand. In the web stack, links to
+`web.LocaleURL(ctx, l)` for each of `i18n.From(ctx).Supported()`, as
+above. In a react, svelte or vue project, a shared prop:
 
 ```go
 // illustrative: app/handlers/pages.go
-// In Shared: the current page in each supported language.
+// In Shared: the current page in each other supported language.
 Languages []LocaleLink `json:"languages"`
 
-// LocaleLink is the current page in a language.
+// LocaleLink is the current page in another language.
 type LocaleLink struct {
 	Locale string `json:"locale"`
 	Name   string `json:"name"`
 	URL    string `json:"url"`
 }
 
-// localeLinks are the current page in each supported language, named
-// in itself ("বাংলা"): SharedProps sets Languages: localeLinks(c).
+// localeLinks are the current page in each supported language but the
+// request's, named in itself ("বাংলা"): SharedProps sets Languages:
+// localeLinks(c).
 func localeLinks(c *web.Ctx) []LocaleLink {
-	var links []LocaleLink
+	current := i18n.Locale(c)
+	links := []LocaleLink{}
 	for _, l := range i18n.From(c).Supported() {
-		links = append(links, LocaleLink{Locale: l, Name: i18n.LanguageName(c, l), URL: web.LocaleURL(c, l)})
+		if u := web.LocaleURL(c, l); l != current && u != "" {
+			links = append(links, LocaleLink{Locale: l, Name: i18n.LanguageName(c, l), URL: u})
+		}
 	}
 	return links
 }
 ```
 
-and the layout links to them:
+and the layout links to them, with plain links (a whole page load):
 
 ```tsx
 // illustrative: frontend/src/Layout.tsx (React)
-const { languages, locale } = usePage().props
+const { languages } = usePage().props
 // …
-{languages.filter((l) => l.locale !== locale).map((l) => (
-  <Link key={l.locale} href={l.url} hrefLang={l.locale}>{l.name}</Link>
+{languages.map((l) => (
+  <a key={l.locale} href={l.url} hrefLang={l.locale} lang={l.locale}>{l.name}</a>
 ))}
 ```
 
-In Svelte, wrap each link in `{#key l.url}`: its `Link` keeps the href
-it was made with. Name the prop so no page has a prop of that name
-(`Auth/Settings` has `locales`): a page's prop takes the place of a
-shared one. The pages' catalogs follow the locale: the client gets the
-new language's text on the visit.
+Name the prop so no page has a prop of that name (`Auth/Settings` has
+`locales`): a page's prop takes the place of a shared one, which the log
+warns of in development.
 
 A locale matches itself or its nearest supported parent (`bn-BD` →
 `bn`), else a close regional variant (`fr-CH` → `fr-CA`).

@@ -1781,8 +1781,12 @@ in V3c):
   name, the session's `status` flash (as `notice`: a page's props take
   the place of shared ones of their names, and the error page has a
   `status`), the logged-in user (`null` until
-  `make:auth` patches `currentUser`), the locale and its direction, and
-  the page text (below), the last as a once prop.
+  `make:auth` patches `currentUser`), the locale and its direction, the
+  current page in the app's other languages (`languages`, which the
+  layout's footer links to, since v0.7: D390), and the page text
+  (below), the last as a once prop. In development and tests,
+  `inertia.New` warns of a listed page's plain prop named as a shared
+  one (D389).
 - **Page text** (D373): the pages' strings stay in the app's catalogs
   (`locales/<locale>/*.yaml`), with the web stack's keys;
   `i18n.Messages(ctx, "")` sends the request's locale's (with its
@@ -3777,6 +3781,9 @@ unless new information arrives), **Open**, **Superseded**.
 | D385 | v0.7 finishes the frontend work (Samiul, 2026-12-08): SPA scaffolds for API projects (`--frontend=react\|vue\|svelte`, D333's second half), CSS kits for the frontend stacks, and v0.6's readers' leftovers (a fixed Vite port, a warning for a page prop taking a shared prop's name, a locale switcher written by the stacks); organizations (#31) come after it, discussed first | Accepted | v0.6 left API projects with one example SPA and refused every kit but the starter theme in the frontend stacks "until v0.7". Samiul's own project hasn't chosen a stack, so organizations must work in all of them, which is easier once every stack is complete |
 | D386 | The SPAs reuse their framework's Inertia components (`components/ui`) and call the API through the generated client (TS1) with no query library; React's SPA routes with React Router, Vue's with Vue Router, Svelte's on SvelteKit in SPA mode (`ssr = false`, adapter-static with a fallback page, its build set for `//go:embed` and `vite.SPA`) | Accepted | Samiul's choice for Svelte (2026-12-08): SvelteKit is Svelte's official routing; the routers without it are small community packages, one marked not production-ready. Sharing the components keeps a page alike both ways and lets one kit style both; a query library is the app's choice, not the scaffold's |
 | D387 | The frontend stacks and their SPAs get all six kits of the web stack (`anetos`, `none`, `pico`, `bootstrap`, `bulma`, `tailwind`), their CSS from npm through Vite, pinned in `package.json` (Tailwind through `@tailwindcss/vite`); the web stack keeps its vendored files (D298) and Tailwind's standalone CLI (D301) | Accepted | Samiul's choices (2026-12-08). Parity with the web stack is what v0.6's refusal promised. These stacks already need Node and npm (D337), so the packages come the way their developers expect and Dependabot updates them; the vendoring kept the web stack Node-free, which doesn't apply here |
+| D388 | `anetos dev` keeps running Vite on a free port behind its `/build/` proxy (D343); the stack guides' sentence saying the pages load from Vite's port is corrected, and the Vite guide says how to run Vite yourself | Accepted | Samiul's choice (2026-12-08, L1): v0.6's readers asked for a fixed port, but what they ran into isn't recorded, and under `anetos dev` the browser never sees Vite's port (the page, its modules and the hot reload go through the app's address). A fixed port would collide between two projects and change nothing anyone sees; the misleading sentence was the likely cause |
+| D389 | In development and tests, `inertia.New` logs a warning for each listed page's plain prop named as a field of a `WithShared` struct; shared props given as `inertia.Props` are checked when a page renders; each page and prop is warned of once. A page's `inertia.Prop` field isn't warned of: it is the way to override a shared prop on purpose (unset, it keeps the shared value). Nothing fails | Accepted | Samiul's choice (2026-12-08, L1): a reader's page prop hid the shared `user` with no sign. The listed pages' and shared props' types are known at startup, so the warning comes before the page is opened; failing would contradict the documented rule that a page's prop wins |
+| D390 | Every page stack writes a language switcher in its layout's footer: the web stack's `views/ui` has `LanguageSwitcher(label)` in each kit's markup and `LocaleLinks(ctx)` in `ui.go`, the react, svelte and vue stacks a `languages` shared prop and its links in the layout; the links are the current page in each other supported locale (`APP_LOCALES`, by default every locale with a catalog; `web.LocaleURL`, named by `i18n.LanguageName`), plain `<a>` links in the Inertia layouts (a whole page load: with the subdomain strategy the URL is another origin's, which Inertia's client can't visit), and nothing shows while the app has one locale. The label is the app catalog's `nav.languages` | Accepted | Samiul's choice (2026-12-08, L1: all four stacks). The footer fits every kit without a header menu of each framework's; hiding it with one locale keeps a new app's look unchanged. Listing the other languages only keeps the frontends' markup free of a filter; the Inertia layouts' classes are the starter theme's until K5 |
 
 ---
 
@@ -3907,3 +3914,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-10-28 | V4a (the stacks' guides, the moves from templ, the concept page): §12.2 updated; D381 added |
 | 2026-10-28 | V4b (four docs-only readers and the audit): D382–D384 added |
 | 2026-12-08 | v0.7 planned (`v07-plan.md`): D385–D387 added |
+| 2026-12-08 | L1 (the v0.6 readers' leftovers): §12.2 updated; D388–D390 added |

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/web"
 )
 
@@ -92,3 +93,26 @@ func methodOverride(method string) string {
 
 // isGet reports whether a form's method is GET.
 func isGet(method string) bool { return strings.EqualFold(method, "GET") }
+
+// LocaleLink is the current page in another language: the locale ("bn"),
+// its name in itself ("বাংলা") and the page's URL in it.
+type LocaleLink struct {
+	Locale, Name, URL string
+}
+
+// LocaleLinks are the current page in each language the app supports
+// but the request's (APP_LOCALES; by default every locale with a
+// catalog), for LanguageSwitcher; none when it supports one. Following a link remembers the choice (web.LocaleURL).
+func LocaleLinks(ctx context.Context) []LocaleLink {
+	current := i18n.Locale(ctx)
+	var links []LocaleLink
+	for _, l := range i18n.From(ctx).Supported() {
+		if l == current {
+			continue
+		}
+		if u := web.LocaleURL(ctx, l); u != "" {
+			links = append(links, LocaleLink{Locale: l, Name: i18n.LanguageName(ctx, l), URL: u})
+		}
+	}
+	return links
+}

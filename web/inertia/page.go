@@ -429,6 +429,9 @@ func render(c *web.Ctx, status int, component string, pl *plan, props reflect.Va
 			switch {
 			case ok && s == unset: // an unset Prop leaves the shared one
 			case ok:
+				if !shared && entries[i].shared && s == nil && in.strict {
+					in.warnHidden(c.Logger(), component, name) // a Prop overrides on purpose
+				}
 				entries[i] = entry{name, val, s, shared}
 			default:
 				at[name] = len(entries)

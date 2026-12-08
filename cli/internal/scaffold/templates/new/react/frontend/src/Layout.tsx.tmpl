@@ -5,10 +5,12 @@ import { useT } from './i18n'
 import { route, setRoutePrefix, type PlainRouteName } from './types/routes'
 
 // Layout is every page's frame (createInertiaApp's layout in app.tsx):
-// the header with the app's links, the message a handler flashed, then
-// the page. Its markup is components/ui's, styled by theme.css.
+// the header with the app's links, the message a handler flashed, the
+// page, then the footer, with links to the page in the app's other
+// languages once it has some. Its markup is components/ui's, styled by
+// theme.css.
 export default function Layout({ children }: { children: ReactNode }) {
-  const { appName, routePrefix, notice, locale, dir } = usePage().props
+  const { appName, routePrefix, notice, locale, dir, languages } = usePage().props
   const t = useT()
   setRoutePrefix(routePrefix) // the locale's, for every route() below
   useEffect(() => {
@@ -37,6 +39,15 @@ export default function Layout({ children }: { children: ReactNode }) {
       <footer className="site-footer">
         <div className="container">
           <p>{appName}</p>
+          {/* Plain links: a whole page load, as the URL may be another
+              origin's (APP_LOCALE_STRATEGY=subdomain). */}
+          {languages.length > 0 && (
+            <nav className="languages" aria-label={t('nav.languages')}>
+              {languages.map((l) => (
+                <a key={l.locale} href={l.url} hrefLang={l.locale} lang={l.locale}>{l.name}</a>
+              ))}
+            </nav>
+          )}
         </div>
       </footer>
     </>

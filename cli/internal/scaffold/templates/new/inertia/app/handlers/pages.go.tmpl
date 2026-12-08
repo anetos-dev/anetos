@@ -47,10 +47,22 @@ type Shared struct {
 	Notice string `json:"notice"`
 	// User is the logged-in user, or null.
 	User *SharedUser `json:"user"`
+	// Languages are the current page in each other language the app
+	// supports (APP_LOCALES; by default every locale with a catalog),
+	// which the layout's footer links to; empty while it supports one.
+	Languages []LocaleLink `json:"languages"`
 	// Messages are the pages' text: the app's catalogs
 	// (locales/<locale>/*.yaml) in the request's locale, which t() reads.
 	// The client keeps them across visits, until the locale changes.
 	Messages inertia.Prop[map[string]any] `json:"messages"`
+}
+
+// LocaleLink is the current page in another language: the locale ("bn"),
+// its name in itself ("বাংলা") and the page's URL in it.
+type LocaleLink struct {
+	Locale string `json:"locale"`
+	Name   string `json:"name"`
+	URL    string `json:"url"`
 }
 
 // SharedUser is the logged-in user, as every page gets it.
@@ -76,10 +88,27 @@ func SharedProps(c *web.Ctx) (Shared, error) {
 		RoutePrefix: strings.TrimSuffix(web.LocalePath(c, "/"), "/"),
 		Notice:      view.Flash(c, "status"),
 		User:        u,
+		Languages:   localeLinks(c),
 		Messages: inertia.Once(func(ctx context.Context) (map[string]any, error) {
 			return i18n.Messages(ctx, ""), nil
 		}).OnceAs("messages:" + locale),
 	}, nil
+}
+
+// localeLinks are the current page in each language the app supports but
+// the request's; following one remembers the choice (web.LocaleURL).
+func localeLinks(c *web.Ctx) []LocaleLink {
+	current := i18n.Locale(c)
+	links := []LocaleLink{}
+	for _, l := range i18n.From(c).Supported() {
+		if l == current {
+			continue
+		}
+		if u := web.LocaleURL(c, l); u != "" {
+			links = append(links, LocaleLink{Locale: l, Name: i18n.LanguageName(c, l), URL: u})
+		}
+	}
+	return links
 }
 
 // timeZone is the IANA name of the request's time zone, or "" for Local,

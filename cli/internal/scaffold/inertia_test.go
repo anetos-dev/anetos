@@ -165,6 +165,17 @@ func TestCreateInertia(t *testing.T) {
 		if l := read(t, filepath.Join(dir, filepath.FromSlash(c.layout()))); !strings.Contains(l, c.marker) || !strings.Contains(l, c.navIndent+c.nav("home", "nav.home")+"\n") {
 			t.Errorf("%s:\n%s", c.layout(), l)
 		}
+		// The language switcher (design D390): the shared links, the
+		// footer's, and their name.
+		if l := read(t, filepath.Join(dir, filepath.FromSlash(c.layout()))); !strings.Contains(l, "t('nav.languages')") || !strings.Contains(l, `class="languages"`) && !strings.Contains(l, `className="languages"`) {
+			t.Errorf("%s has no language switcher:\n%s", c.layout(), l)
+		}
+		if p := read(t, filepath.Join(dir, "app", "handlers", "pages.go")); !strings.Contains(p, "Languages   []LocaleLink `json:\"languages\"`") && !strings.Contains(p, "Languages []LocaleLink `json:\"languages\"`") || !strings.Contains(p, "Languages:   localeLinks(c),") {
+			t.Errorf("pages.go shares no languages:\n%s", p)
+		}
+		if y := read(t, filepath.Join(dir, "locales", "en", "app.yaml")); !strings.Contains(y, `languages: "Languages"`) {
+			t.Errorf("app.yaml has no nav.languages:\n%s", y)
+		}
 		for _, f := range []string{"app/handlers/home.go", "app/handlers/pages.go", "locales/en/app.yaml"} {
 			if got := read(t, filepath.Join(dir, filepath.FromSlash(f))); !strings.Contains(got, c.ext) || strings.Contains(c.ext, ".vue") && strings.Contains(got, ".tsx") {
 				t.Errorf("%s doesn't name the stack's files:\n%s", f, got)

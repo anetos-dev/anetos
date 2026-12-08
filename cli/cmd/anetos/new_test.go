@@ -532,6 +532,28 @@ func TestNewProjectKits(t *testing.T) {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
+	// The layout's language switcher, with each kit below: links to the
+	// page in the other languages, none with one (design D390).
+	switcher := `package main
+
+import (
+	"testing"
+
+	"anetos.dev/anetos/anetostest"
+)
+
+func TestLanguageSwitcher(t *testing.T) {
+	two := anetostest.New(t, setup, anetostest.Env(map[string]string{"APP_LOCALES": "en,fr"}))
+	two.WithHeader("Accept", "text/html").Get("/").AssertOK().
+		AssertSee(` + "`" + `aria-label="Languages"` + "`" + `, ` + "`" + `href="/?locale=fr" hreflang="fr" lang="fr"` + "`" + `).
+		AssertDontSee(` + "`" + `hreflang="en"` + "`" + `)
+	one := anetostest.New(t, setup)
+	one.Get("/").AssertOK().AssertDontSee(` + "`" + `aria-label="Languages"` + "`" + `)
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "switcher_test.go"), []byte(switcher), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	goIn("test", "./...")
 	if os.Getenv("ANETOS_TEST_TAILWIND") != "1" {
 		t.Setenv("ANETOS_TAILWIND", filepath.Join(dir, "no-tailwind")) // css:use goes on without it

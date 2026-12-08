@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/session"
@@ -31,6 +33,7 @@ type Inertia struct {
 	pages   []AnyPage
 	listed  map[string]bool // the listed pages' components
 	strict  bool            // refuse pages not listed: in development and tests
+	hidden  sync.Map        // component and prop warned of as hiding a shared prop
 }
 
 // shared is a WithShared function and the plan of its result.
@@ -67,7 +70,11 @@ func WithEncryptHistory() Option {
 
 // WithShared adds props to every page: what fn returns for the request
 // (the logged-in user, the app's name), a struct as a page's props are
-// or [Props]. A page's prop of the same name wins. fn runs for each page
+// or [Props]. A page's prop of the same name wins: in development and
+// tests, [New] logs a warning for each listed page's plain field named as
+// one of fn's struct fields (a [Props] map's names are checked when a
+// page renders, once each); a page's [Prop] field overrides on purpose,
+// and an unset one leaves the shared prop. fn runs for each page
 // response, partial reloads included; its [Prop] fields work as a page's.
 func WithShared[S any](fn func(c *web.Ctx) (S, error)) Option {
 	return func(in *Inertia) error {
@@ -156,6 +163,11 @@ func New(app *anetos.App, root view.Component, opts ...Option) (*Inertia, error)
 	}
 	env := app.Config().Env
 	in.strict = env.IsDevelopment() || env.IsTesting()
+	if in.strict {
+		for _, h := range in.hiddenShared() {
+			in.warnHidden(app.Logger(), h[0], h[1])
+		}
+	}
 	anetos.Provide(app, in)
 	app.AddContextValue(ctxKey{}, in)
 	return in, nil
@@ -175,6 +187,46 @@ func NewWithRoot(root view.Component, opts ...Option) (*Inertia, error) {
 		}
 	}
 	return in, nil
+}
+
+// hiddenShared returns the listed pages' props that take the place of a
+// shared prop of their name ([WithShared]'s structs; a [Props] map's
+// names are only known when a page renders), as component and prop
+// name. A page's [Prop] field doesn't count: an unset one leaves the
+// shared prop, so it overrides on purpose.
+func (in *Inertia) hiddenShared() [][2]string {
+	names := map[string]bool{}
+	for _, sh := range in.shared {
+		for _, f := range sh.plan.fields {
+			names[f.name] = true
+		}
+	}
+	var out [][2]string
+	if len(names) == 0 {
+		return nil
+	}
+	for _, p := range in.pages {
+		pl, err := planFor(p.PropsType())
+		if err != nil {
+			continue // NewPage panicked on it already
+		}
+		for _, f := range pl.fields {
+			if names[f.name] && !f.isProp {
+				out = append(out, [2]string{p.Component(), f.name})
+			}
+		}
+	}
+	return out
+}
+
+// warnHidden logs, once per page and prop, that the page's prop takes
+// the place of the shared prop of its name.
+func (in *Inertia) warnHidden(log *slog.Logger, component, prop string) {
+	if _, done := in.hidden.LoadOrStore(component+"\x00"+prop, true); done {
+		return
+	}
+	log.Warn("inertia: a page's prop takes the place of the shared prop of its name; rename it, or make it an inertia.Prop to override the shared prop on purpose",
+		"component", component, "prop", prop)
 }
 
 // WithInertia returns ctx carrying in.

@@ -91,6 +91,16 @@ Edit `frontend/src/main.css` and the page changes without reloading.
 Edit a module and Vite updates it, or reloads the page when it can't.
 Changes to Go and templ files rebuild the app, as before.
 
+Vite's own port changes from run to run, and nothing needs it: the page,
+its modules and the hot reload all go through the app's address, so a
+Content-Security-Policy, cookies and a forwarded port (a container, a
+remote machine) see one origin. To run Vite yourself instead (`npm run
+dev` in `frontend/`, beside `go run . serve`), give the app Vite's own
+address, `VITE_DEV_URL=http://localhost:5173/build/`, and set
+`server.origin: 'http://localhost:5173'` in `vite.config`, so the URLs
+in the frontend's CSS point at Vite ([configuration
+reference](../reference/configuration.md)).
+
 ### 3. Write the frontend
 
 Import modules and stylesheets from the entry:

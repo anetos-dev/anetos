@@ -4,7 +4,7 @@
  * is (forms, buttons, tables); a few classes do the rest, which the
  * components of views/ui write for the pages:
  *
- *   Layout   .container .topbar .brand .nav .nav-end .site-footer
+ *   Layout   .container .topbar .brand .nav .nav-end .site-footer .languages
  *   Pages    .page-header .narrow .stack .cluster .grid .muted .empty
  *            .details (a <dl>) .prewrap
  *   Boxes    .card .card-header .auth-card
@@ -148,6 +148,9 @@ blockquote { margin-inline: 0; padding: .5rem 1rem; border-inline-start: 3px sol
 .topbar input[type="search"] { width: 14rem; padding-block: .3rem; }
 .site-footer { border-top: 1px solid var(--border); color: var(--muted); font-size: .875rem; padding-block: 1.25rem; }
 .site-footer p { margin: 0; }
+.languages { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .35rem; }
+.languages a { color: var(--muted); }
+.languages a:hover { color: var(--text); }
 
 /* Page structure */
 

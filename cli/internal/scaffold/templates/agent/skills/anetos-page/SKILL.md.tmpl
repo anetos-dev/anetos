@@ -47,14 +47,14 @@ description: Add or change a page, a form or a component in this Anetos web app 
    form's `transform`.
 6. **Shared props** (every page's: `Shared` and `SharedProps` in
    `app/handlers/pages.go`, read with `usePage().props`): a page's prop of
-   the same name takes its place without a warning, so pick a name no
-   page uses (the generated pages use `page`, `item`, `status`, `title`,
+   the same name takes its place (the log warns in development, unless
+   the page's field is an `inertia.Prop`), so pick a name no page uses (the generated pages use `page`, `item`, `status`, `title`,
    `detail`, `requestId`, `name`, `email`, `locales`, `timeZones`…; the
    full list is in `go tool anetos docs guides/inertia`), and never
-   `errors`. They run on every page: keep them cheap. A language switcher
-   is one (`languages`): `web.LocaleURL(c, l)` for each of
-   `i18n.From(c).Supported()`, named with `i18n.LanguageName(c, l)`
-   (`go tool anetos docs guides/translations`).
+   `errors`. They run on every page: keep them cheap. The language
+   switcher's links are one (`languages`: `localeLinks(c)`, built with
+   `web.LocaleURL`), which the layout's footer shows once the app
+   supports a second locale (`go tool anetos docs guides/translations`).
 7. **Search boxes:** `models.ReportCols.Title.ContainsFold(q)`, which
    ignores case on every database (`Contains` is case-sensitive on
    PostgreSQL).
