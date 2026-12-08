@@ -9,6 +9,7 @@
 package frontend
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -132,6 +133,42 @@ func checkNodeVersion(v string) error {
 	return nil
 }
 
+// MinNodeSPA is the Node.js a React single-page app (anetos new
+// --frontend=react) needs: React Router 8 asks for 22.22 or later.
+const MinNodeSPA = "22.22"
+
+// CheckNodeSPA is CheckNode for a React single-page app, which needs
+// Node.js MinNodeSPA or later.
+func CheckNodeSPA(ctx context.Context) error {
+	out, err := exec.CommandContext(ctx, "node", "--version").Output()
+	if err != nil {
+		return fmt.Errorf("the single-page app (frontend/) needs Node.js %s or later, which isn't installed (https://nodejs.org)", MinNodeSPA)
+	}
+	return checkNodeSPAVersion(strings.TrimSpace(string(out)))
+}
+
+// CheckNodeIn is CheckNode, or CheckNodeSPA for the frontend in dir when
+// it's an app on React Router (its package.json lists react-router).
+func CheckNodeIn(ctx context.Context, dir string) error {
+	if b, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil && bytes.Contains(b, []byte(`"react-router"`)) {
+		return CheckNodeSPA(ctx)
+	}
+	return CheckNode(ctx)
+}
+
+func checkNodeSPAVersion(v string) error {
+	m := nodeVersion.FindStringSubmatch(v)
+	if m == nil {
+		return nil
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	if major < 22 || major == 22 && minor < 22 {
+		return fmt.Errorf("the single-page app (frontend/) needs Node.js %s or later, for React Router; this is %s (https://nodejs.org)", MinNodeSPA, v)
+	}
+	return nil
+}
+
 // NeedsInstall reports whether the frontend in dir needs its packages
 // installed: it has no node_modules, or its lockfile (or package.json)
 // changed after them.
@@ -157,7 +194,7 @@ func NeedsInstall(dir string) bool {
 // update (development), it installs what package.json asks for and
 // updates the lockfile; otherwise (builds), what the lockfile pins.
 func Install(ctx context.Context, dir string, w io.Writer, update bool) error {
-	if err := CheckNode(ctx); err != nil {
+	if err := CheckNodeIn(ctx, dir); err != nil {
 		return err
 	}
 	m := ManagerOf(dir)
@@ -180,7 +217,7 @@ func Install(ctx context.Context, dir string, w io.Writer, update bool) error {
 // build script (vite build: into public/build, or public/spa), its
 // output going to w.
 func Build(ctx context.Context, dir string, w io.Writer) error {
-	if err := CheckNode(ctx); err != nil {
+	if err := CheckNodeIn(ctx, dir); err != nil {
 		return err
 	}
 	if NeedsInstall(dir) {

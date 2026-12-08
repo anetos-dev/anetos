@@ -123,6 +123,12 @@ type AuthResult struct {
 	// the logged-in user (app/handlers/pages.go's currentUser calls
 	// authUser); when false, the app makes it do so.
 	Shared bool
+	// SPA is the framework of the API project's single-page app whose
+	// account pages it wrote (frontend/src/pages/Auth; [SPAFramework]),
+	// "" for none; SPAManual says what to add to the SPA by hand, where
+	// the app's own edits moved what it looks for. Since v0.7.
+	SPA       string
+	SPAManual []string
 }
 
 // MakeAuth writes the account scaffolding into the project at root:
@@ -179,6 +185,23 @@ func MakeAuth(root string, now time.Time) (AuthResult, error) {
 			return res, fmt.Errorf("%s exists: make:auth writes nothing over the app's files", f[1])
 		}
 	}
+	// The SPA's pages (an API project's SPA in React), checked with the
+	// rest, before anything is written.
+	spaFramework := ""
+	if res.API {
+		spaFramework = SPAFramework(root)
+	}
+	if spaFramework != "" {
+		spa, err := spaAuthFiles(spaFramework)
+		if err != nil {
+			return res, err
+		}
+		for _, f := range spa {
+			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f.rel))); err == nil {
+				return res, fmt.Errorf("%s exists: make:auth writes nothing over the app's files", f.rel)
+			}
+		}
+	}
 
 	// The names the files declare mustn't be taken in their packages.
 	for dir, names := range names {
@@ -197,6 +220,10 @@ func MakeAuth(root string, now time.Time) (AuthResult, error) {
 	// read stops make:auth before it writes anything.
 	envFiles := []string{".env", ".env.example", "deploy/production.env.example"}
 	envBefore := map[string][]byte{}
+	mainBefore, err := os.ReadFile(filepath.Join(root, "main.go"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return res, err
+	}
 	for _, name := range envFiles {
 		b, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -243,6 +270,9 @@ func MakeAuth(root string, now time.Time) (AuthResult, error) {
 		for _, name := range res.Env {
 			_ = os.WriteFile(filepath.Join(root, name), envBefore[name], 0o600)
 		}
+		if res.Wired {
+			_ = os.WriteFile(filepath.Join(root, "main.go"), mainBefore, 0o644)
+		}
 		return AuthResult{}, fmt.Errorf("%w (the files written were removed)", err)
 	}
 	if !res.API && framework == "" && !HasUI(root) {
@@ -275,6 +305,14 @@ func MakeAuth(root string, now time.Time) (AuthResult, error) {
 	}
 	wired, err := wireAuth(filepath.Join(root, "main.go"), call, after)
 	res.Wired = wired
+	if err == nil && spaFramework != "" {
+		created, manual, err := addSPAAuth(root, spaFramework)
+		res.Created = append(res.Created, created...)
+		if err != nil {
+			return undo(err)
+		}
+		res.SPA, res.SPAManual = spaFramework, manual
+	}
 	if err != nil || res.API {
 		return res, err
 	}

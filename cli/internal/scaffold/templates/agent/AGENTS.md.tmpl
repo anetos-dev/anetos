@@ -117,6 +117,8 @@ after the Go side renamed or removed it.
 [[- end]]
 [[- if .Inertia]]
 | `frontend/` | The pages, which Vite builds: [[.FrameworkName]] components in `src/pages` (`Home[[.Ext]]` is the `Home` page), built from `[[.UI]]`, in `src/Layout[[.Ext]]`; `src/types/` (written by `go run . types`): the pages' props and the routes (`route('posts.show', { id })`). `go tool anetos dev` runs Vite; `go tool anetos build` builds it into `public/build` (Node.js needed) |
+[[- else if .SPA]]
+| `frontend/` | The single-page app in React, which Vite builds: `src/routes.tsx` (the pages by path, in `src/pages`; `make:auth` and `make:crud` add theirs), `src/Layout.tsx`, `src/components/ui.tsx` (the starter theme's components), `src/form.tsx` (`Form`: the API's 422 errors by field), `src/api.ts` (the API's client), `src/i18n.tsx` (`useT()`); `src/types/` (written by `go run . types`): the client and types (`api.ts`) and the app's catalogs (`messages/`). `go tool anetos dev` runs Vite, whose address (http://localhost:5173) serves it and forwards `/api` to the app; `go tool anetos build` builds it into `public/spa`, which the app serves at `/` (Node.js needed) |
 [[- else if and .Frontend .API]]
 | `frontend/` | The single-page app Vite builds: `package.json`, `vite.config`, `index.html`, `src/` (`src/types/api.ts` is the API's client, written by `go run . types`). `go tool anetos dev` runs Vite, whose address (http://localhost:5173) serves it and forwards `/api` to the app; `go tool anetos build` builds it into `public/spa`, which the app serves at `/` (Node.js needed) |
 [[- else if .Frontend]]
@@ -170,6 +172,14 @@ after the Go side renamed or removed it.
   `go tool anetos dev` runs) updates it. Add npm packages in `frontend/`
   with the package manager its lockfile belongs to, never to the Go
   module.
+[[- if .SPA]]
+- **The SPA's pages** are built from `src/components/ui.tsx`'s
+  components (no classes of their own), their forms from `src/form.tsx`'s
+  `Form`, and their text from the app's catalogs: `t('posts.title')`
+  (`useT()` from `src/i18n.tsx`), with the English in
+  `locales/en/*.yaml`; `go run . types` writes the catalogs into
+  `src/types/messages`. A new page is a route in `src/routes.tsx`.
+[[- end]]
 [[- else if and .Frontend (not .Inertia)]]
 - **Scripts and styles that need a build** go in `frontend/src`, imported
   by an entry that `@vite.Tags(...)` loads (`vite.config`'s inputs list

@@ -13,7 +13,8 @@ go run . migrate
 ```
 
 It writes the `User` model, the handlers, [[if .API]]the JSON endpoints under
-`/api/v1`[[else]]the pages[[end]], the emails, the routes (`routes/auth.go`), a
+`/api/v1`[[if .SPA]], the SPA's account pages (`frontend/src/pages/Auth/`, routed in
+`src/routes.tsx`, their text in `locales/en/spa-auth.yaml`)[[end]][[else]]the pages[[end]], the emails, the routes (`routes/auth.go`), a
 migration and tests, and `setupAuth` (in `auth.go`), which `setup` in
 `main.go` calls: it returns the `*auth.Auth[*models.User]`, which your
 own routes need (keep the value instead of discarding it). Emails go to the

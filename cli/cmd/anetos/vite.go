@@ -15,7 +15,7 @@ import (
 	"anetos.dev/anetos/cli/internal/scaffold"
 )
 
-const viteInstallUsage = `Usage: anetos vite:install [--js] [--skip-install]
+const viteInstallUsage = `Usage: anetos vite:install [--js | --frontend=react] [--skip-install]
 
 Adds a frontend that Vite builds: frontend/ with package.json,
 vite.config.ts, tsconfig.json and src/main.ts (with --js, vite.config.js
@@ -39,11 +39,23 @@ and .env.example, and APP_URL in deploy/production.env.example; .gitignore, .doc
 Dockerfile as above. anetos dev runs Vite at http://localhost:5173,
 which forwards /api to the app; anetos build builds the SPA into
 public/spa.
+
+--frontend=react, in an API project, makes the single-page app a React
+one (TypeScript): React Router and its routes (src/routes.tsx), the
+Layout, the starter theme's components (src/components/ui.tsx) and
+stylesheet, the pages' text from the app's catalogs (locales/en/spa.yaml;
+typescript.Register's Messages writes them into src/types/messages),
+the API's client and a form helper, Home and NotFound pages; make:auth
+and make:crud then write its pages (account pages already there when
+make:auth has run; models made before it get none: write them, or copy
+them from a project where make:crud ran after). It needs Node.js 22.22
+or later. Since v0.7.
 `
 
 func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("anetos vite:install", flag.ContinueOnError)
 	js := fs.Bool("js", false, "JavaScript instead of TypeScript")
+	framework := fs.String("frontend", "", "an API project's single-page app in a framework: react")
 	skip := fs.Bool("skip-install", false, "don't install the frontend's packages")
 	pos, code := parse(fs, args, stderr, viteInstallUsage)
 	if code >= 0 {
@@ -65,7 +77,15 @@ func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if *js {
 		lang = "js"
 	}
-	res, err := scaffold.AddVite(root, lang)
+	var res scaffold.ViteResult
+	switch {
+	case *framework != "" && *js:
+		return fail(errors.New("--frontend's single-page app is in TypeScript: leave out --js"))
+	case *framework != "":
+		res, err = scaffold.AddSPA(root, *framework)
+	default:
+		res, err = scaffold.AddVite(root, lang)
+	}
 	if errors.Is(err, scaffold.ErrHasFrontend) {
 		return fail(errors.New("the project has frontend/ already; its vite.config lists the entries"))
 	}
@@ -101,7 +121,11 @@ func viteInstall(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 	}
 	if !*skip {
-		if err := frontend.CheckNode(ctx); err != nil {
+		check := frontend.CheckNode
+		if *framework != "" {
+			check = frontend.CheckNodeSPA
+		}
+		if err := check(ctx); err != nil {
 			fmt.Fprintf(stdout, "\nNot installing the frontend's packages: %v.\nOnce Node.js is installed, anetos dev installs them.\n", err)
 		} else if err := installFrontend(ctx, root, stdout); err != nil {
 			return fail(err)

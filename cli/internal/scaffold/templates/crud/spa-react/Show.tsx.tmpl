@@ -1,0 +1,99 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { api, errorText, isStatus } from '../../api'
+import { [[if .HasBool]]Badge, [[end]]Button, Card, Cluster, Detail, Details, Flash, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader } from '../../components/ui'
+import { useFormat, useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import NotFound from '../NotFound'
+import type { [[.Model]]Response } from '../../types/api'
+
+// [[.Plural]]/Show shows [[.AWords]], with the buttons to edit and delete it
+// (anetos make:crud): yours to change.
+export default function Show() {
+  const t = useT()
+  const f = useFormat()
+  const navigate = useNavigate()
+  const id = Number(useParams().id)
+  const [item, setItem] = useState<[[.Model]]Response | null>()
+  const [failure, setFailure] = useState('')
+[[- if .TitleF]]
+  const title = item ? item.[[.TitleF.Name]] : ''
+[[- else]]
+  const title = item ? t('[[.Key]].one', { id: item.id }) : ''
+[[- end]]
+  useTitle(title)
+  useEffect(() => {
+    let current = true // false once the URL asks for another one
+    api.[[.Client]].show({ id }).then(
+      (it) => {
+        if (current) setItem(it)
+      },
+      (err: unknown) => {
+        if (!current) return
+        if (isStatus(err, 404) || isStatus(err, 400)) setItem(null)
+        else setFailure(errorText(err))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [id])
+  async function remove() {
+    try {
+      await api.[[.Client]].delete({ id })
+      navigate('/[[.Path]]', { state: { notice: t('[[.Key]].deleted') } })
+    } catch (err) {
+      setFailure(errorText(err))
+    }
+  }
+  if (item === null) return <NotFound />
+  if (!item) return failure ? <Flash tone="error">{failure}</Flash> : null
+  return (
+    <>
+      <PageHeader title={title}>
+        <Cluster>
+          <LinkButton href={`/[[.Path]]/${item.id}/edit`} variant="secondary">
+            {t('[[.Key]].edit')}
+          </LinkButton>
+          <Button type="button" variant="danger" onClick={remove}>
+            {t('[[.Key]].delete')}
+          </Button>
+        </Cluster>
+      </PageHeader>
+      {failure && <Flash tone="error">{failure}</Flash>}
+      <Card>
+        <Details>
+[[- range .Fields]]
+          <Detail term={t('[[$.Key]].fields.[[.Name]]')}>
+[[- if eq .Kind "text"]]
+            <Multiline text={item.[[.Name]]} />
+[[- else if eq .Kind "email"]]
+            <a href={'mailto:' + item.[[.Name]]}>{item.[[.Name]]}</a>
+[[- else if eq .Kind "bool"]]
+            <YesNo yes={item.[[.Name]]} />
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+            {f.number(item.[[.Name]])}
+[[- else if eq .Kind "date"]]
+            {item.[[.Name]] && f.date(item.[[.Name]])}
+[[- else]]
+            {item.[[.Name]]}
+[[- end]]
+          </Detail>
+[[- end]]
+          <Detail term={t('[[.Key]].created_at')}>{f.dateTime(item.created_at)}</Detail>
+        </Details>
+      </Card>
+      <p>
+        <Link to="/[[.Path]]">{t('[[.Key]].back')}</Link>
+      </p>
+    </>
+  )
+}
+[[- if .HasBool]]
+
+// YesNo shows a yes-or-no field.
+function YesNo({ yes }: { yes: boolean }) {
+  const t = useT()
+  return yes ? <Badge tone="success">{t('[[.Key]].answer_yes')}</Badge> : <Badge>{t('[[.Key]].answer_no')}</Badge>
+}
+[[- end]]

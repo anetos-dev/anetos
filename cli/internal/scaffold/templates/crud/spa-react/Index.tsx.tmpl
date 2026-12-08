@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { api, errorText } from '../../api'
+import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, Flash, LinkButton, PageHeader, Pagination, SROnly, Table } from '../../components/ui'
+import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import type { Api[[.Plural]]IndexInput, Page[[.Model]]Response } from '../../types/api'
+
+type Sort = NonNullable<Api[[.Plural]]IndexInput['sort']>
+
+// [[.Plural]]/Index lists a page of [[.PluralW]] (anetos make:crud): yours to
+// change. The URL's ?page= and ?sort= go to the API's list; its text is
+// in locales/en/[[.Key]].yaml.
+export default function Index() {
+  const t = useT()
+[[- if .HasListFormat]]
+  const f = useFormat()
+[[- end]]
+  const [params] = useSearchParams()
+  const number = Number(params.get('page')) || 1
+  const sort = (params.get('sort') ?? '') as Sort
+  const [page, setPage] = useState<Page[[.Model]]Response>()
+  const [failure, setFailure] = useState('')
+  useTitle(t('[[.Key]].title'))
+  useEffect(() => {
+    let current = true // false once the URL asks for another page
+    api.[[.Client]].index({ page: number, sort }).then(
+      (p) => {
+        if (!current) return
+        setPage(p)
+        setFailure('')
+      },
+      (err: unknown) => {
+        if (current) setFailure(errorText(err))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [number, sort])
+  const at = (n: number) => (page && n >= 1 && n <= page.last_page ? '?' + query(n, sort) : undefined)
+  return (
+    <>
+      <PageHeader title={t('[[.Key]].title')}>
+        <LinkButton href="/[[.Path]]/new">{t('[[.Key]].new')}</LinkButton>
+      </PageHeader>
+      {failure && <Flash tone="error">{failure}</Flash>}
+      {page && page.total === 0 && <Empty text={t('[[.Key]].empty')} />}
+      {page && page.total > 0 && (
+        <>
+          <Table>
+            <thead>
+              <tr>
+[[- if not .TitleF]]
+                <SortHeader column="id" label="#" sort={sort} />
+[[- end]]
+[[- range .ListFields]]
+[[- if .Sortable]]
+                <SortHeader column="[[.Name]]" label={t('[[$.Key]].fields.[[.Name]]')} sort={sort} />
+[[- else]]
+                <th>{t('[[$.Key]].fields.[[.Name]]')}</th>
+[[- end]]
+[[- end]]
+                <th>
+                  <SROnly text={t('[[.Key]].actions')} />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {page.data.map((row) => (
+                <tr key={row.id}>
+[[- if not .TitleF]]
+                  <td>
+                    <Link to={`/[[.Path]]/${row.id}`}>{row.id}</Link>
+                  </td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+                  <td>
+                    <Link to={`/[[$.Path]]/${row.id}`}>{row.[[.Name]]}</Link>
+                  </td>
+[[- else if eq .Kind "bool"]]
+                  <td>
+                    <YesNo yes={row.[[.Name]]} />
+                  </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+                  <td>{f.number(row.[[.Name]])}</td>
+[[- else if eq .Kind "date"]]
+                  <td>{row.[[.Name]] && f.date(row.[[.Name]])}</td>
+[[- else]]
+                  <td>{row.[[.Name]]}</td>
+[[- end]]
+[[- end]]
+                  <ActionsCell>
+                    <LinkButton href={`/[[.Path]]/${row.id}/edit`} variant="secondary" small>
+                      {t('[[.Key]].edit')}
+                    </LinkButton>
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+          {page.last_page > 1 && (
+            <Pagination
+              label={t('[[.Key]].pages')}
+              prev={at(page.current_page - 1)}
+              prevLabel={t('[[.Key]].previous')}
+              status={t('[[.Key]].page', { page: page.current_page, pages: page.last_page })}
+              next={at(page.current_page + 1)}
+              nextLabel={t('[[.Key]].next')}
+            />
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+// query is the list's URL query: the page (the first's left out) and
+// the order.
+function query(page: number, sort: Sort): string {
+  const q = new URLSearchParams()
+  if (page > 1) q.set('page', String(page))
+  if (sort) q.set('sort', sort)
+  return q.toString()
+}
+
+// SortHeader is a column's header, a link that sorts the list by it:
+// ascending, then descending; the first page.
+function SortHeader({ column, label, sort }: { column: Sort; label: string; sort: Sort }) {
+  const order = sort === column ? 'ascending' : sort === '-' + column ? 'descending' : undefined
+  return (
+    <th aria-sort={order}>
+      <Link to={'?' + query(1, (sort === column ? '-' + column : column) as Sort)}>
+        {label}
+        {order === 'ascending' ? ' ↑' : order === 'descending' ? ' ↓' : ''}
+      </Link>
+    </th>
+  )
+}
+[[- if .HasBool]]
+
+// YesNo shows a yes-or-no field.
+function YesNo({ yes }: { yes: boolean }) {
+  const t = useT()
+  return yes ? <Badge tone="success">{t('[[.Key]].answer_yes')}</Badge> : <Badge>{t('[[.Key]].answer_no')}</Badge>
+}
+[[- end]]

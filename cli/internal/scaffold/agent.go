@@ -80,6 +80,9 @@ type AgentProject struct {
 	// Framework is an Inertia stack's framework ("react";
 	// [InertiaFramework]), whose components are the pages.
 	Framework string
+	// SPA is the framework of an API project's single-page app ("react";
+	// [SPAFramework]). Since v0.7.
+	SPA string
 }
 
 // agentData is what the agent templates see.
@@ -93,8 +96,10 @@ type agentData struct {
 	// unescaped (dangerouslySetInnerHTML).
 	Inertia                                    bool
 	Framework, FrameworkName, Ext, UI, RawHTML string
-	Skills                                     []skill
-	SkillDirs                                  []string
+	// SPA is set for an API project's single-page app in React (AddSPA).
+	SPA       bool
+	Skills    []skill
+	SkillDirs []string
 }
 
 var kitSentences = map[string]string{
@@ -120,6 +125,7 @@ func (p AgentProject) data(agents []string) agentData {
 		Title: title(p.Name), Name: p.Name, Bin: BinaryName(cmp.Or(p.Module, p.Name)), Image: strings.ToLower(p.Name),
 		DB: p.DB, DBLabel: dbLabels[p.DB], KitSentence: kitSentences[p.Kit],
 		Web: p.Stack != "api", API: p.Stack == "api", HasUI: p.HasUI && p.Stack != "api", Frontend: p.Frontend,
+		SPA:       p.Stack == "api" && p.SPA != "",
 		SkillDirs: skillDirs(agents),
 	}
 	switch {
@@ -530,6 +536,7 @@ func ReadAgentProject(root string) (AgentProject, error) {
 	if p.Name == "" {
 		p.Name = filepath.Base(abs)
 	}
+	p.SPA = SPAFramework(root)
 	if p.Framework = InertiaFramework(root); p.Framework != "" {
 		p.Stack = p.Framework
 	}

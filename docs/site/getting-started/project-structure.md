@@ -61,7 +61,10 @@ has `frontend/`: the scripts and styles Vite builds into `public/build`,
 which the layout loads with `@vite.Tags`. See [Bundle JavaScript and CSS
 with Vite](../guides/vite.md). In an API project, `frontend/` is a
 single-page app, which Vite builds into `public/spa` and the app serves
-at `/`: see [Build a single-page app](../guides/spa.md).
+at `/`; with `--frontend=react`, its pages are React components in
+`src/pages/`, routed in `src/routes.tsx`, with `src/Layout.tsx` and
+`src/components/ui.tsx` as the react stack's, and their text in
+`locales/en/spa.yaml`: see [Build a single-page app](../guides/spa.md).
 
 ## How a request flows
 

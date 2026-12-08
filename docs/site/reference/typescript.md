@@ -30,6 +30,7 @@ Package `web/typescript` and the files it writes. How to use it:
 | `Inertia` | no `pages.ts` | The app's Inertia: its listed pages and shared props |
 | `Routes` | `false` | Also write `routes.ts`, the named routes for the frontend's links (since v0.6) |
 | `ExcludeRoutes` | none | Prefixes of route names `routes.ts` leaves out (`"admin."`): routes the frontend doesn't link to, whose paths would otherwise be in its bundle (since v0.6) |
+| `Messages` | no `messages.ts` | The app's translator (`i18n.New`'s): also write `messages.ts` and `messages/<locale>.json`, its catalogs for a frontend that translates its own pages, such as an SPA (since v0.7) |
 
 ## api.ts
 
@@ -76,6 +77,25 @@ Package `web/typescript` and the files it writes. How to use it:
   `PageProps<C>` (a page's props, the shared ones and `errors`).
 - The augmentation of `@inertiajs/core`'s `InertiaConfig`
   (`sharedPageProps`), which types `usePage()`.
+
+## messages.ts
+
+With `Messages` (since v0.7), for each locale the translator supports
+(`APP_LOCALES`), `messages/<locale>.json`: the app's messages in it, by
+key, as `i18n.Messages(ctx, "")` gives them (the locale's fallbacks'
+text for the keys it lacks; a plural message as its forms, `{"one":
+"…", "other": "…"}`; not the framework's own messages, nor lists). And
+`messages.ts`:
+
+- `Message`, `Messages`: a message, and one locale's.
+- `locales` (the default first), `Locale`, `defaultLocale`.
+- `localeNames`: each locale's name in itself (`i18n.LanguageName`),
+  for a language switcher; `localeDirs`: `'ltr'` or `'rtl'`.
+- `loadMessages(locale)`: the locale's messages, by a dynamic import,
+  so a bundle holds the languages it loads.
+
+The JSON files of a locale no longer supported aren't removed: delete
+them yourself.
 
 ## routes.ts
 

@@ -139,7 +139,12 @@ In a project made with `anetos new --stack=api`, the same
 command writes JSON endpoints instead of pages: the model and its
 migration, `app/handlers/posts.go`, `routes/posts.go` and
 `posts_test.go`, and `Posts(api)` at the end of `Register` in
-`routes/api.go`. There are no views or catalog.
+`routes/api.go`. There are no views or catalog, unless the project has
+a [React SPA](../guides/spa.md#the-react-spa) (`--frontend=react`,
+since v0.7): then the SPA gets the pages, `frontend/src/pages/Posts/`
+`Index.tsx`, `Show.tsx` and `Form.tsx` on the API's endpoints, routed
+in `src/routes.tsx` and linked in the `Layout`'s nav, with their text
+in `locales/en/posts.yaml`.
 
 | Route | URL | Answers |
 |---|---|---|

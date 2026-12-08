@@ -44,9 +44,19 @@ type ViteResult struct {
 	// Entry is the frontend's entry ("src/main.ts").
 	Entry string
 	// SPA reports that the frontend is an API project's single-page app,
-	// served at / ([AddVite]).
+	// served at / ([AddVite], [AddSPA]).
 	SPA bool
+	// Framework is the SPA's framework ([AddSPA]): "react"; "" for a
+	// frontend without one.
+	Framework string
 }
+
+// SPAFrameworks are the frameworks [AddSPA] writes a single-page app in
+// (anetos new --frontend, vite:install --frontend).
+var SPAFrameworks = []string{"react"}
+
+// ErrNotAPI is AddSPA's error for a project that isn't an API project.
+var ErrNotAPI = errors.New("a single-page app in a framework is for an API project (--stack=api)")
 
 // ErrHasFrontend is AddVite's error for a project that has frontend/
 // already.
@@ -85,12 +95,39 @@ type viteData struct {
 // safely is left alone and named in Manual, with what to add. It doesn't
 // install the packages, or write the types (go run . types).
 func AddVite(root, lang string) (ViteResult, error) {
-	var res ViteResult
 	switch lang {
 	case "ts", "js":
 	default:
-		return res, fmt.Errorf("the frontend's language must be one of %s", strings.Join(Languages, ", "))
+		return ViteResult{}, fmt.Errorf("the frontend's language must be one of %s", strings.Join(Languages, ", "))
 	}
+	return addFrontend(root, lang, "")
+}
+
+// AddSPA gives the API project in root a single-page app in framework
+// (one of [SPAFrameworks]; design D391–D396): frontend/ with the
+// framework's entry, its router's routes (src/routes.tsx), the Layout,
+// the starter theme's components and stylesheet, the language (i18n.tsx,
+// with the app's catalogs, which the types command writes into
+// src/types/messages), the API's client (api.ts) and a form helper
+// (form.tsx), Home and NotFound pages, and locales/en/spa.yaml with their
+// text; the app's side as [AddVite] wires an API project's SPA, and
+// typescript.Register's Messages, the app's translator. It writes
+// nothing in a project with frontend/, and refuses one that isn't an API
+// project ([ErrNotAPI]).
+func AddSPA(root, framework string) (ViteResult, error) {
+	if !slices.Contains(SPAFrameworks, framework) {
+		return ViteResult{}, fmt.Errorf("the single-page app's framework must be one of %s", strings.Join(SPAFrameworks, ", "))
+	}
+	if !IsAPI(root) {
+		return ViteResult{}, ErrNotAPI
+	}
+	return addFrontend(root, "ts", framework)
+}
+
+// addFrontend is AddVite and AddSPA: framework is "" for a frontend
+// without one.
+func addFrontend(root, lang, framework string) (ViteResult, error) {
+	var res ViteResult
 	if _, err := os.Stat(filepath.Join(root, "frontend")); err == nil {
 		return res, ErrHasFrontend
 	}
@@ -106,17 +143,16 @@ func AddVite(root, lang string) (ViteResult, error) {
 	}
 	d := viteData{Module: module, Title: title(name), Image: strings.ToLower(name), GoMinor: goMinor,
 		TS: lang == "ts", Ext: lang, ViteVersion: ViteVersion, TypeScriptVersion: TypeScriptVersion}
-	res.Entry, res.SPA = "src/main."+lang, spa
+	res.Entry, res.SPA, res.Framework = "src/main."+lang, spa, framework
 	if spa {
 		_, err := os.Stat(filepath.Join(root, "routes", "auth.go"))
 		d.Auth = err == nil
 	}
+	if framework != "" {
+		res.Entry = "src/main.tsx"
+	}
 
 	// Render everything first, so a template error writes nothing.
-	type file struct {
-		rel     string
-		content []byte
-	}
 	var files []file
 	add := func(dir string, skip func(rel string) bool) error {
 		return fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
@@ -143,7 +179,26 @@ func AddVite(root, lang string) (ViteResult, error) {
 			return nil
 		})
 	}
-	if spa {
+	switch {
+	case framework != "":
+		err = add("templates/vite", func(rel string) bool { return rel != "go.mod" })
+		if err == nil {
+			err = add("templates/spa", func(rel string) bool {
+				_, err := os.Stat(filepath.Join(root, "public", "public.go"))
+				return rel != "public.go" || err == nil
+			})
+		}
+		if err == nil {
+			var fw []file
+			fw, err = spaFiles(framework, projectData{
+				Title: d.Title, Image: d.Image, Module: d.Module, GoMinor: d.GoMinor, API: true,
+				SPA: true, Auth: d.Auth, Framework: framework, FrameworkName: "React", Ext: ".tsx", Entry: "src/main.tsx",
+				ViteVersion: ViteVersion, TypeScriptVersion: TypeScriptVersion, ReactVersion: ReactVersion,
+				ReactTypesVersion: ReactTypesVersion, ReactPluginVersion: ReactPluginVersion, ReactRouterVersion: ReactRouterVersion,
+			})
+			files = append(files, fw...)
+		}
+	case spa:
 		// package.json, tsconfig.json and go.mod as a web project's; the
 		// rest the SPA's.
 		err = add("templates/vite", func(rel string) bool {
@@ -155,7 +210,7 @@ func AddVite(root, lang string) (ViteResult, error) {
 				return rel == "public.go" && err == nil // the app's own: it must have Files
 			})
 		}
-	} else {
+	default:
 		err = add("templates/vite", func(string) bool { return false })
 	}
 	if err != nil {
@@ -173,7 +228,7 @@ func AddVite(root, lang string) (ViteResult, error) {
 
 	var patches []vitePatch
 	if spa {
-		patches = spaPatches(root, module)
+		patches = spaPatches(root, module, framework != "")
 	} else {
 		patches = []vitePatch{
 			{"main.go", func(b []byte) ([]byte, bool) { return patchMainVite(b, module) },
@@ -222,7 +277,61 @@ func AddVite(root, lang string) (ViteResult, error) {
 			res.Manual = append(res.Manual, "public/public.go: embed the folder, `//go:embed *` above `var Files embed.FS`, for vite.SPA in main.go")
 		}
 	}
+	if framework != "" && d.Auth {
+		// make:auth ran first: its pages, as it would write them now.
+		created, manual, err := addSPAAuth(root, framework)
+		res.Created = append(res.Created, created...)
+		res.Manual = append(res.Manual, manual...)
+		if err != nil {
+			return res, err
+		}
+	}
 	return res, nil
+}
+
+// file is a file AddVite or AddSPA writes, relative to the project.
+type file struct {
+	rel     string
+	content []byte
+}
+
+// spaFiles renders the single-page app of framework (AddSPA):
+// templates/spa-<framework> into frontend/ (its locales/ into the
+// project's locales/en), the framework's Inertia components (the stack's
+// components/ui, with the router's links) and the starter theme.
+func spaFiles(framework string, d projectData) ([]file, error) {
+	var files []file
+	dir := "templates/spa-" + framework
+	err := fs.WalkDir(templates, dir, func(src string, de fs.DirEntry, err error) error {
+		if err != nil || de.IsDir() {
+			return err
+		}
+		rel := strings.TrimSuffix(strings.TrimPrefix(src, dir+"/"), ".tmpl")
+		b, err := render(src, "", d)
+		if err != nil {
+			return err
+		}
+		to := path.Join("frontend", rel)
+		if l, ok := strings.CutPrefix(rel, "locales/"); ok {
+			to = path.Join("locales", "en", l)
+		}
+		files = append(files, file{to, b})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range []struct{ src, to string }{
+		{"templates/new/" + framework + "/frontend/src/components/ui" + d.Ext + ".tmpl", "frontend/src/components/ui" + d.Ext},
+		{"templates/kits/anetos/public/static/app.css.tmpl", "frontend/src/theme.css"},
+	} {
+		b, err := render(f.src, "", d)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file{f.to, b})
+	}
+	return files, nil
 }
 
 // vitePatch is a change AddVite makes to a file of the project, with
@@ -238,12 +347,28 @@ type vitePatch struct {
 
 // spaPatches are AddVite's changes to an API project, whose module is
 // module.
-func spaPatches(root, module string) []vitePatch {
+func spaPatches(root, module string, messages bool) []vitePatch {
 	_, err := os.Stat(filepath.Join(root, "routes", "auth.go"))
 	auth := err == nil
-	return []vitePatch{
-		{"main.go", func(b []byte) ([]byte, bool) { return patchMainSPA(b, module) },
-			"main.go: in setup, after the routes, serve the SPA for the paths they don't take, `spa, err := vite.SPA(app, public.Files, vite.Except(\"/api/\"))` then `srv.Router().Fallback(spa)`, and write its client, `typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix})` (imports anetos.dev/anetos/view/vite, anetos.dev/anetos/web/typescript and " + module + "/public)", false},
+	register := "`typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix})`"
+	if messages {
+		register = "`typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix, Messages: tr})`, tr being i18n.New's translator (`tr, err := i18n.New(app, locales.FS)`)"
+	}
+	patches := []vitePatch{
+		{"main.go", func(b []byte) ([]byte, bool) { return patchMainSPA(b, module, messages) },
+			"main.go: in setup, after the routes, serve the SPA for the paths they don't take, `spa, err := vite.SPA(app, public.Files, vite.Except(\"/api/\"))` then `srv.Router().Fallback(spa)`, and write its client, " + register + " (imports anetos.dev/anetos/view/vite, anetos.dev/anetos/web/typescript and " + module + "/public)", false},
+	}
+	if messages {
+		// A typescript.Register the app had already: the patch above left
+		// it as it was.
+		patches = append(patches, vitePatch{"main.go", func(b []byte) ([]byte, bool) {
+			if !bytes.Contains(b, []byte("typescript.Register(")) || bytes.Contains(b, []byte("Messages:")) {
+				return b, true
+			}
+			return nil, false
+		}, "main.go: give typescript.Register's Config the app's translator, `Messages: tr`, for the SPA's text (`tr, err := i18n.New(app, locales.FS)`)", false})
+	}
+	return append(patches, []vitePatch{
 		{".gitignore", func(b []byte) ([]byte, bool) { return appendLines(b, gitignoreSPA, "/public/spa/") }, "", false},
 		{".dockerignore", func(b []byte) ([]byte, bool) { return appendLines(b, dockerignoreSPA, "/public/spa/") }, "", false},
 		{"Dockerfile", func(b []byte) ([]byte, bool) {
@@ -257,7 +382,7 @@ func spaPatches(root, module string) []vitePatch {
 		{".env.example", patchEnvSPA, ".env.example: list " + spaDevOrigin + " and APP_URL's origin in HTTP_SPA_ORIGINS", true},
 		{"deploy/production.env.example", func(b []byte) ([]byte, bool) { return patchProductionEnvSPA(b, auth) },
 			"deploy/production.env.example: list APP_URL's origin, where the app serves the SPA, in HTTP_SPA_ORIGINS", true},
-	}
+	}...)
 }
 
 const gitignoreSPA = `
@@ -353,10 +478,20 @@ var openAPIRegister = regexp.MustCompile(`(?m)^\tif err := openapi\.Register\(ap
 // patchMainSPA adds, after openapi.Register in setup, typescript.Register
 // (the client the SPA calls the API with) and vite.SPA as the router's
 // fallback, and their imports.
-func patchMainSPA(src []byte, module string) ([]byte, bool) {
+func patchMainSPA(src []byte, module string, messages bool) ([]byte, bool) {
 	s := string(src)
 	if strings.Contains(s, "vite.SPA(") {
 		return src, true // served already
+	}
+	config := "typescript.Config{Prefix: routes.OpenAPI.Prefix}"
+	// The SPA's text: the translator's catalogs (design D393), given to a
+	// typescript.Register this writes (one the app has is spaPatches').
+	if messages && !strings.Contains(s, "typescript.Register(") {
+		if !strings.Contains(s, i18nNewLine) || strings.Count(s, i18nNewLine) != 1 {
+			return nil, false
+		}
+		s = strings.Replace(s, i18nNewLine, "\ttr, err := i18n.New(app, locales.FS)\n\tif err != nil {", 1)
+		config = "typescript.Config{Prefix: routes.OpenAPI.Prefix, Messages: tr}"
 	}
 	loc := openAPIRegister.FindStringIndex(s)
 	if loc == nil || len(openAPIRegister.FindAllString(s, -1)) != 1 {
@@ -367,7 +502,7 @@ func patchMainSPA(src []byte, module string) ([]byte, bool) {
 	if !strings.Contains(s, "typescript.Register(") {
 		block = "\t// `go run . types`: the client of the API in frontend/src/types, which\n" +
 			"\t// the SPA calls it with (anetos dev updates it).\n" +
-			"\tif err := typescript.Register(app, srv, typescript.Config{Prefix: routes.OpenAPI.Prefix}); err != nil {\n\t\treturn nil, err\n\t}\n"
+			"\tif err := typescript.Register(app, srv, " + config + "); err != nil {\n\t\treturn nil, err\n\t}\n"
 		imports = append(imports, `"anetos.dev/anetos/web/typescript"`)
 	}
 	block += "\t// The single-page app (frontend/), which Vite builds into public/spa:\n" +
@@ -386,6 +521,10 @@ func patchMainSPA(src []byte, module string) ([]byte, bool) {
 	}
 	return out, true
 }
+
+// i18nNewLine is the line of a new project's setup that makes the
+// translator, which a framework SPA's patch keeps (tr).
+const i18nNewLine = "\tif _, err := i18n.New(app, locales.FS); err != nil {"
 
 const gitignoreVite = `
 # The frontend's packages and build (anetos build makes it)

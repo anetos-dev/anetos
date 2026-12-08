@@ -61,6 +61,9 @@ type Project struct {
 	// language ("ts" or "js"); "" for none. In an API project, it is a
 	// single-page app served at /.
 	Vite string
+	// Frontend is the framework of an API project's single-page app (see
+	// [AddSPA]): "react"; "" for none. Since v0.7.
+	Frontend string
 }
 
 // Kits are the design kits: the values of [Project.CSS]. A kit is the
@@ -93,11 +96,12 @@ var Stacks = []string{"web", "api", "react", "vue", "svelte"}
 // stack's Go side, with a frontend.
 var InertiaStacks = []string{"react", "vue", "svelte"}
 
-// Framework versions new Inertia projects' package.json asks for (at
-// least; the lockfile npm writes pins them).
+// Framework versions the package.json of new Inertia projects and SPAs
+// (AddSPA) asks for (at least; the lockfile npm writes pins them).
 const (
 	InertiaVersion      = "3.9.1"
 	ReactVersion        = "19.3.1"
+	ReactRouterVersion  = "8.5.1"
 	ReactTypesVersion   = "19.3.0"
 	ReactPluginVersion  = "6.1.2"
 	VueVersion          = "3.5.44"
@@ -135,9 +139,14 @@ type projectData struct {
 	// (src/app.tsx).
 	Web, API, Inertia                    bool
 	Framework, FrameworkName, Ext, Entry string
+	// SPA is set for an API project's single-page app in Framework
+	// (AddSPA), whose entry is src/main.tsx; Auth when the project has
+	// make:auth's routes.
+	SPA, Auth bool
 	// The frontend's packages' versions, for package.json.
 	ViteVersion, TypeScriptVersion, InertiaVersion                  string
 	ReactVersion, ReactTypesVersion, ReactPluginVersion             string
+	ReactRouterVersion                                              string
 	VueVersion, VuePluginVersion, VueTscVersion, TypeScript6Version string
 	SvelteVersion, SveltePluginVersion, SvelteCheckVersion          string
 	Kit                                                             string // the design kit, for the web stack
@@ -273,6 +282,15 @@ func Create(p Project) ([]string, error) {
 	case !slices.Contains(Languages, p.Vite):
 		return nil, fmt.Errorf("anetos new: --vite must be one of %s", strings.Join(Languages, ", "))
 	}
+	switch {
+	case p.Frontend == "":
+	case p.Stack != "api":
+		return nil, fmt.Errorf("anetos new: --frontend is the single-page app of an api project (--stack=api); --stack=%s has its pages", p.Stack)
+	case p.Vite != "":
+		return nil, errors.New("anetos new: --frontend and --vite are two kinds of single-page app: pick one")
+	case !slices.Contains(SPAFrameworks, p.Frontend):
+		return nil, fmt.Errorf("anetos new: --frontend must be one of %s", strings.Join(SPAFrameworks, ", "))
+	}
 	if entries, err := os.ReadDir(p.Dir); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("anetos new: %s exists and isn't empty", p.Dir)
 	}
@@ -384,7 +402,7 @@ func Create(p Project) ([]string, error) {
 		files = append(files, file{rec.Rel, rec.Content, 0o644})
 	}
 	if len(p.Agents) > 0 {
-		agentFiles, err := RenderAgentFiles(AgentProject{Name: name, Module: p.Module, Stack: p.Stack, DB: p.DB, Kit: p.CSS, HasUI: p.Stack == "web", Frontend: p.Vite != "" || inertia, Framework: data.Framework}, p.Agents)
+		agentFiles, err := RenderAgentFiles(AgentProject{Name: name, Module: p.Module, Stack: p.Stack, DB: p.DB, Kit: p.CSS, HasUI: p.Stack == "web", Frontend: p.Vite != "" || p.Frontend != "" || inertia, Framework: data.Framework, SPA: p.Frontend}, p.Agents)
 		if err != nil {
 			return nil, err
 		}
@@ -405,8 +423,13 @@ func Create(p Project) ([]string, error) {
 		}
 		written = append(written, f.rel)
 	}
-	if p.Vite != "" {
-		res, err := AddVite(abs, p.Vite)
+	if p.Vite != "" || p.Frontend != "" {
+		var res ViteResult
+		if p.Frontend != "" {
+			res, err = AddSPA(abs, p.Frontend)
+		} else {
+			res, err = AddVite(abs, p.Vite)
+		}
 		if err == nil && len(res.Manual) > 0 {
 			err = fmt.Errorf("anetos new: the frontend's wiring failed: %s", strings.Join(res.Manual, "; "))
 		}

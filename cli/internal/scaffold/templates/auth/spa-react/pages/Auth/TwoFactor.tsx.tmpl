@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react'
+import { api, errorText } from '../../api'
+import { Actions, Button, Card, Field, Flash, Input, LinkButton, Narrow, PageHeader, Stack } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import type { TwoFactorResponse, TwoFactorSetupResponse } from '../../types/api'
+
+// Auth/TwoFactor turns two-factor authentication on and off (anetos
+// make:auth): yours to change. Off: the password starts it; being set
+// up: the QR code to scan and a code to confirm it; on: new recovery
+// codes or off, with the password. The recovery codes show once, just
+// after they're made.
+export default function TwoFactor() {
+  const t = useT()
+  const [status, setStatus] = useState<TwoFactorResponse>()
+  const [setup, setSetup] = useState<TwoFactorSetupResponse | null>(null)
+  const [codes, setCodes] = useState<string[]>([])
+  const [notice, setNotice] = useState('')
+  const [failure, setFailure] = useState('')
+  useTitle(t('auth.two_factor.title'))
+  async function load() {
+    try {
+      setStatus(await api.twoFactor())
+    } catch (err) {
+      setFailure(errorText(err))
+    }
+  }
+  useEffect(() => {
+    load()
+  }, [])
+  return (
+    <Narrow>
+      <Stack>
+        <PageHeader title={t('auth.two_factor.title')}>
+          <LinkButton href="/account" variant="secondary">
+            {t('auth.spa.account')}
+          </LinkButton>
+        </PageHeader>
+        {notice && <Flash>{notice}</Flash>}
+        {failure && <Flash tone="error">{failure}</Flash>}
+        {status && (
+          <Card>
+            {codes.length > 0 && (
+              <>
+                <p>{t('auth.two_factor.codes')}</p>
+                <ul>
+                  {codes.map((c) => (
+                    <li key={c}>
+                      <code>{c}</code>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {status.enabled ? (
+              <>
+                <p>{t('auth.two_factor.on', { count: status.recovery_codes })}</p>
+                <Form
+                  reset
+                  send={async (v) => {
+                    const password = text(v, 'password')
+                    if (text(v, 'action') === 'disable') {
+                      await api.twoFactorDisable({ password })
+                      setCodes([])
+                      setNotice(t('auth.status.two_factor_off'))
+                    } else {
+                      setCodes((await api.twoFactorRecoveryCodes({ password })).recovery_codes)
+                      setNotice('')
+                    }
+                    await load()
+                  }}
+                >
+                  {({ errors, processing }) => (
+                    <>
+                      <Field name="password" label={t('auth.fields.password')} error={errors.password}>
+                        <Input type="password" autoComplete="current-password" />
+                      </Field>
+                      <Actions>
+                        <Button name="action" value="codes" variant="secondary" disabled={processing}>
+                          {t('auth.two_factor.new_codes')}
+                        </Button>
+                        <Button name="action" value="disable" variant="danger" disabled={processing}>
+                          {t('auth.two_factor.disable')}
+                        </Button>
+                      </Actions>
+                    </>
+                  )}
+                </Form>
+              </>
+            ) : setup ? (
+              <>
+                <p>{t('auth.two_factor.scan')}</p>
+                {/* The API's SVG of the QR code (package qr). */}
+                <p dangerouslySetInnerHTML={{ __html: setup.qr_code }} />
+                <p>
+                  {t('auth.two_factor.key')} <code>{setup.secret}</code>
+                </p>
+                <Form
+                  send={async (v) => {
+                    setCodes((await api.twoFactorConfirm({ code: text(v, 'code') })).recovery_codes)
+                    setSetup(null)
+                    setNotice(t('auth.status.two_factor_on'))
+                    await load()
+                  }}
+                >
+                  {({ errors, processing }) => (
+                    <>
+                      <Field name="code" label={t('auth.fields.code')} error={errors.code}>
+                        <Input autoComplete="one-time-code" inputMode="numeric" autoFocus />
+                      </Field>
+                      <Button disabled={processing}>{t('auth.two_factor.confirm')}</Button>
+                    </>
+                  )}
+                </Form>
+              </>
+            ) : (
+              <>
+                <p>{t('auth.two_factor.off')}</p>
+                <Form
+                  send={async (v) => {
+                    setSetup(await api.twoFactorStart({ password: text(v, 'password') }))
+                    setNotice('')
+                  }}
+                >
+                  {({ errors, processing }) => (
+                    <>
+                      <Field name="password" label={t('auth.fields.password')} error={errors.password}>
+                        <Input type="password" autoComplete="current-password" />
+                      </Field>
+                      <Button disabled={processing}>{t('auth.two_factor.enable')}</Button>
+                    </>
+                  )}
+                </Form>
+              </>
+            )}
+          </Card>
+        )}
+      </Stack>
+    </Narrow>
+  )
+}

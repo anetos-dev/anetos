@@ -201,6 +201,11 @@ type crudData struct {
 	// Framework's ("react") components, in files ending with Ext (".tsx").
 	Inertia        bool
 	Framework, Ext string
+	// SPA is set in an API project whose single-page app is in
+	// Framework ([SPAFramework]): its pages call the API's client, as
+	// api.<Client> ("blogPosts" for /api/v1/blog-posts).
+	SPA    bool
+	Client string
 }
 
 // HasText reports whether a field is a text (a textarea in the form).
@@ -315,6 +320,12 @@ type CrudResult struct {
 	// API says the project is an API project ([IsAPI]): JSON endpoints,
 	// routed in routes/api.go's api group.
 	API bool
+	// SPA is the framework of the API project's single-page app whose
+	// pages it wrote (frontend/src/pages/<Plural>; [SPAFramework]), ""
+	// for none; SPAManual says what to add to the SPA by hand, where the
+	// app's own edits moved what it looks for. Since v0.7.
+	SPA       string
+	SPAManual []string
 }
 
 var fieldRe = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
@@ -522,6 +533,9 @@ func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, erro
 		ID: ts.Format(idLayout) + "_create_" + table + "_table", Fields: fields,
 		Inertia: framework != "", Framework: framework, Ext: inertiaStacks[framework].ext,
 	}
+	if spa := SPAFramework(root); res.API && spa != "" {
+		d.SPA, d.Framework, d.Ext, d.Client = true, spa, inertiaStacks[spa].ext, lowerCamel(table)
+	}
 	if d.Plural == model {
 		return res, fmt.Errorf("%s's plural is %s too: give a name whose plural differs, such as %sItem", model, d.Plural, model)
 	}
@@ -579,6 +593,13 @@ func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, erro
 			{"api/routes.go.tmpl", "routes/" + table + ".go"},
 			{"api/test.go.tmpl", table + "_test.go"},
 		}
+		if d.SPA {
+			// The SPA's pages, and their text (design D395).
+			files = append(files, [2]string{"locale.yaml.tmpl", "locales/en/" + table + ".yaml"})
+			for _, page := range []string{"Index", "Show", "Form"} {
+				files = append(files, [2]string{"spa-" + d.Framework + "/" + page + d.Ext + ".tmpl", "frontend/src/pages/" + d.Plural + "/" + page + d.Ext})
+			}
+		}
 	}
 	for _, f := range files {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f[1]))); err == nil {
@@ -635,6 +656,11 @@ func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, erro
 	}
 	if res.API {
 		res.Routed, err = addRoutesCall(filepath.Join(root, "routes", "api.go"), d.Plural, "api")
+		if err != nil || !d.SPA {
+			return res, err
+		}
+		res.SPA = d.Framework
+		res.SPAManual, err = addSPAPages(root, d)
 		return res, err
 	}
 	if res.Routed, err = addRoutesCall(filepath.Join(root, "routes", "web.go"), d.Plural, "pages"); err != nil {

@@ -518,7 +518,7 @@ func (d *dev) startSPA() error {
 // it, and returns its Vite.
 func (d *dev) viteScript() (string, error) {
 	dir := filepath.Join(d.opts.Dir, frontend.Dir)
-	if err := frontend.CheckNode(d.ctx); err != nil {
+	if err := frontend.CheckNodeIn(d.ctx, dir); err != nil {
 		return "", err
 	}
 	if frontend.NeedsInstall(dir) {

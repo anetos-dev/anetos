@@ -1,8 +1,9 @@
 // The pages' building blocks: the starter theme's markup (theme.css), as
 // the web stack's views/ui writes it. Pages use these rather than
 // classes of their own, so the look stays in one place.
-import { Link } from '@inertiajs/react'
-import {
+[[if .SPA]]import { Link } from 'react-router'
+[[else]]import { Link } from '@inertiajs/react'
+[[end]]import {
   createContext,
   use,
   type ButtonHTMLAttributes,
@@ -192,13 +193,13 @@ export function Button({ variant, small, full, type = 'submit', ...props }: Butt
 /** LinkButton is a link of the app that looks like a button. */
 export function LinkButton({ href, variant, small, full, children }: Children & ButtonLook & { href: string }) {
   return (
-    <Link className={buttonClass(variant, true, small, full)} href={href}>
+    <Link className={buttonClass(variant, true, small, full)} [[if .SPA]]to[[else]]href[[end]]={href}>
       {children}
     </Link>
   )
 }
 
-/**
+[[if not .SPA]]/**
  * PostButton is a button that sends a request of its own (POST, unless
  * given another method) to href with Inertia, as a form of one button
  * would: to log out, delete a row, resend an email.
@@ -218,7 +219,7 @@ export function PostButton({
   )
 }
 
-/** Table is a table in a box that scrolls sideways when it's too wide. */
+[[end]]/** Table is a table in a box that scrolls sideways when it's too wide. */
 export function Table({ children }: Children) {
   return (
     <div className="table-wrap">
@@ -262,13 +263,13 @@ export function Pagination(p: { label: string; prev?: string; prevLabel: string;
   return (
     <nav className="pagination" aria-label={p.label}>
       {p.prev && (
-        <Link href={p.prev} rel="prev">
+        <Link [[if .SPA]]to[[else]]href[[end]]={p.prev} rel="prev">
           {p.prevLabel}
         </Link>
       )}
       {p.status && <span>{p.status}</span>}
       {p.next && (
-        <Link href={p.next} rel="next">
+        <Link [[if .SPA]]to[[else]]href[[end]]={p.next} rel="next">
           {p.nextLabel}
         </Link>
       )}

@@ -1,0 +1,82 @@
+import { useState } from 'react'
+import { api, errorText } from '../../api'
+import { useAuth } from '../../auth'
+import { Actions, Button, Card, Detail, Details, Field, Flash, Input, LinkButton, Narrow, PageHeader, Stack } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+
+// Auth/Account is the logged-in user's page (anetos make:auth): yours to
+// change. It asks to verify the email address until it is, changes the
+// password, and links to two-factor authentication.
+export default function Account() {
+  const t = useT()
+  const { user } = useAuth()
+  const [notice, setNotice] = useState('')
+  useTitle(t('auth.spa.account'))
+  if (!user) return null // RequireUser sent the visitor to the login
+  async function resend() {
+    try {
+      await api.verification.send()
+      setNotice(t('auth.status.verification_sent'))
+    } catch (err) {
+      setNotice(errorText(err)) // 429: too many emails
+    }
+  }
+  return (
+    <Narrow>
+      <Stack>
+        <PageHeader title={t('auth.dashboard.hello', { name: user.name })}>
+          <LinkButton href="/account/two-factor" variant="secondary">
+            {t('auth.two_factor.title')}
+          </LinkButton>
+        </PageHeader>
+        {notice && <Flash>{notice}</Flash>}
+        {!user.email_verified_at && (
+          <Flash tone="warning">
+            {t('auth.dashboard.verify')}{' '}
+            <Button type="button" variant="ghost" small onClick={resend}>
+              {t('auth.dashboard.resend')}
+            </Button>
+          </Flash>
+        )}
+        <Card title={t('auth.settings.profile')}>
+          <Details>
+            <Detail term={t('auth.fields.name')}>{user.name}</Detail>
+            <Detail term={t('auth.fields.email')}>{user.email}</Detail>
+          </Details>
+        </Card>
+        <Card title={t('auth.settings.password_change')}>
+          <Form
+            reset
+            send={async (v) => {
+              await api.password.change({
+                current_password: text(v, 'current_password'),
+                password: text(v, 'password'),
+                password_confirmation: text(v, 'password_confirmation'),
+              })
+              setNotice(t('auth.spa.password_changed'))
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <Field name="current_password" label={t('auth.fields.current_password')} error={errors.current_password}>
+                  <Input type="password" autoComplete="current-password" />
+                </Field>
+                <Field name="password" label={t('auth.fields.new_password')} error={errors.password}>
+                  <Input type="password" autoComplete="new-password" />
+                </Field>
+                <Field name="password_confirmation" label={t('auth.fields.password_confirmation')} error={errors.password_confirmation}>
+                  <Input type="password" autoComplete="new-password" />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('auth.settings.password_change')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      </Stack>
+    </Narrow>
+  )
+}

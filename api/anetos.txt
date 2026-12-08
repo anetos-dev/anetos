@@ -2794,5 +2794,6 @@ pkg anetos.dev/anetos/web/typescript, type Config struct
 pkg anetos.dev/anetos/web/typescript, type Config struct, Dir string
 pkg anetos.dev/anetos/web/typescript, type Config struct, ExcludeRoutes []string
 pkg anetos.dev/anetos/web/typescript, type Config struct, Inertia *inertia.Inertia
+pkg anetos.dev/anetos/web/typescript, type Config struct, Messages *i18n.Translator
 pkg anetos.dev/anetos/web/typescript, type Config struct, Prefix string
 pkg anetos.dev/anetos/web/typescript, type Config struct, Routes bool

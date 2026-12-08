@@ -1,0 +1,21 @@
+// The single-page app's entry, which index.html loads: the pages
+// (routes.tsx), inside the language every page reads (I18nProvider).
+// The app serves its build at / (vite.SPA in main.go), index.html for
+// every page's path; in development, Vite does (anetos dev runs it).
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createBrowserRouter, RouterProvider } from 'react-router'
+import { I18nProvider } from './i18n'
+import { routes } from './routes'
+import './theme.css'
+import './app.css'
+
+const router = createBrowserRouter(routes)
+
+createRoot(document.getElementById('app')!).render(
+  <StrictMode>
+    <I18nProvider>
+      <RouterProvider router={router} />
+    </I18nProvider>
+  </StrictMode>,
+)

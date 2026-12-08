@@ -145,7 +145,21 @@ Next:
   go tool anetos dev   then POST /api/v1/register; emails go to the log (MAIL_DRIVER=log)
 The emails link to the client app: AUTH_CLIENT_URL in .env.
 `)
-		if frontend.SPA(root) {
+		switch {
+		case res.SPA != "":
+			fmt.Fprint(stdout, `
+The SPA has its account pages (frontend/src/pages/Auth: login, registration,
+password reset, email verification, the account, two-factor authentication),
+their routes (frontend/src/routes.tsx) and the header's AccountMenu; their
+text is in locales/en/spa-auth.yaml.
+`)
+			if len(res.SPAManual) > 0 {
+				fmt.Fprintln(stdout, "\nAdd to the SPA by hand, where your changes moved things:")
+				for _, m := range res.SPAManual {
+					fmt.Fprintln(stdout, "  - "+m)
+				}
+			}
+		case frontend.SPA(root):
 			fmt.Fprint(stdout, `
 The SPA in frontend/ was written before the accounts: its page doesn't log
 in. Write the login, and the /verify-email and /reset-password pages the

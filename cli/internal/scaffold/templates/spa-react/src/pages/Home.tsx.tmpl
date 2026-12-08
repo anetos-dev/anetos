@@ -1,0 +1,52 @@
+import { useEffect, useState } from 'react'
+import { api, errorText } from '../api'
+import { Card, Flash, PageHeader } from '../components/ui'
+import { useI18n, useT } from '../i18n'
+import { useTitle } from '../Layout'
+
+// Home is the home page. Its text is in locales/en/spa.yaml, under
+// home; the API's welcome (GET /api/v1) shows the client at work, in
+// the page's language.
+export default function Home() {
+  const t = useT()
+  const { locale } = useI18n()
+  const [welcome, setWelcome] = useState('')
+  const [failure, setFailure] = useState('')
+  useTitle(t('home.title'))
+  useEffect(() => {
+    let current = true // false once a newer request is made
+    api.welcome().then(
+      (w) => {
+        if (!current) return
+        setWelcome(w.message)
+        setFailure('')
+      },
+      (err: unknown) => {
+        if (current) setFailure(errorText(err))
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [locale])
+  return (
+    <>
+      <PageHeader title={t('home.welcome', { app: '[[.Title]]' })} lead={t('home.edit')} />
+      {welcome && <Flash tone="info">{welcome}</Flash>}
+      {failure && <Flash tone="error">{failure}</Flash>}
+      <Card title={t('home.next')}>
+        <ul>
+          <li>
+            <code>go tool anetos make:crud Post title:string body:text</code> {t('home.crud')}
+          </li>
+          <li>
+            <code>go tool anetos make:auth</code> {t('home.auth')}
+          </li>
+          <li>
+            <code>go run . migrate</code> {t('home.migrate')}
+          </li>
+        </ul>
+      </Card>
+    </>
+  )
+}

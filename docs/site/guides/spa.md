@@ -33,7 +33,24 @@ see [The SPA elsewhere](#the-spa-elsewhere).
 
 ### 1. Add the SPA
 
-In an API project, after `make:auth` if it has accounts:
+There are two kinds. **A React SPA** has its pages written for you, as
+the Inertia stacks' are (since v0.7): a new project has it with
+`--frontend=react`, an API project with `vite:install --frontend=react`:
+
+```sh
+anetos new shop --stack=api --frontend=react
+```
+
+Then `go tool anetos make:auth` writes its account pages and `go tool
+anetos make:crud` a model's pages. (`vite:install --frontend=react`
+writes the account pages if `make:auth` has run, but none for the
+models made before it: write those, or copy them from a scratch project
+where `make:crud` ran after.) It needs Node.js 22.22 or later
+(React Router 8). [The React SPA](#the-react-spa) says what it writes.
+
+**A plain SPA**, without a framework, is the place to start one of your
+own (another framework, or none). In an API project, after `make:auth`
+if it has accounts:
 
 ```sh
 go tool anetos vite:install             # TypeScript; --js for JavaScript
@@ -234,6 +251,76 @@ AUTH_CLIENT_URL=https://shop.example.com    # with make:auth
 `vite:install` wrote them in `deploy/production.env.example`. The app's
 `doctor` command, run with the production settings (`./shop doctor`),
 warns when `HTTP_SPA_ORIGINS` doesn't list `APP_URL`'s origin. See [Deploy](deployment.md).
+
+## The React SPA
+
+`--frontend=react` writes a React app in TypeScript, which the app
+serves as above, with:
+
+| File | What it holds |
+|---|---|
+| `frontend/src/main.tsx` | The entry: the router, inside the language (`I18nProvider`) and, after `make:auth`, the login (`AuthProvider`) |
+| `frontend/src/routes.tsx` | The pages by path ([React Router](https://reactrouter.com)), inside the `Layout`: `make:auth` and `make:crud` add theirs before `NotFound`'s, the last |
+| `frontend/src/Layout.tsx` | The header (the nav, the account's links), a message a page passed on, the page, and the footer's language switcher; `useTitle` sets the browser's title |
+| `frontend/src/components/ui.tsx`, `theme.css` | The starter theme's components and stylesheet, as the react stack's: pages use the components, with no classes of their own |
+| `frontend/src/form.tsx` | `Form`: calls the API with its fields' values and gives its children the API's errors by field (a 422's) |
+| `frontend/src/api.ts` | The client (`api`), which sends the page's language, and `errorText`, `isStatus` |
+| `frontend/src/i18n.tsx` | The language and `useT()`, from the app's catalogs |
+| `frontend/src/pages/Home.tsx`, `NotFound.tsx` | The home page (it calls the API's welcome) and the page of a path no route takes |
+| `locales/en/spa.yaml` | The pages' English text |
+
+A page fetches what it shows with the client, and sends forms with
+`Form`:
+
+```tsx
+// illustrative: a page of your own, routed in routes.tsx
+export default function Archive() {
+  const t = useT()
+  const [page, setPage] = useState<PageNoteResponse>()
+  useTitle(t('notes.archive'))
+  useEffect(() => {
+    api.notes.index({ sort: '-updated_at' }).then(setPage)
+  }, [])
+  // …
+}
+```
+
+A page that passes `navigate(to, { state: { notice } })` has the
+`Layout` show the notice on the next page, as `make:crud`'s pages do
+after saving.
+
+**Text and languages.** The pages' text is the app's catalogs
+(`locales/<locale>/*.yaml`), as the Go code's: `t('notes.title')`,
+with `{placeholders}` and plural forms as `i18n.T` has them. `go run .
+types` writes them into `frontend/src/types/messages/<locale>.json`
+(`typescript.Config.Messages` in `main.go`), and `go tool anetos dev`
+keeps them current. The page's language is the one chosen in the
+footer (kept in the browser), else the browser's, else `APP_LOCALE`;
+the client sends it as `Accept-Language`, so the API's messages (its
+validation errors, the emails it sends) are in it too. A second locale,
+`locales/bn/`, gives the footer a link to it. See
+[Translate your app](translations.md).
+
+**Accounts.** After `go tool anetos make:auth`, the SPA has the login
+(with the two-factor step), registration, the forgotten-password and
+reset pages, the email verification page the emails link to, the
+account (the password; `/account`) and two-factor authentication
+(`/account/two-factor`); `RequireUser` and `GuestOnly` (in
+`src/auth.tsx`) guard routes, and `useAuth()` gives the logged-in
+user. Their text is in `locales/en/spa-auth.yaml`. The SPA has no page
+for API tokens: they're for other clients.
+
+**CRUD.** `go tool anetos make:crud Note title:string body:text` writes
+the list (pages, and sorting by a column's header: `?sort=`), show,
+create and edit, and delete pages on the API's endpoints, their routes
+and a link in the header; their text is in `locales/en/notes.yaml`. The
+endpoints are open to every client until you put them behind the
+login, as [Build an API](../getting-started/build-an-api.md) shows;
+wrap their routes in `RequireUser` then.
+
+What `make:auth` and `make:crud` change in `main.tsx`, `routes.tsx` and
+`Layout.tsx` they find by the shape `anetos new` wrote; where your
+changes moved it, they say what to add by hand.
 
 ## The SPA elsewhere
 

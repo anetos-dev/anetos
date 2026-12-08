@@ -1,0 +1,56 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { api, errorText } from '../../api'
+import { useAuth } from '../../auth'
+import { AuthCard, Flash, LinkButton, Note } from '../../components/ui'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { ApiError } from '../../types/api'
+
+// Auth/VerifyEmail is the page of the emailed verification link
+// (/verify-email?token=…; AUTH_CLIENT_URL): it sends the token to the
+// API as it opens (anetos make:auth): yours to change.
+export default function VerifyEmail() {
+  const t = useT()
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const { user, setUser } = useAuth()
+  const [failure, setFailure] = useState('')
+  const sent = useRef(false) // once, though StrictMode runs effects twice
+  useTitle(t('auth.spa.verify_title'))
+  useEffect(() => {
+    if (sent.current) return
+    sent.current = true
+    api.verification
+      .verify({ token: params.get('token') ?? '' })
+      .then(async () => {
+        const notice = t('auth.status.verified')
+        if (!user) {
+          navigate('/login', { replace: true, state: { notice } })
+          return
+        }
+        setUser(await api.me()) // email_verified_at is set now
+        navigate('/account', { replace: true, state: { notice } })
+      })
+      .catch((err: unknown) =>
+        // A bad or expired link is a 400 without details; one for an
+        // address changed since says so.
+        setFailure(err instanceof ApiError && err.status === 400 && !err.problem.detail ? t('auth.spa.link_invalid') : errorText(err)),
+      )
+  })
+  return (
+    <AuthCard title={t('auth.spa.verify_title')}>
+      {failure ? (
+        <>
+          <Flash tone="error">{failure}</Flash>
+          <Note>{t('auth.spa.link_expired')}</Note>
+          <LinkButton href={user ? '/account' : '/login'} variant="secondary">
+            {t(user ? 'auth.spa.account' : 'auth.login.title')}
+          </LinkButton>
+        </>
+      ) : (
+        <p>{t('auth.spa.verifying')}</p>
+      )}
+    </AuthCard>
+  )
+}

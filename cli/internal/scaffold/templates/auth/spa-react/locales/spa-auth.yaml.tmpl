@@ -1,0 +1,70 @@
+# The account pages' English text (anetos make:auth, frontend/src/pages/
+# Auth): yours to change. The API's messages and emails are in
+# auth.yaml. Translate it with a file of the same keys in another
+# locale's folder (locales/bn/spa-auth.yaml).
+auth:
+  fields:
+    name: "Name"
+    email: "Email"
+    password: "Password"
+    password_confirmation: "Confirm password"
+    new_password: "New password"
+    current_password: "Current password"
+    code: "Code"
+  register:
+    title: "Register"
+    submit: "Register"
+    have_account: "Already registered?"
+  login:
+    title: "Log in"
+    submit: "Log in"
+    no_account: "No account yet?"
+  forgot:
+    title: "Forgot your password?"
+    intro: "Enter your email address: we'll email you a link to choose a new password."
+    submit: "Email me a reset link"
+  reset:
+    title: "Choose a new password"
+    submit: "Reset password"
+  challenge:
+    title: "Two-factor authentication"
+    intro: "Enter the code your authenticator app shows, or one of your recovery codes."
+    submit: "Log in"
+  dashboard:
+    hello: "Hello, {name}"
+    verify: "Please verify your email address: we emailed you a link."
+    resend: "Send the link again"
+    logout: "Log out"
+  settings:
+    profile: "Profile"
+    password_change: "Change password"
+  two_factor:
+    title: "Two-factor authentication"
+    off: "Two-factor authentication is off: your password alone logs you in. Turn it on to also ask for a code from an authenticator app."
+    enable: "Turn on"
+    scan: "Scan this QR code with your authenticator app, then type the code it shows."
+    key: "Or type this key:"
+    confirm: "Turn on"
+    on: {one: "Two-factor authentication is on. {count} recovery code left.", other: "Two-factor authentication is on. {count} recovery codes left."}
+    codes: "Your recovery codes (keep them safe: each logs you in once without the app; they won't be shown again):"
+    new_codes: "New recovery codes"
+    disable: "Turn off"
+  status:
+    verified: "Your email address is verified."
+    verification_sent: "We've emailed you a new verification link."
+    reset_sent: "If that address has an account, we've emailed it a link."
+    password_reset: "Your password has been reset. You can log in now."
+    two_factor_on: "Two-factor authentication is on."
+    two_factor_off: "Two-factor authentication is off."
+    logged_out: "You're logged out."
+  spa:
+    account: "Your account"
+    api_down: "The API didn't answer: {error}"
+    retry: "Try again"
+    token_answer: "The API answered with a token: list this page's origin in HTTP_SPA_ORIGINS."
+    start_over: "Start over"
+    verify_title: "Verify your email address"
+    verifying: "Verifying your email address…"
+    link_invalid: "This link is invalid or has expired."
+    link_expired: "Links expire: log in to have another sent."
+    password_changed: "Password changed. Your other browsers and devices are logged out."

@@ -168,6 +168,17 @@ message is an object of its forms (`{"one": "{count} post", "other":
 rules; the framework's own messages and lists are left out (since
 v0.6). The react, vue and svelte stacks send them once per language, as a shared prop.
 
+A [React SPA](spa.md#the-react-spa) (`--frontend=react`, since v0.7) has
+no request to send them with: `go run . types` writes the catalogs into
+the frontend, `messages.ts` and a JSON file per locale
+([`typescript.Config.Messages`](../reference/typescript.md#messagests)),
+and its pages translate with `useT()`. Their text is in
+`locales/<locale>/spa.yaml` (and `make:auth`'s pages' in
+`spa-auth.yaml`), beside the rest of the app's, so `locale:check` finds
+what a locale still needs. The language the visitor chose (else the
+browser's) is kept in the browser, and the SPA sends it to the API as
+`Accept-Language`, so the API's messages match the page.
+
 ### 4. Choose how visitors get their language
 
 A request's locale is worked out the first time something asks for it.

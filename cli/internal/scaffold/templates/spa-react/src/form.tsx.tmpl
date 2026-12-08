@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { errorMessages } from './api'
+import { Flash } from './components/ui'
+
+type FormState = {
+  // errors are the API's messages by field (a 422's), for the fields'
+  // error props.
+  errors: Record<string, string>
+  // processing is set while the form is being sent.
+  processing: boolean
+}
+
+type FormProps = {
+  // send sends the form's values (its fields' names and values, and the
+  // name and value of the button that sent it) to the API; what it
+  // throws shows in the form.
+  send: (values: FormData) => Promise<unknown>
+  // reset empties the fields once send succeeds: a password's form.
+  reset?: boolean
+  children: (state: FormState) => ReactNode
+}
+
+/**
+ * Form calls send with its fields' values, and gives its children the
+ * API's errors by field and whether it's being sent; the messages no
+ * field shows (the error's own, a link's "token") come above them.
+ * After an error, the first invalid field takes the focus.
+ */
+export function Form({ send, reset, children }: FormProps) {
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [others, setOthers] = useState<string[]>([])
+  const [processing, setProcessing] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (processing) return
+    const el = e.currentTarget
+    setProcessing(true)
+    setErrors({})
+    setOthers([])
+    try {
+      await send(new FormData(el, (e.nativeEvent as SubmitEvent).submitter))
+      if (reset) el.reset()
+    } catch (err) {
+      const msgs = errorMessages(err)
+      const fields = new Set(Array.from(el.elements, (f) => (f as HTMLInputElement).name))
+      setErrors(msgs)
+      setOthers(Object.entries(msgs).filter(([name]) => !fields.has(name)).map(([, m]) => m))
+    } finally {
+      setProcessing(false)
+    }
+  }
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [errors])
+  return (
+    <form ref={form} onSubmit={onSubmit}>
+      {others.length > 0 && <Flash tone="error">{others.join(' ')}</Flash>}
+      {children({ errors, processing })}
+    </form>
+  )
+}
+
+/** text is a field's value as text ('' when it has none). */
+export function text(values: FormData, name: string): string {
+  const v = values.get(name)
+  return typeof v === 'string' ? v : ''
+}

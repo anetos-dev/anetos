@@ -1,0 +1,19 @@
+import { LinkButton, Narrow, PageHeader, Stack } from '../components/ui'
+import { useT } from '../i18n'
+import { useTitle } from '../Layout'
+
+// NotFound is the page of a path no route takes (routes.tsx's last).
+export default function NotFound() {
+  const t = useT()
+  useTitle(t('errors.not_found'))
+  return (
+    <Narrow>
+      <Stack>
+        <PageHeader title={t('errors.not_found')} lead={t('errors.not_found_detail')} />
+        <p>
+          <LinkButton href="/">{t('errors.home')}</LinkButton>
+        </p>
+      </Stack>
+    </Narrow>
+  )
+}

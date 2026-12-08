@@ -5,6 +5,7 @@ package frontend
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -121,5 +122,37 @@ func TestUsesTypes(t *testing.T) {
 	write(t, filepath.Join(dir, "types.go"), "package main\n\nvar _ = typescript.Register(app, srv, cfg)\n")
 	if !UsesTypes(dir) {
 		t.Error("not found")
+	}
+}
+
+// A React SPA needs Node.js 22.22 or later (React Router 8).
+func TestCheckNodeSPAVersion(t *testing.T) {
+	for v, ok := range map[string]bool{"v22.22.0": true, "v22.21.9": false, "v24.1.0": true, "v20.19.0": false, "weird": true} {
+		if err := checkNodeSPAVersion(v); (err == nil) != ok {
+			t.Errorf("%s: %v", v, err)
+		}
+	}
+}
+
+// TestCheckNodeIn: a React Router app asks for its Node.js, other
+// frontends for Vite's.
+func TestCheckNodeIn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script as node")
+	}
+	bin := t.TempDir()
+	write(t, filepath.Join(bin, "node"), "#!/bin/sh\necho v22.12.0\n")
+	if err := os.Chmod(filepath.Join(bin, "node"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	plain, spa := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(plain, "package.json"), `{"devDependencies": {"vite": "^8.0.0"}}`)
+	write(t, filepath.Join(spa, "package.json"), `{"dependencies": {"react-router": "^8.5.1"}}`)
+	if err := CheckNodeIn(t.Context(), plain); err != nil {
+		t.Errorf("plain: %v", err)
+	}
+	if err := CheckNodeIn(t.Context(), spa); err == nil || !strings.Contains(err.Error(), MinNodeSPA) {
+		t.Errorf("spa: %v", err)
 	}
 }

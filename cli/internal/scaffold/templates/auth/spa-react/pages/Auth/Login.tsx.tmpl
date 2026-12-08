@@ -1,0 +1,79 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { api } from '../../api'
+import { useAuth } from '../../auth'
+import { Actions, AuthCard, Button, Field, Input, Note } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import type { LoginResponse } from '../../types/api'
+
+// Auth/Login logs in with an email address and a password, then, for a
+// user with two-factor authentication, a code of their authenticator app
+// or a recovery code (anetos make:auth): yours to change. The session
+// holds the login between the two steps; once logged in, GuestOnly
+// sends the user on.
+export default function Login() {
+  const t = useT()
+  const { setUser } = useAuth()
+  const [step, setStep] = useState<'password' | 'code'>('password')
+  useTitle(t(step === 'code' ? 'auth.challenge.title' : 'auth.login.title'))
+  function done(res: LoginResponse) {
+    // A token: the API took the page for another client, as its origin
+    // isn't in HTTP_SPA_ORIGINS.
+    if (res.token) throw new Error(t('auth.spa.token_answer'))
+    setUser(res.user ?? null)
+  }
+  if (step === 'code') {
+    return (
+      <AuthCard title={t('auth.challenge.title')}>
+        <p>{t('auth.challenge.intro')}</p>
+        <Form send={async (v) => done(await api.loginTwoFactor({ code: text(v, 'code') }))}>
+          {({ errors, processing }) => (
+            <>
+              <Field name="code" label={t('auth.fields.code')} error={errors.code}>
+                <Input autoComplete="one-time-code" autoFocus />
+              </Field>
+              <Actions>
+                <Button disabled={processing}>{t('auth.challenge.submit')}</Button>
+                {/* After 10 minutes, the API asks to log in again. */}
+                <Button type="button" variant="ghost" onClick={() => setStep('password')}>
+                  {t('auth.spa.start_over')}
+                </Button>
+              </Actions>
+            </>
+          )}
+        </Form>
+      </AuthCard>
+    )
+  }
+  return (
+    <AuthCard title={t('auth.login.title')}>
+      <Form
+        send={async (v) => {
+          const res = await api.login({ email: text(v, 'email'), password: text(v, 'password') })
+          if (res.two_factor) setStep('code')
+          else done(res)
+        }}
+      >
+        {({ errors, processing }) => (
+          <>
+            <Field name="email" label={t('auth.fields.email')} error={errors.email}>
+              <Input type="email" autoComplete="email" autoFocus />
+            </Field>
+            <Field name="password" label={t('auth.fields.password')} error={errors.password}>
+              <Input type="password" autoComplete="current-password" />
+            </Field>
+            <Actions>
+              <Button disabled={processing}>{t('auth.login.submit')}</Button>
+              <Link to="/forgot-password">{t('auth.forgot.title')}</Link>
+            </Actions>
+          </>
+        )}
+      </Form>
+      <Note>
+        {t('auth.login.no_account')} <Link to="/register">{t('auth.register.title')}</Link>
+      </Note>
+    </AuthCard>
+  )
+}

@@ -1,0 +1,38 @@
+// The API's client: createApi comes from types/api.ts, which `go run .
+// types` writes from the app's Go types (anetos dev keeps it current), a
+// function per route of /api/v1. The SPA's origin is in HTTP_SPA_ORIGINS,
+// so the API logs it in with a session cookie, and the client sends the
+// XSRF-TOKEN cookie back in a header.
+import { ApiError, createApi } from './types/api'
+
+// The headers every request sends: the pages' language (i18n.tsx), which
+// the API's messages follow.
+const headers: Record<string, string> = {}
+
+export const api = createApi({ headers }).api
+
+/** setApiLanguage makes the API answer in locale. */
+export function setApiLanguage(locale: string) {
+  headers['Accept-Language'] = locale
+}
+
+/**
+ * errorMessages says what went wrong: a 422's message per field of the
+ * input ({ email: "…" }), otherwise the error's message, under "".
+ */
+export function errorMessages(err: unknown): Record<string, string> {
+  if (err instanceof ApiError) {
+    return err.problem.errors ?? { '': err.message }
+  }
+  return { '': err instanceof Error ? err.message : String(err) }
+}
+
+/** errorText is errorMessages' messages, in a sentence or a few. */
+export function errorText(err: unknown): string {
+  return Object.values(errorMessages(err)).join(' ')
+}
+
+/** isStatus reports whether err is the API's answer with that status. */
+export function isStatus(err: unknown, status: number): boolean {
+  return err instanceof ApiError && err.status === status
+}

@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
+import { api, errorText, isStatus } from '../api'
+import { useAuth } from '../auth'
+import { useT } from '../i18n'
+import { NavLink } from '../Layout'
+import { Button, LinkButton } from './ui'
+
+// AccountMenu is the header's account links (anetos make:auth): the
+// logged-in user's account and logout, or log in and register.
+export default function AccountMenu() {
+  const { user, setUser } = useAuth()
+  const t = useT()
+  const navigate = useNavigate()
+  const { pathname, search } = useLocation()
+  // Logging out goes to the home page first, which anyone may see, and
+  // forgets the user there: on a page RequireUser guards, forgetting the
+  // user first would send the visitor to the login.
+  const [leaving, setLeaving] = useState(false)
+  useEffect(() => {
+    if (leaving && pathname === '/') {
+      setLeaving(false)
+      setUser(null)
+    }
+  }, [leaving, pathname, setUser])
+  async function logOut() {
+    try {
+      await api.logout()
+    } catch (err) {
+      if (!isStatus(err, 401)) {
+        // 401: logged out already. Otherwise, still logged in: say why,
+        // on this page.
+        navigate({ pathname, search }, { replace: true, state: { notice: errorText(err) } })
+        return
+      }
+    }
+    setLeaving(true)
+    navigate('/', { state: { notice: t('auth.status.logged_out') } })
+  }
+  if (user) {
+    return (
+      <>
+        <NavLink to="/account" label={user.name} />
+        <Button type="button" variant="ghost" onClick={logOut}>
+          {t('auth.dashboard.logout')}
+        </Button>
+      </>
+    )
+  }
+  return (
+    <>
+      <NavLink to="/login" label={t('auth.login.title')} />
+      <LinkButton href="/register" small>
+        {t('auth.register.title')}
+      </LinkButton>
+    </>
+  )
+}

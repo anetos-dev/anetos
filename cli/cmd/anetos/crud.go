@@ -136,6 +136,25 @@ The endpoints are open to every client. To let only clients with a token
 in (after make:auth), move the %s(api) call to routes/auth.go's loggedIn group.
 `, res.Plural)
 		}
+		if res.SPA != "" {
+			catalog := ""
+			for _, c := range res.Created {
+				if strings.HasPrefix(c, "locales/") {
+					catalog = c
+				}
+			}
+			fmt.Fprintf(stdout, `
+The SPA has the pages to list, show, create, edit and delete them
+(frontend/src/pages/%s), their routes (frontend/src/routes.tsx) and a link
+in the header; their text is in %s.
+`, res.Plural, catalog)
+			if len(res.SPAManual) > 0 {
+				fmt.Fprintln(stdout, "\nAdd to the SPA by hand, where your changes moved things:")
+				for _, m := range res.SPAManual {
+					fmt.Fprintln(stdout, "  - "+m)
+				}
+			}
+		}
 		fmt.Fprintf(stdout, `
 Next:
   go run . migrate     create the table

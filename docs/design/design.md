@@ -1753,6 +1753,57 @@ built:
   `examples/spa` is the bookmarks API with a React SPA (React Router,
   plain CSS, the generated client); framework scaffolds stay v0.7's.
 
+**SPA scaffolds (SP3, SP4, D391–D397; since v0.7).** D333's second
+half: an API project whose SPA is a React, Vue or Svelte app,
+scaffolded as the Inertia stacks' pages are. SP3 designs it and builds
+React; SP4a and SP4b add Vue and Svelte (SvelteKit in SPA mode, D386).
+
+- **The flag** (D391): `anetos new --stack=api --frontend=react` and
+  `anetos vite:install --frontend=react` in an existing API project;
+  `--vite` keeps writing the plain TypeScript or JavaScript SPA (D369).
+  Both refuse a web or Inertia project and each other. The SPA is
+  served as SP2's (`vite.SPA`, `public/spa`, `localhost:5173` under
+  `anetos dev`, the Dockerfile's Node stage).
+- **The project** (D392): `frontend/` holds `index.html`,
+  `src/main.tsx` (the router), `src/routes.tsx` (the route table, which
+  generators add to), `src/Layout.tsx` (the header's links and account
+  menu, the flash message, the footer's language switcher),
+  `src/auth.tsx` (`AuthProvider` asks `GET /api/v1/me`; `RequireUser`
+  and `GuestOnly` guard routes), `src/form.tsx` (a form's state, its
+  submit and the API's 422 errors by field), `src/api.ts` (the
+  generated client with the language header), `src/i18n.tsx`, the React
+  stack's `components/ui.tsx` with React Router's `Link` in place of
+  Inertia's, its `theme.css`, and `pages/Home.tsx` and
+  `pages/NotFound.tsx`. Data goes through the generated client with no
+  query library (D386).
+- **Translations** (D393): `typescript.Config.Messages`, an
+  `*i18n.Translator`, makes `types` write each supported locale's app
+  messages as `types/messages/<locale>.json` (as `i18n.Messages` gives
+  them, fallbacks applied) and `types/messages.ts` (the locales, the
+  default, each one's direction and name in itself, and a loader per
+  locale, so a bundle holds one language). The SPA's locale is the one
+  chosen in its footer (kept in `localStorage`), else the browser's
+  best match, else the default; it sets `<html lang dir>` and sends
+  `Accept-Language` with every request, so the API's validation errors
+  and emails come in it (an API project sets no locale cookie or
+  session, which would come first). `t(key, args)` is the Inertia
+  stacks' (D373).
+- **Accounts** (D394): `make:auth` writes the SPA's pages for the API's
+  endpoints: login with the two-factor step, registration, forgot and
+  reset password, email verification (the emails' links), and an
+  account page (the email's verification reminder, the profile, the
+  password, two-factor authentication on with its QR code and recovery
+  codes, new codes, off); the account menu in the
+  layout; their routes and catalog keys. No tokens page: tokens are for
+  other clients.
+- **CRUD** (D395): `make:crud` writes the list (pages and sorting by
+  the API's `?page=` and `?sort=`), show, create and edit (one form) and
+  delete pages on the generated client, their routes and nav link, and
+  catalog keys, read from the project's files as the stacks' (D375).
+- **Tests** (D396): CI's frontend job builds a generated SPA with
+  `make:auth` and `make:crud` (type check, Vite build, the binary
+  embedding it, the Go tests); no JavaScript test runner in projects.
+
 **Inertia stacks (V3, D370–D376).** D333's second way, scaffolded:
 `anetos new --stack=react|vue|svelte` (React in V3a, Vue in V3b, Svelte
 in V3c):
@@ -3784,6 +3835,13 @@ unless new information arrives), **Open**, **Superseded**.
 | D388 | `anetos dev` keeps running Vite on a free port behind its `/build/` proxy (D343); the stack guides' sentence saying the pages load from Vite's port is corrected, and the Vite guide says how to run Vite yourself | Accepted | Samiul's choice (2026-12-08, L1): v0.6's readers asked for a fixed port, but what they ran into isn't recorded, and under `anetos dev` the browser never sees Vite's port (the page, its modules and the hot reload go through the app's address). A fixed port would collide between two projects and change nothing anyone sees; the misleading sentence was the likely cause |
 | D389 | In development and tests, `inertia.New` logs a warning for each listed page's plain prop named as a field of a `WithShared` struct; shared props given as `inertia.Props` are checked when a page renders; each page and prop is warned of once. A page's `inertia.Prop` field isn't warned of: it is the way to override a shared prop on purpose (unset, it keeps the shared value). Nothing fails | Accepted | Samiul's choice (2026-12-08, L1): a reader's page prop hid the shared `user` with no sign. The listed pages' and shared props' types are known at startup, so the warning comes before the page is opened; failing would contradict the documented rule that a page's prop wins |
 | D390 | Every page stack writes a language switcher in its layout's footer: the web stack's `views/ui` has `LanguageSwitcher(label)` in each kit's markup and `LocaleLinks(ctx)` in `ui.go`, the react, svelte and vue stacks a `languages` shared prop and its links in the layout; the links are the current page in each other supported locale (`APP_LOCALES`, by default every locale with a catalog; `web.LocaleURL`, named by `i18n.LanguageName`), plain `<a>` links in the Inertia layouts (a whole page load: with the subdomain strategy the URL is another origin's, which Inertia's client can't visit), and nothing shows while the app has one locale. The label is the app catalog's `nav.languages` | Accepted | Samiul's choice (2026-12-08, L1: all four stacks). The footer fits every kit without a header menu of each framework's; hiding it with one locale keeps a new app's look unchanged. Listing the other languages only keeps the frontends' markup free of a filter; the Inertia layouts' classes are the starter theme's until K5 |
+| D391 | `--frontend=react\|vue\|svelte` on `anetos new --stack=api` and on `vite:install` in an existing API project writes a framework SPA; `--vite` keeps the plain one; both refuse web and Inertia projects and each other | Accepted | Samiul's choice (2026-12-08): the roadmap's and D333's name, and a project that started as an API can add its SPA later; one flag per kind of frontend keeps `--vite` meaning bundling in a web project |
+| D392 | The React SPA: React Router, `routes.tsx` as the table generators add to, an `AuthProvider` from `/me` with `RequireUser`/`GuestOnly`, a form helper for 422 errors, the React stack's components with React Router's `Link`, the starter theme, the generated client | Accepted | What `examples/spa` showed works, made generator-friendly: one route table and one layout for `make:auth` and `make:crud` to patch, and the components shared with the Inertia stack so K5's kits style both |
+| D393 | The SPA's text comes from the app's catalogs, written into the frontend by `types` (`typescript.Config.Messages`: `messages/<locale>.json` and `messages.ts`); its locale is the footer's choice (`localStorage`), the browser's, or the default, sent as `Accept-Language` | Accepted | Samiul's choice (2026-12-08): one source of text for every stack, no request for it, an SPA on a CDN works too; the locale cookie is HttpOnly (the SPA can't share it), and an API project sets no cookie or session locale, so `Accept-Language` decides the API's |
+| D394 | `make:auth` in a framework SPA writes login (with the two-factor step), registration, forgot and reset password, email verification and an account page (password, two-factor setup and recovery codes); no tokens page | Accepted | Samiul's choice (2026-12-08): every endpoint a browser user needs; tokens are for other clients (mobile apps, scripts) |
+| D395 | `make:crud` in a framework SPA writes list (pages, sorting), show, form (create and edit) and delete pages on the generated client, with their routes, nav link and catalog keys | Accepted | The Inertia stacks' set (D375), on the JSON endpoints `make:crud` already writes for an API project |
+| D396 | A framework SPA is tested by CI's frontend job building a generated project with `make:auth` and `make:crud` (type check, Vite build, the binary, the Go tests); projects get no JavaScript test runner | Accepted | Samiul's choice (2026-12-08), as the Inertia stacks: the API's behavior is tested in Go; a runner would add packages and time to every project |
+| D397 | SP3 builds React; Vue (SP4a) and Svelte on SvelteKit (SP4b) follow the same design with their routers | Accepted | One framework's design settled and reviewed before it's repeated, as V3a–c did |
 
 ---
 
@@ -3915,3 +3973,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-10-28 | V4b (four docs-only readers and the audit): D382–D384 added |
 | 2026-12-08 | v0.7 planned (`v07-plan.md`): D385–D387 added |
 | 2026-12-08 | L1 (the v0.6 readers' leftovers): §12.2 updated; D388–D390 added |
+| 2026-12-08 | SP3 (SPA scaffolds) designed: §12.2 updated; D391–D397 added |
+| 2026-12-08 | SP3 done: the React SPA as designed |

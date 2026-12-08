@@ -38,8 +38,10 @@ Svelte](../guides/svelte.md), [in Vue](../guides/vue.md), and
 handlers return typed results as JSON, described by an OpenAPI
 document; a typed TypeScript client is generated from the same types.
 The frontend is an app of its own: an SPA the binary serves at its
-address (`vite:install`), or one in another repository or on a CDN, or
-a framework with its own server, or a mobile app. A first-party SPA on
+address (`vite:install`; with `--frontend=react`, a React app whose
+pages `make:auth` and `make:crud` write, since v0.7), or one in another
+repository or on a CDN, or a framework with its own server, or a mobile
+app. A first-party SPA on
 the same site logs in with the session cookie; other clients use
 tokens. See [Build a single-page app](../guides/spa.md) and [Build an
 API](../getting-started/build-an-api.md).
@@ -56,7 +58,7 @@ API](../getting-started/build-an-api.md).
 | CSRF | A token in forms and htmx's header | The `XSRF-TOKEN` cookie | The `XSRF-TOKEN` cookie for the SPA; none needed with tokens |
 | Types shared with the frontend | Not needed: templ is Go | Props and routes, generated | The client, generated |
 | Node | Not needed | To build | To build the SPA (or the frontend's own) |
-| `make:auth`, `make:crud` | templ pages | The stack's components | JSON endpoints |
+| `make:auth`, `make:crud` | templ pages | The stack's components | JSON endpoints, and the React SPA's pages |
 | Other clients (mobile apps, programs) | Add an API | Add an API | The same API |
 
 The app is one binary: the templ views are compiled in, and a frontend

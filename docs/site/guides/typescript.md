@@ -107,7 +107,10 @@ go run . types
 writes `frontend/src/types/api.ts` and, with Inertia,
 `frontend/src/types/pages.ts`; with `Routes: true` in the `Config`,
 `frontend/src/types/routes.ts` too, the named routes for links
-(`route('posts.show', { id })`; since v0.6). Commit them. `go tool anetos generate`
+(`route('posts.show', { id })`; since v0.6); with `Messages`, the app's
+translator, `messages.ts` and `messages/<locale>.json`, the catalogs for
+a frontend that translates its own pages (since v0.7; the [React
+SPA](spa.md#the-react-spa) has it). Commit them. `go tool anetos generate`
 runs the command, `go tool anetos dev` runs it after each build, and
 `go tool anetos check` and `build` run it before the frontend's build,
 so the files follow the Go code as you edit, and the type check sees

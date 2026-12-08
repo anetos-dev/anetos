@@ -23,6 +23,21 @@ All notable changes to this project are documented here. The format follows
   props given as `inertia.Props`, the first render of such a page warns.
   A page's `inertia.Prop` field is taken as an intended override, and
   isn't warned of (L1).
+- A React single-page app for API projects (SP3): `anetos new
+  --stack=api --frontend=react`, or `vite:install --frontend=react` in an
+  API project, writes a React app in TypeScript (React Router, the react
+  stack's starter components and theme) that the binary serves at `/`,
+  with a layout, a language switcher, a client that sends the page's
+  language, and a form helper that shows the API's validation errors by
+  field. `make:auth` then writes its account pages (registration, login
+  with two-factor codes, the emailed links' pages, the account page with
+  the profile, the password and two-factor codes) and `make:crud` a
+  model's list, page and form. Its text is in the app's catalogs
+  (`locales/en/spa.yaml`). It needs Node.js 22.22 or later.
+- `web/typescript`: `Config.Messages`, the app's translator, also writes
+  `messages.ts` and `messages/<locale>.json`: each supported locale's
+  app messages, its names and writing directions, and `loadMessages`,
+  for a frontend that translates its own pages (SP3).
 
 ### Changed
 - An Anetos built from this source reports `v0.7.0-dev`, and
