@@ -7,6 +7,9 @@ tagged `drivers/s3/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The client at `github.com/minio/minio-go/v7` v7.4.1 (was v7.3.0) (V5).
+
 ### Removed
 - **BREAKING:** `Transport` and `Backend.SignedURL`, deprecated in v0.5:
   use `WithTransport` and `Backend.TemporaryURL` (DR1).

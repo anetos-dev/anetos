@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"os"
 	"slices"
 	"strings"
 
@@ -78,10 +79,17 @@ type Provider struct {
 // New returns a provider for the SDK's client configuration: the API
 // key, and optionally an HTTP client, a base URL and retries. The
 // backend is the Gemini API; retries default to two, on rate limits and
-// server errors (the SDK retries only when told).
+// server errors (the SDK retries only when told). The API version is
+// v1beta, which the driver is tested against, unless the configuration
+// (HTTPOptions.APIVersion) or the SDK's GOOGLE_GENAI_API_VERSION
+// variable names another: the SDK's own default became v1 in its
+// v1.78.0, where some models and features aren't served.
 func New(ctx context.Context, cc genai.ClientConfig) (*Provider, error) {
 	if cc.Backend == genai.BackendUnspecified {
 		cc.Backend = genai.BackendGeminiAPI
+	}
+	if cc.HTTPOptions.APIVersion == "" && os.Getenv("GOOGLE_GENAI_API_VERSION") == "" && cc.Backend == genai.BackendGeminiAPI {
+		cc.HTTPOptions.APIVersion = "v1beta"
 	}
 	if cc.HTTPOptions.RetryOptions == nil {
 		attempts := int32(3)

@@ -7,6 +7,9 @@ tagged `drivers/redis/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The client at `github.com/redis/go-redis/v9` v9.24.0 (was v9.23.0) (V5).
+
 ## [0.5.0] - 2026-10-25
 
 ### Changed

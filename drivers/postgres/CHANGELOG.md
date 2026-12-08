@@ -7,6 +7,9 @@ tagged `drivers/postgres/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The driver at `github.com/jackc/pgx/v5` v5.13.0 (was v5.11.0) (V5).
+
 ## [0.5.0] - 2026-10-25
 
 ### Removed

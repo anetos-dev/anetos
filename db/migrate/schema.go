@@ -185,7 +185,7 @@ func (s *Schema) Alter(table string, build func(t *Table)) error {
 			return fmt.Errorf("migrate: %s has no search index to drop", table)
 		case t.unsearch:
 			stmts = append(s.dropSearchSQL(ix), stmts...) // before its columns go
-		case has:
+		case has && t.search != nil:
 			return fmt.Errorf("migrate: %s already has a search index: DropSearchIndex first", table)
 		}
 		if t.search != nil {

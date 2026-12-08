@@ -217,8 +217,20 @@ All notable changes to this project are documented here. The format follows
   each module's tests counting the code of the Anetos modules they use,
   into one `coverage.out`; CI's new `coverage` job runs it on the main branch
   and sends it to Codecov, and the README shows its badge (M9b, D332).
+- Dependencies updated in the core, `admin`, the drivers, postmark and
+  the examples (V5, Dependabot): among them `golang.org/x/crypto` v0.59.0,
+  pgx, the MySQL and Redis clients and `modernc.org/sqlite`; in the
+  Google drivers, gRPC v1.85.0 and the Google API client v0.317.0, no
+  longer held back (GO-2026-6443 doesn't affect gRPC's releases from
+  v1.84.0), and go-jose v4.1.6 (GHSA-mgcc-cww5-fp2q). `anetos new` pins
+  templ v0.3.1118 (was v0.3.1070), as the examples now use.
 
 ### Fixed
+- `migrate`: `Schema.Alter` refused to drop or rename any column of a
+  table with a search index, even one outside the index ("already has
+  a search index"); only a second `SearchIndex` is refused now, and a
+  column in the index still needs `DropSearchIndex` in the same Alter
+  (V5, #27).
 - `make:crud`: in a web project, the handlers' `fill` method followed
   the input struct's closing brace on its line; a second model's
   `routes/web.go` call wasn't aligned as gofmt aligns it (the routes'

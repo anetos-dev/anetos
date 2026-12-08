@@ -173,8 +173,8 @@ func TestSessionDriver(t *testing.T) {
 	client, _ := redis.Connect(t.Context(), app)
 	var keys []string
 	it := client.Scan(t.Context(), 0, prefix+"*", 1000).Iterator()
-	for it.Next(t.Context()) {
-		keys = append(keys, it.Val())
+	for key := range it.Vals(t.Context()) {
+		keys = append(keys, key)
 	}
 	if err := it.Err(); err != nil || len(keys) != 1 {
 		t.Fatalf("session keys: %v, %v", keys, err)

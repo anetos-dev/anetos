@@ -7,6 +7,13 @@ tagged `drivers/gemini/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The SDK at `google.golang.org/genai` v1.79.1 (was v1.76.0) (V5). The
+  SDK's default API version became v1 in its v1.78.0; the driver keeps
+  calling v1beta, as before, unless `ClientConfig.HTTPOptions.APIVersion`
+  or `GOOGLE_GENAI_API_VERSION` names another: some models (the
+  `-latest` aliases, some previews) are served on v1beta only.
+
 ### Removed
 - **BREAKING:** `Options.Config`, deprecated in v0.5: use
   `Options.Params` (DR1).

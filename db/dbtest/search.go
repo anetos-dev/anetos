@@ -282,6 +282,19 @@ func testSearch(t *testing.T, ctx context.Context) {
 		t.Error("a second SearchIndex: no error")
 	}
 
+	// Columns outside the index can be added, renamed and dropped (#27).
+	check(t, s.Alter("st_s_articles", func(t *migrate.Table) { t.String("slug", 200).Nullable() }))
+	check(t, s.Alter("st_s_articles", func(t *migrate.Table) { t.RenameColumn("slug", "path") }))
+	check(t, s.Alter("st_s_articles", func(t *migrate.Table) { t.DropColumn("path") }))
+	check(t, s.Alter("st_s_articles", func(t *migrate.Table) { t.RenameColumn("title", "headline") }))
+	if got, err := db.Pluck(q().Search("lentils"), db.Col[string]("headline")); err != nil || !slices.Equal(got, []string{"Cooking rice"}) {
+		t.Errorf("after renaming a column outside the index: %q, %v", got, err)
+	}
+	check(t, s.Alter("st_s_articles", func(t *migrate.Table) { t.RenameColumn("headline", "title") }))
+	if got := articleTitles(t, q().Search("lentils")); !slices.Equal(got, []string{"Cooking rice"}) {
+		t.Errorf("after columns outside the index changed: %q", got)
+	}
+
 	// Indexed columns can't be dropped or renamed under the index; in the
 	// same Alter as DropSearchIndex, they can.
 	if err := s.Alter("st_s_articles", func(t *migrate.Table) { t.DropColumn("body") }); err == nil || !strings.Contains(err.Error(), "search index") {
@@ -420,6 +433,11 @@ func testSearchSettings(t *testing.T, ctx context.Context) {
 			}
 		}
 		check(t, bm.Check(ctx))
+		// A column outside a bm25 index can be added and dropped (#27).
+		bs, err := migrate.NewSchema(bmCtx)
+		check(t, err)
+		check(t, bs.Alter("st_s_articles", func(t *migrate.Table) { t.String("slug", 200).Nullable() }))
+		check(t, bs.Alter("st_s_articles", func(t *migrate.Table) { t.DropColumn("slug") }))
 		got := articleTitles(t, db.Query[stArticle](bmCtx).Search("generics"))
 		if !sameSet(got, []string{"Go generics", "Cooking rice"}) {
 			t.Errorf("bm25 Search(generics) = %q", got)

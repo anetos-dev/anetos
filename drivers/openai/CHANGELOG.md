@@ -7,6 +7,9 @@ tagged `drivers/openai/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The SDK at `github.com/openai/openai-go/v3` v3.108.0 (was v3.86.0) (V5).
+
 ## [0.5.0] - 2026-10-25
 
 ### Changed

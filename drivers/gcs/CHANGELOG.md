@@ -7,6 +7,12 @@ tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The SDK at `cloud.google.com/go/storage` v1.71.1 (was v1.69.0), with
+  `google.golang.org/api` v0.317.0 (was v0.298.0) and
+  `github.com/go-jose/go-jose/v4` v4.1.6, an indirect dependency
+  (GHSA-mgcc-cww5-fp2q) (V5).
+
 ### Removed
 - **BREAKING:** `ClientOptions` and `Backend.SignedURL`, deprecated in
   v0.5: use `WithClientOptions` and `Backend.TemporaryURL` (DR1).

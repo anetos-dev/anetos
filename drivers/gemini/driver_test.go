@@ -188,3 +188,38 @@ func TestOtherProvidersCalls(t *testing.T) {
 		t.Errorf("model content: %s", data)
 	}
 }
+
+// The API version is v1beta unless the configuration or the SDK's
+// variable names another.
+func TestAPIVersion(t *testing.T) {
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"candidates":[{"content":{"role":"model","parts":[{"text":"pong"}]},"finishReason":"STOP"}]}`)
+	}))
+	defer srv.Close()
+	call := func(version string) string {
+		t.Helper()
+		p, err := gemini.New(t.Context(), genai.ClientConfig{APIKey: "k", HTTPClient: srv.Client(),
+			HTTPOptions: genai.HTTPOptions{BaseURL: srv.URL, APIVersion: version}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Generate(t.Context(), &ai.Request{Model: "m", Messages: []ai.Message{ai.UserMessage("ping")}}); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	t.Setenv("GOOGLE_GENAI_API_VERSION", "")
+	if got := call(""); got != "/v1beta/models/m:generateContent" {
+		t.Errorf("default: %s", got)
+	}
+	if got := call("v1"); got != "/v1/models/m:generateContent" {
+		t.Errorf("configured v1: %s", got)
+	}
+	t.Setenv("GOOGLE_GENAI_API_VERSION", "v1")
+	if got := call(""); got != "/v1/models/m:generateContent" {
+		t.Errorf("GOOGLE_GENAI_API_VERSION=v1: %s", got)
+	}
+}

@@ -30,15 +30,7 @@ updates:
     groups:
       go-modules:
         patterns: ["*"]
-    # gRPC v1.84.0 has GO-2026-6443 with no fixed release yet: the
-    # modules stay on v1.83.2 until v1.84.1 or v1.85.0 is out.
-    # The Google API client requires gRPC 1.84 from v0.299.0: held back
-    # with it. Remove both when gRPC has a fixed release.
     ignore:
-      - dependency-name: google.golang.org/grpc
-        versions: ["1.84.0"]
-      - dependency-name: google.golang.org/api
-        versions: [">= 0.299.0"]
       # The repository's own modules require each other's release
       # version, which make release sets (docs/contributing/releasing.md).
       - dependency-name: anetos.dev/*

@@ -7,6 +7,9 @@ tagged `drivers/mysql/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The driver at `github.com/go-sql-driver/mysql` v1.10.2 (was v1.10.1) (V5).
+
 ## [0.5.0] - 2026-10-25
 
 ### Removed
