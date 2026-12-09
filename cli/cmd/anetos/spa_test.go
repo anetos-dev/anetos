@@ -305,3 +305,52 @@ func TestEmbedsSPA(t *testing.T) {
 	}
 }
 `
+
+// With the databases of ANETOS_TEST_STACK_POSTGRES_URL and
+// ANETOS_TEST_STACK_MYSQL_URL (CI's frontend job has them), which it
+// empties, an API project with a React SPA, make:auth and make:crud
+// passes its tests on PostgreSQL and MySQL (design D415): the SPA's
+// session login and the endpoints its pages call. The Go side is the
+// same for the three SPAs; the tests don't need the SPA's build.
+func TestNewAPIProjectSPAServerDatabases(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates and builds projects")
+	}
+	if os.Getenv("ANETOS_TEST_NODE") != "1" {
+		t.Skip("set ANETOS_TEST_NODE=1: CI's frontend job, which has the databases")
+	}
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []struct{ name, env string }{{"postgres", "ANETOS_TEST_STACK_POSTGRES_URL"}, {"mysql", "ANETOS_TEST_STACK_MYSQL_URL"}} {
+		t.Run(d.name, func(t *testing.T) {
+			url := os.Getenv(d.env)
+			if url == "" {
+				t.Skip("set " + d.env + " to a database of its own, which the test empties")
+			}
+			dir := filepath.Join(t.TempDir(), "notes")
+			if code, out, errOut := runCmd(t, "new", dir, "--stack=api", "--frontend=react", "--db="+d.name, "--skip-install", "--replace", repo); code != 0 {
+				t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
+			}
+			t.Chdir(dir)
+			if code, out, errOut := runCmd(t, "make:auth"); code != 0 {
+				t.Fatalf("make:auth: %d\n%s\n%s", code, out, errOut)
+			}
+			if code, out, errOut := runCmd(t, "make:crud", "Note", "title:string:unique", "body:text", "pinned:bool",
+				"rank:int", "score:float", "due_on:date:optional"); code != 0 {
+				t.Fatalf("make:crud: %d\n%s\n%s", code, out, errOut)
+			}
+			// The database is the test's: emptied first. The environment's
+			// DB_URL wins over .env and .env.testing.
+			for _, args := range [][]string{{"run", ".", "migrate:fresh"}, {"test", "-count=1", "./..."}} {
+				cmd := exec.Command("go", args...)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "DB_URL="+url)
+				if out, err := cmd.CombinedOutput(); err != nil {
+					t.Fatalf("go %s on %s: %v\n%s", strings.Join(args, " "), d.name, err, out)
+				}
+			}
+		})
+	}
+}

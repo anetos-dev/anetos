@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,11 +30,14 @@ const localeAddUsage = `Usage: anetos locale:add [--from dir] [--version v] [--f
 
 Copies the translations of Anetos's own messages for each locale (bn, fr,
 es…) from ` + localesModule + ` into locales/<locale>/: framework.yaml
-(validation messages, error pages, date and number formats) and, if the
-app has make:auth's pages (locales/en/auth.yaml), auth.yaml. The files
-are then the app's. Keys the app's catalogs for the locale already
-define are left out, and files the app has are kept unless --force.
-With no locale, it lists the locales available.
+(validation messages, error pages, date and number formats) and, for
+each of these the app has in locales/en/, the same file: auth.yaml
+(make:auth's pages and emails), spa.yaml and spa-auth.yaml (the
+single-page app's text and account pages, anetos new --frontend), with
+the keys of the app's English file only. The files are then the app's.
+Keys the app's catalogs for the locale already define are left out, and
+files the app has are kept unless --force. With no locale, it lists the
+locales available.
 `
 
 // localeAdd runs anetos locale:add.
@@ -92,18 +96,34 @@ func localeAdd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			locales = append(locales, locale)
 		}
 	}
-	_, err = os.Stat(filepath.Join(dest, "en", "auth.yaml"))
-	withAuth := err == nil
-	for _, locale := range locales {
-		files := []string{"framework.yaml"}
-		if withAuth {
-			files = append(files, "auth.yaml")
+	// The files mirroring the app's own English ones, with their keys.
+	english := map[string]map[string]bool{}
+	for _, name := range appLocaleFiles {
+		keys, err := fileKeys(filepath.Join(dest, "en", name))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return fail(err)
+		case len(keys) > 0: // a file with messages, not comments alone
+			english[name] = keys
 		}
+	}
+	for _, locale := range locales {
 		if err := os.MkdirAll(filepath.Join(dest, locale), 0o755); err != nil {
 			return fail(err)
 		}
-		for _, name := range files {
-			if err := addLocaleFile(stdout, src, dest, locale, name, *force); err != nil {
+		if err := addLocaleFile(stdout, src, dest, locale, "framework.yaml", nil, *force); err != nil {
+			return fail(err)
+		}
+		for _, name := range appLocaleFiles {
+			if english[name] == nil {
+				continue
+			}
+			if !fileExists(filepath.Join(src, locale, name)) { // an older release of the translations
+				fmt.Fprintf(stdout, "%s has no %s/%s: translate locales/en/%s yourself.\n", localesModule, locale, name, name)
+				continue
+			}
+			if err := addLocaleFile(stdout, src, dest, locale, name, english[name], *force); err != nil {
 				return fail(err)
 			}
 		}
@@ -117,10 +137,16 @@ translate it.
 	return 0
 }
 
+// appLocaleFiles are the translations locale:add copies for the app's
+// own English files of the same names: make:auth's and the SPA's.
+var appLocaleFiles = []string{"auth.yaml", "spa.yaml", "spa-auth.yaml"}
+
 // addLocaleFile copies src/<locale>/<name> to dest/<locale>/<name>,
 // leaving out the keys the app's other catalogs for the locale define
-// (one locale's catalogs can't define a key twice).
-func addLocaleFile(stdout io.Writer, src, dest, locale, name string, force bool) error {
+// (one locale's catalogs can't define a key twice) and, with only, the
+// keys not in it (the app's English file's: an API's auth.yaml has
+// fewer than a web project's).
+func addLocaleFile(stdout io.Writer, src, dest, locale, name string, only map[string]bool, force bool) error {
 	data, err := os.ReadFile(filepath.Join(src, locale, name))
 	if err != nil {
 		return err
@@ -131,9 +157,27 @@ func addLocaleFile(stdout io.Writer, src, dest, locale, name string, force bool)
 	if err != nil {
 		return err
 	}
-	data, left, err := withoutKeys(data, have)
+	drop := maps.Clone(have)
+	if only != nil {
+		keys, err := dataKeys(data)
+		if err != nil {
+			return fmt.Errorf("%s/%s: %w", locale, name, err)
+		}
+		for k := range keys {
+			if !only[k] {
+				drop[k] = true
+			}
+		}
+	}
+	data, dropped, err := withoutKeys(data, drop)
 	if err != nil {
 		return fmt.Errorf("%s/%s: %w", locale, name, err)
+	}
+	var left []string // those the app's catalogs define
+	for _, k := range dropped {
+		if have[k] {
+			left = append(left, k)
+		}
 	}
 	cur, err := os.ReadFile(target)
 	switch {
@@ -201,6 +245,32 @@ func catalogKeys(dest, locale, skip string) (map[string]bool, error) {
 		if len(doc.Content) > 0 {
 			flattenKeys(doc.Content[0], "", keys)
 		}
+	}
+	return keys, nil
+}
+
+// fileKeys returns the keys of a catalog file's messages.
+func fileKeys(p string) (map[string]bool, error) {
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := dataKeys(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
+	return keys, nil
+}
+
+// dataKeys returns the keys of a catalog's messages.
+func dataKeys(data []byte) (map[string]bool, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{}
+	if len(doc.Content) > 0 {
+		flattenKeys(doc.Content[0], "", keys)
 	}
 	return keys, nil
 }

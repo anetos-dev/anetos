@@ -168,7 +168,7 @@ message is an object of its forms (`{"one": "{count} post", "other":
 rules; the framework's own messages and lists are left out (since
 v0.6). The react, vue and svelte stacks send them once per language, as a shared prop.
 
-A [React, Vue or Svelte SPA](spa.md#the-react-spa) (`--frontend`, since v0.7) has
+A [React, Vue or Svelte SPA](spa.md#1-add-the-spa) (`--frontend`, since v0.7) has
 no request to send them with: `go run . types` writes the catalogs into
 the frontend, `messages.ts` and a JSON file per locale
 ([`typescript.Config.Messages`](../reference/typescript.md#messagests)),
@@ -177,7 +177,11 @@ and its pages translate with `useT()`. Their text is in
 `spa-auth.yaml`), beside the rest of the app's, so `locale:check` finds
 what a locale still needs. The language the visitor chose (else the
 browser's) is kept in the browser, and the SPA sends it to the API as
-`Accept-Language`, so the API's messages match the page.
+`Accept-Language`, so the API's messages match the page. Keep
+`APP_LOCALE_STRATEGY` at `none` (the default) for an SPA: with `prefix`
+or `subdomain` the API answers an unprefixed URL in `APP_LOCALE`,
+whatever the SPA sends, and the app redirects a browser's page request
+to a prefixed path the SPA's router doesn't have.
 
 ### 4. Choose how visitors get their language
 
@@ -231,7 +235,9 @@ props carry them as `languages` (`localeLinks(c)`), which
 load, since with `APP_LOCALE_STRATEGY=subdomain` the URL is another
 origin's, which Inertia's `Link` can't visit. The new page has the
 language's text and `<html lang>`. Translate the switcher's name, `nav.languages`, in
-each locale's `app.yaml`.
+each locale's `app.yaml` (an SPA's is in `spa.yaml`, which `locale:add`
+translates). An SPA's footer switches the language in the page,
+without a request.
 
 A project made before v0.7 adds one by hand. In the web stack, links to
 `web.LocaleURL(ctx, l)` for each of `i18n.From(ctx).Supported()`, as
@@ -366,7 +372,8 @@ validation:
 
 `anetos make:auth` writes its pages' and emails' text to
 `locales/en/auth.yaml`: `locale:add` brings its translation, or copy it to
-`locales/bn/auth.yaml` and translate.
+`locales/bn/auth.yaml` and translate. An SPA's text and account pages
+(`spa.yaml`, `spa-auth.yaml`) come the same way.
 
 ### 7. Check the catalogs
 

@@ -47,7 +47,8 @@ one (TypeScript): React Router and its routes (src/routes.tsx), the
 Layout, the components (src/components/ui.tsx) and their stylesheet
 (src/theme.css) in --css's framework (see anetos new; the default is
 the starter theme), the pages' text from the app's catalogs (locales/en/spa.yaml;
-typescript.Register's Messages writes them into src/types/messages),
+typescript.Register's Messages writes them into src/types/messages; in the
+Svelte SPA, src/lib/types/messages),
 the API's client and a form helper, Home and NotFound pages; make:auth
 and make:crud then write its pages (account pages already there when
 make:auth has run; models made before it get none: write them, or copy

@@ -2,7 +2,7 @@
 title: Move htmx pages to an API and an SPA
 since: v0.6.0
 group: "Frontends"
-weight: 182
+weight: 183
 ---
 
 # Move htmx pages to an API and an SPA

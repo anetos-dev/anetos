@@ -36,7 +36,7 @@ The image, the settings and the migrations are those of
   same settings. SQLite needs a disk that lasts and a single instance:
   on Fly.io, a volume does it (below); elsewhere, use a server
   ([Deploy](deployment.md)).
-- A production key: `go tool anetos key:generate --show`. Keep it in
+- A production key: `go tool anetos key:generate --show` (it prints the line, `APP_KEY=base64:…`). Keep it in
   the platform's secret store, never in the repository.
 
 Every platform gets the same settings, set in its own way:

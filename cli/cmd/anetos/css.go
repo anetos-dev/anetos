@@ -316,7 +316,10 @@ func cssUseFront(ctx context.Context, root string, pos []string, force, skip boo
 		changed[f] = true
 	}
 	for _, f := range c.Written {
-		if changed[f] {
+		switch {
+		case changed[f] && c.From == "": // no record: anetos can't tell
+			f += " (replaced: without frontend/css.json, it may have had your changes)"
+		case changed[f]:
 			f += " (it had changed)"
 		}
 		fmt.Fprintln(stdout, "wrote", f)

@@ -58,7 +58,7 @@ All notable changes to this project are documented here. The format follows
   framework's markup, with the same names and props in each, so the
   layout and `make:auth`'s and `make:crud`'s pages are the same; the
   layouts are now made of them (`Header`, `Nav`, `HeaderLink`,
-  `NavEnd`, `NavItem`, `Main`, `Footer`, `Languages`), and with
+  `NavEnd`, `NavItem`, `Main`, `Footer`, `Languages`, `LanguageLink`), and with
   Bootstrap and Bulma the header has a menu button on phones.
   `frontend/src/theme.css` (`src/lib/` in the Svelte SPA) imports the
   framework from npm, a development dependency (Tailwind CSS built by
@@ -69,14 +69,24 @@ All notable changes to this project are documented here. The format follows
   Projects made before keep their components and the starter theme.
   `css:use --force` writes the new components and theme, but not the
   layout, `AccountMenu` or `SocialButtons`, which keep the starter
-  theme's classes: it says so; remake them as a new project's are, and
-  add `nav.menu` to the catalogs.
+  theme's classes: it says so; remake them as a new project's are
+  ("Upgrading to v0.7" lists the steps). `make:auth` refuses such a
+  frontend until then: its components need the new ones.
+- "Build a single-page app in React", "in Vue" and "in Svelte", a
+  guide each (E7); "Build a single-page app" keeps what the SPAs share,
+  and the upgrade guide "Upgrading to v0.7".
+- `locale:add` copies the single-page apps' translations, `spa.yaml` and
+  `spa-auth.yaml`, when the app has their English files (E7); Bangla,
+  French and Spanish are in `anetos-dev/locales`.
 - `web/typescript`: `Config.Messages`, the app's translator, also writes
   `messages.ts` and `messages/<locale>.json`: each supported locale's
   app messages, its names and writing directions, and `loadMessages`,
   for a frontend that translates its own pages (SP3).
 
 ### Changed
+- `locale:add` copies `auth.yaml` (and the SPA's files) with the keys of
+  the app's English file only: an API project's `auth.yaml` no longer
+  gets the web pages' text (E7).
 - `view/vite`: `vite.Handler` and `vite.SPA` cache the files under
   `app/immutable/` for a year, as those under `assets/`: SvelteKit's
   hashed files with `appDir: 'app'`, as the Svelte SPA has it (SP4b).
@@ -89,11 +99,26 @@ All notable changes to this project are documented here. The format follows
   the Gemini and OpenAI SDKs.
 
 ### Fixed
-- `openapi` and `web/typescript`: in a project whose module path has a
-  hyphen or a tilde, a generic type's name took part of the path:
-  `db.Page[NoteResponse]` was `PageAreactNoteResponse` in the module
-  `a-react`; it is `PageNoteResponse`, as in any other module, once
-  `go run . openapi` or `go run . types` runs again (K5).
+- A table's visually hidden header (`make:crud`'s actions column) could
+  widen the page on a phone with Pico, Bootstrap, Bulma or Tailwind CSS:
+  the table's scroll box is positioned now, in the web stack's
+  `views/ui` and the frontends' components (E7). An existing project
+  gets it from `css:use` with its own framework.
+- The React components' checkbox in Bulma and without a CSS framework
+  had no space before its label (E7).
+- The agent files of a project whose `go.mod` requires several
+  database drivers named any one of them; they name the one `.env`'s
+  `DB_DRIVER` selects (else SQLite, as the app does), and the upgrade
+  skill raises every driver (E7).
+- `anetos dev` named Vite's default port for an SPA whose
+  `vite.config.ts` sets another; an `APP_KEY` holding `APP_KEY=` too
+  (`key:generate --show`'s whole line) is named in the error (E7).
+- **BREAKING:** `openapi` and `web/typescript`: in a project whose
+  module path has a hyphen or a tilde, a generic type's name took part
+  of the path: `db.Page[NoteResponse]` was `PageAreactNoteResponse` in
+  the module `a-react`; it is `PageNoteResponse`, as in any other
+  module, once `go run . openapi` or `go run . types` runs again (K5;
+  see "Upgrading to v0.7").
 - The React, Svelte and Vue guides said the pages load their scripts
   from Vite's own port under `anetos dev`; they load them through the
   app's address, which forwards `/build/` to Vite. The Vite guide now

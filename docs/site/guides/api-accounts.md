@@ -15,7 +15,7 @@ endpoints under `/api/v1`. A client keeps its token and sends it in
 every request; the app's own single-page app can log in with a session
 cookie instead ([Log in from your SPA with a session
 cookie](spa-login.md)). In a project with the [React, Vue or Svelte
-SPA](spa.md#the-react-spa) (since v0.7), it also writes the SPA's
+SPA](spa.md#1-add-the-spa) (since v0.7), it also writes the SPA's
 account pages: registration, login with two-factor codes, the emailed
 links' pages, and an account page for the profile, the password and
 two-factor codes (not tokens, which the SPA doesn't need).
@@ -163,7 +163,7 @@ if !auth.TokenCan(c, "orders:write") {
 | `POST /two-factor/disable` | yes | `password` | 204 |
 
 All paths are under `/api/v1`. The routes from `PUT /password` on need
-a token with every ability (`*`). Errors are [problem details](handlers.md#errors):
+a token with every ability (`*`). Errors are [problem details](handlers.md#4-return-errors):
 
 - 422 with `errors` for the fields: a wrong password or a disabled
   account is an error of the `email` field at login (of `challenge` at

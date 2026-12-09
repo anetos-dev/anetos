@@ -407,8 +407,11 @@ Everything a test does runs on the test's context (`app.Context()`),
 which carries the app's database. With SQLite and no `DB_NAME`, each
 test gets its own in-memory database, migrated from scratch. With a
 database server (or a SQLite file), migrations run once and each test runs
-in a transaction that is rolled back when it ends, so tests leave nothing
-behind and don't see each other's rows. Each request runs in a savepoint
+in a transaction that is rolled back when it ends, so tests leave no
+rows behind and don't see each other's. The tables stay migrated, and a
+sequence or `AUTO_INCREMENT` counter a test advanced stays advanced
+(databases don't roll those back): give the tests a database of their
+own. Each request runs in a savepoint
 inside it, so a failed statement (which aborts a PostgreSQL transaction)
 doesn't break the rest of the test: the request's writes are undone
 instead.

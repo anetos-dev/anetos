@@ -1890,6 +1890,39 @@ kits (`anetos`, `none`, `pico`, `bootstrap`, `bulma`, `tailwind`), and
   packages); the
   required `test` checks wait for it.
 
+**v0.7's docs and exit check (E7, D413–D417).** As V4 did for v0.6:
+
+- **A guide per SPA framework** (Samiul's choice over one long page):
+  "Build a single-page app in React", "in Vue", "in Svelte"
+  (`guides/spa-react.md`, `spa-vue.md`, `spa-svelte.md`), each the
+  stacks' guides' shape: what `--frontend` writes, a page of the
+  developer's own on the generated client, the account pages and
+  guards, `make:crud`'s pages, the language, the CSS framework, testing
+  and building. "Build a single-page app" (`spa.md`) keeps what every
+  SPA shares (the flag, serving from the binary, the session cookie,
+  `anetos dev`'s addresses, an SPA elsewhere) and the plain Vite SPA
+  (`--vite`), and links to the three. The concept page "Frontends" and
+  the upgrade guide `upgrade/v0.7.md` (the layouts of K5, `css:use` on
+  an older frontend, the generic type names) come with them.
+- **Four docs-only readers and an audit** (Samiul's choice): each
+  builds an app from the docs, `go doc` and the examples alone, on
+  SQLite, PostgreSQL and MySQL, runs its tests and its built binary
+  with production settings, checked in a browser: a React SPA with
+  Bootstrap; a Vue SPA in two languages with Tailwind CSS; a Svelte SPA
+  with Pico; a project made by v0.6.0's react stack, upgraded to this
+  version and switched with `css:use`. The audit checks the API against
+  v0.6.0 (`api/*.txt`), the upgrade guide, the CHANGELOG, the
+  references and the exit criteria. What they find is fixed in E7.
+- **CI evidence on the server databases** (Samiul's choice): a React
+  SPA project with `make:auth` and `make:crud`, its Go tests run on
+  PostgreSQL and MySQL in the frontend job
+  (`TestNewAPIProjectSPAServerDatabases`), as D382 did for the stacks.
+- **The SPAs' catalogs translated** (Samiul's choice: all of them):
+  `spa.yaml` and `spa-auth.yaml` in Bangla, Spanish and French in
+  `anetos-dev/locales`; `locale:add` copies each when the app has its
+  English file, as it does `auth.yaml` (D197); the locales module's
+  test checks the folders against the scaffold's English catalogs.
+
 **Inertia stacks (V3, D370–D376).** D333's second way, scaffolded:
 `anetos new --stack=react|vue|svelte` (React in V3a, Vue in V3b, Svelte
 in V3c):
@@ -3943,6 +3976,11 @@ unless new information arrives), **Open**, **Superseded**.
 | D410 | No kit scripts in the frontends: Bootstrap's and Bulma's headers open their links on a small screen with the framework's state, closing on a click of a link or button in them; Bootstrap's header sets `data-bs-theme` from `prefers-color-scheme` and follows its changes | Accepted | Samiul's choice (2026-12-09): Bootstrap's bundle manipulates the DOM the framework owns, and its collapse is the only part the kits use |
 | D411 | `frontend/css.json` records a frontend's kit (name, version, CLI version, each kit file's SHA-256); `css:use` switches a frontend stack or SPA project with the web stack's rules (refusing changed files without `--force`), editing only the kit's lines of `package.json`'s `devDependencies` (the recorded kit's out; a package in `dependencies` left, not added twice) and the Tailwind plugin's of `vite.config.ts` (in another format than anetos's, said, not changed), then installing the packages; Svelte's `Title` isn't a kit file | Accepted | Samiul's choice (2026-12-09): the same command and safety for every stack; `package.json` and `vite.config.ts` are the app's, so only their kit lines change, and a line that moved is reported |
 | D412 | CI checks the kits with a job per framework: its Inertia stack and its SPA, with `make:auth` and `make:crud`, built (type-check and Vite) in each of the six kits, switching with `css:use --force`, which installs each kit's packages; the required `test` checks wait for the three jobs | Accepted | Samiul's choice (2026-12-09): the exit criterion's evidence (each frontend builds with each kit) in three parallel jobs, the frontend job having been near its 15 minutes |
+| D413 | The SPAs get a guide per framework ("Build a single-page app in React/Vue/Svelte"), shaped as the stacks' guides; "Build a single-page app" keeps what every SPA shares and the plain Vite SPA | Accepted | Samiul's choice (2026-12-09): a reader of one framework reads one page, as with the stacks; the shared page stops growing by a section per framework |
+| D414 | v0.7's exit check is four docs-only readers (a React SPA with Bootstrap, a Vue SPA in two languages with Tailwind CSS, a Svelte SPA with Pico, a v0.6.0 react-stack project upgraded and switched with `css:use`), each on SQLite, PostgreSQL and MySQL with a production binary, and an audit of the API, upgrade guide, CHANGELOG and references | Accepted | Samiul's choice (2026-12-09): one reader per new scaffold, each with another CSS framework, and the upgrade path the K5 review found weakest |
+| D415 | CI runs a React SPA project's generated Go tests, with `make:auth` and `make:crud`, on PostgreSQL and MySQL (`TestNewAPIProjectSPAServerDatabases`, in the frontend job) | Accepted | Samiul's choice (2026-12-09): the exit criterion's databases backed by CI, not only by a reader's run (as D382 for the stacks); the SPA's framework doesn't change the Go side, so one is enough |
+| D416 | `anetos-dev/locales` translates the SPAs' catalogs (`spa.yaml`, `spa-auth.yaml`) into every locale it has; `locale:add` copies each when the app has its English file, and the module's test checks each folder against the scaffold's English | Accepted | Samiul's choice (2026-12-09) over the SPA-only keys: an app that adds a language gets its whole SPA translated, as `make:auth`'s pages are (D197) |
+| D417 | The upgrade guide `upgrade/v0.7.md` covers what an existing project meets: layouts made before K5, `css:use` and `make:auth` on them, generic type names in hyphenated modules, and what's new to opt into | Accepted | Every minor release with a change an existing project notices has its upgrade guide, as the roadmap's versioning rules ask |
 
 ---
 
@@ -4082,3 +4120,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-09 | SP4b done: the Svelte SPA as designed; §12.2 and D402 name the `#lib` imports (SvelteKit 3 has no `$lib`); after review96, D402 the caching of `app/immutable/`, D404 the loads after the check and the address after Back |
 | 2026-12-09 | v0.7's K5 (kits for the frontends) designed: §12.2's block; D407–D412 added |
 | 2026-12-09 | K5 done: the frontends' kits as designed; after review97, §12.2, D409, D411 and D412 name the components as built, Svelte's `Title` outside the kit, the `devDependencies` rule, the menu's closing and the required kits jobs |
+| 2026-12-09 | v0.7's E7 (docs and exit check) designed: §12.2's block; D413–D417 added |
+| 2026-12-09 | E7 done: the guides, translations, CI test, readers and audit as designed; D417 names `make:auth` on an older frontend |

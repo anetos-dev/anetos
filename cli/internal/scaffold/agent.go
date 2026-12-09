@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+
+	"anetos.dev/anetos/config"
 )
 
 // Agents are the coding agents the agent files are written for. Every one
@@ -69,7 +71,10 @@ type AgentProject struct {
 	Module string // its module path, which names the binary
 	Stack  string // "web", "api" or an Inertia stack ("react")
 	DB     string // "sqlite", "postgres" or "mysql"
-	Kit    string // the web stack's CSS framework (Kits)
+	// Drivers are the database drivers go.mod requires (DB's alone when
+	// empty).
+	Drivers []string
+	Kit     string // the web stack's CSS framework (Kits)
 	// HasUI is set when the web project has views/ui's components
 	// (every new one does).
 	HasUI bool
@@ -88,6 +93,7 @@ type AgentProject struct {
 // agentData is what the agent templates see.
 type agentData struct {
 	Title, Name, Bin, Image, DB, DBLabel, KitSentence string
+	Drivers                                           []string
 	Web, API, HasUI, Frontend                         bool
 	// Inertia is set for an Inertia stack, whose Framework (react) is
 	// FrameworkName (React), whose components are files ending with Ext
@@ -154,13 +160,41 @@ const noUISentence = "The pages are templ views with their own markup and `publi
 
 var dbLabels = map[string]string{"sqlite": "SQLite", "postgres": "PostgreSQL", "mysql": "MySQL"}
 
+// projectDB is the database a project uses, of the drivers its go.mod
+// requires: the one driver, or with several, the one .env's DB_DRIVER
+// names, else SQLite, db.Config's default (as the app picks it).
+func projectDB(root string, drivers []string) string {
+	switch len(drivers) {
+	case 0:
+		return "sqlite"
+	case 1:
+		return drivers[0]
+	}
+	driver := ""
+	if f, err := os.Open(filepath.Join(root, ".env")); err == nil {
+		if m, err := config.ParseDotenv(f, nil); err == nil {
+			driver = m["DB_DRIVER"]
+		}
+		f.Close()
+	}
+	for _, d := range []string{driver, "sqlite"} {
+		if slices.Contains(drivers, d) {
+			return d
+		}
+	}
+	return drivers[0]
+}
+
 func (p AgentProject) data(agents []string) agentData {
 	d := agentData{
 		Title: title(p.Name), Name: p.Name, Bin: BinaryName(cmp.Or(p.Module, p.Name)), Image: strings.ToLower(p.Name),
-		DB: p.DB, DBLabel: dbLabels[p.DB], KitSentence: kitSentences[p.Kit],
+		DB: p.DB, Drivers: p.Drivers, DBLabel: dbLabels[p.DB], KitSentence: kitSentences[p.Kit],
 		Web: p.Stack != "api", API: p.Stack == "api", HasUI: p.HasUI && p.Stack != "api", Frontend: p.Frontend,
 		SPA:       p.Stack == "api" && p.SPA != "",
 		SkillDirs: skillDirs(agents),
+	}
+	if len(d.Drivers) == 0 {
+		d.Drivers = []string{p.DB}
 	}
 	if d.SPA {
 		k := spaKits[p.SPA]
@@ -552,11 +586,15 @@ func ReadAgentProject(root string) (AgentProject, error) {
 	if f.Module != nil {
 		p.Module = f.Module.Mod.Path
 	}
+	var drivers []string
 	for _, r := range f.Require {
 		if db, ok := strings.CutPrefix(r.Mod.Path, "anetos.dev/anetos/drivers/"); ok && dbLabels[db] != "" {
-			p.DB = db
-			break
+			drivers = append(drivers, db)
 		}
+	}
+	p.DB = projectDB(root, drivers)
+	if len(drivers) > 0 {
+		p.Drivers = drivers
 	}
 	var units []string
 	entries, _ := os.ReadDir(filepath.Join(root, "deploy"))

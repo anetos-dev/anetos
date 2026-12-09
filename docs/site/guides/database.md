@@ -174,8 +174,9 @@ stops with a clear message if it can't: see
 ## Testing it
 
 `anetostest.New(t, setup)` boots the app with an in-memory SQLite
-database (or, with `DB_*` set, your test database inside a transaction
-rolled back at the end) and runs the migrations; pass `app.Context()` to
+database (or, with `DB_*` set, your test database: migrated once,
+with each test's rows in a transaction rolled back at the end) and
+runs the migrations; pass `app.Context()` to
 code that queries. See [Test your app](testing.md#5-check-the-database).
 
 To test code without the app, open a database and put it in a context:

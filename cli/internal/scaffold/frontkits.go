@@ -85,7 +85,7 @@ var frontKitClasses = map[string]map[string]string{
 		"field": "mb-3", "label": "form-label", "hint": "form-text", "error": "invalid-feedback d-block",
 		"check": "form-check", "check-input": "form-check-input", "check-label": "form-check-label",
 		"actions":    "d-flex flex-wrap align-items-center gap-3 mt-3",
-		"table-wrap": "table-responsive mb-3", "table": "table align-middle mb-0", "actions-cell": "text-end text-nowrap",
+		"table-wrap": "table-responsive position-relative mb-3", "table": "table align-middle mb-0", "actions-cell": "text-end text-nowrap",
 		"details": "row mb-0", "dt": "col-sm-4 col-lg-3 text-body-secondary", "dd": "col-sm-8 col-lg-9", "prewrap": "prewrap",
 		"pagination-list": "pagination justify-content-center", "page-item": "page-item", "page-link": "page-link",
 		"page-status-item": "page-item disabled", "page-status": "page-link",
@@ -105,7 +105,7 @@ var frontKitClasses = map[string]map[string]string{
 		"empty": "empty has-text-centered has-text-grey p-6", "note": "has-text-grey mb-4", "sr-only": "is-sr-only",
 		"form": "mb-4", "field": "field", "label": "label", "control": "control", "hint": "help", "error": "help is-danger",
 		"check": "checkbox", "actions": "is-flex is-flex-wrap-wrap is-align-items-center is-gap-3 mt-5",
-		"table-wrap": "table-container", "table": "table is-fullwidth is-hoverable", "actions-cell": "has-text-right",
+		"table-wrap": "table-container is-relative", "table": "table is-fullwidth is-hoverable", "actions-cell": "has-text-right",
 		"details": "details", "dt": "has-text-weight-semibold has-text-grey", "prewrap": "prewrap",
 		"pagination": "pagination is-centered mt-5", "page-prev": "pagination-previous", "page-next": "pagination-next",
 		"pagination-list": "pagination-list", "page-status": "pagination-ellipsis",
@@ -132,7 +132,7 @@ var frontKitClasses = map[string]map[string]string{
 		"field": "mb-4", "label": "mb-1 block text-sm font-medium", "hint": "mt-1 mb-0 text-sm text-zinc-500 dark:text-zinc-400",
 		"error": "mt-1 mb-0 text-sm text-red-600 dark:text-red-400", "check": "inline-flex items-center gap-2 text-sm",
 		"actions":    "mt-6 flex flex-wrap items-center gap-3",
-		"table-wrap": "mb-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900",
+		"table-wrap": "relative mb-4 overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900",
 		"table":      "w-full text-sm", "actions-cell": "whitespace-nowrap text-end [&>*+*]:ms-2",
 		"details": "m-0 grid gap-x-6 gap-y-1 sm:grid-cols-[minmax(8rem,max-content)_1fr] sm:gap-y-2",
 		"dt":      "text-sm font-medium text-zinc-500 dark:text-zinc-400", "dd": "m-0 mb-2 min-w-0 break-words sm:mb-0",
@@ -454,7 +454,11 @@ func UseFrontKit(root, kit string, force bool) (KitChange, error) {
 		layout = "frontend/" + spaKits[framework].layout
 	}
 	if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(layout))); err == nil && !bytes.Contains(b, []byte("<Header")) {
-		c.Manual = append(c.Manual, layout+": made before anetos v0.7, it keeps the starter theme's classes: make it of the components (Header, Nav, HeaderLink, NavEnd, NavItem, Main, Footer, Languages), as a new project's is, with nav.menu in the catalogs; make:auth's AccountMenu and SocialButtons too")
+		hint := layout + ": made before anetos v0.7, it keeps the starter theme's classes: make it of the components (Header, Nav, HeaderLink, NavEnd, NavItem, Main, Footer, Languages, LanguageLink), as a new project's is, with nav.menu and nav.languages in the catalogs; make:auth's AccountMenu and SocialButtons too"
+		if !spa {
+			hint += " (a new layout's language links read the languages shared prop, which the translations guide adds)"
+		}
+		c.Manual = append(c.Manual, hint)
 	}
 	// package.json: the old kit's packages out (without a record, every
 	// other kit's), the new one's in.

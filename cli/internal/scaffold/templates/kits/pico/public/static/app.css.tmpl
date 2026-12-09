@@ -68,6 +68,9 @@
 .empty { padding: 2rem 1rem; text-align: center; color: var(--pico-muted-color); border: 1px dashed var(--pico-muted-border-color); border-radius: var(--pico-border-radius); }
 .prewrap { white-space: pre-wrap; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* The table's wrapper holds the visually hidden labels in its headers, which
+   would otherwise reach out of its scroll box and widen the page. */
+.overflow-auto { position: relative; }
 
 /* Forms: a field's message and hint under its control. */
 .field > small { display: block; }

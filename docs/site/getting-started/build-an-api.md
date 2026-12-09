@@ -192,6 +192,14 @@ A request without a token now gets 401, and Ada's bookmarks are hers
 alone: Bob gets a 404 for them, as for a bookmark that doesn't exist,
 so he can't even learn which IDs are taken.
 
+A field `make:crud` made `:unique` is unique across the whole table,
+every user's rows: Bob's "has already been taken" would tell him Ada
+has that value. Make it unique per user instead: in a new migration, a
+unique index on the user and the column (`t.Unique("user_id",
+"title")`) in place of the column's own; drop the `unique` rule from
+the input's tag; and check in the handler, among the user's rows, with
+`validate.Fail` ([Validation](../guides/validation.md#6-check-what-tags-cant)).
+
 ## 5. An action of your own
 
 Archiving a bookmark is one request with nothing to answer. The

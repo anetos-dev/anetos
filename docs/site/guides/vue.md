@@ -395,6 +395,8 @@ check a page in a browser, run the app with `go tool anetos dev`.
 
 ## Next steps
 
+- [Style your app](styling.md#9-style-a-react-vue-or-svelte-frontend):
+  `--css` and `css:use` for the stack's components.
 - [Pages in Vue, React or Svelte with Inertia](inertia.md): the
   protocol, and the props that load later or merge.
 - [Generate TypeScript types for the frontend](typescript.md).

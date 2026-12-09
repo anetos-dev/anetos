@@ -302,3 +302,29 @@ func TestUseFrontKitAsNew(t *testing.T) {
 		})
 	}
 }
+
+// make:auth refuses a frontend whose components were written before
+// v0.7 (no NavItem), whose build its AccountMenu would break.
+func TestMakeAuthOldFrontend(t *testing.T) {
+	for _, stack := range []string{"react", "vue", "svelte"} {
+		dir := filepath.Join(t.TempDir(), "shop")
+		if _, err := Create(Project{Dir: dir, Module: "shop", DB: "sqlite", Stack: stack}); err != nil {
+			t.Fatal(err)
+		}
+		s := inertiaStacks[stack]
+		ui := filepath.Join(dir, "frontend", filepath.FromSlash(s.ui))
+		if strings.HasSuffix(s.ui, "/") {
+			if err := os.Remove(filepath.Join(ui, "NavItem"+s.ext)); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			write(t, ui, strings.ReplaceAll(read(t, ui), "function NavItem(", "function Other("))
+		}
+		if _, err := MakeAuth(dir, time.Now()); err == nil || !strings.Contains(err.Error(), "css:use anetos --force") {
+			t.Errorf("%s: %v", stack, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "app", "models", "user.go")); err == nil {
+			t.Errorf("%s: make:auth wrote files", stack)
+		}
+	}
+}

@@ -17,7 +17,7 @@ All of Anetos's modules are released together, with one version:
 3. Raise every Anetos module to the same version, the tool included:
 
    ```sh
-   go get anetos.dev/anetos@vX.Y.Z anetos.dev/anetos/drivers/[[.DB]]@vX.Y.Z
+   go get anetos.dev/anetos@vX.Y.Z[[range .Drivers]] anetos.dev/anetos/drivers/[[.]]@vX.Y.Z[[end]]
    go get -tool anetos.dev/anetos/cli/cmd/anetos@vX.Y.Z
    go mod tidy
    ```

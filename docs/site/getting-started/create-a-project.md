@@ -91,7 +91,7 @@ With `--frontend=react`, `--frontend=vue` or `--frontend=svelte`
 app that the binary serves at `/`, for which `make:auth` and
 `make:crud` write pages too; React's needs Node.js 22.22 or later,
 Svelte's 22.17 or later. See [Build a single-page
-app](../guides/spa.md#the-react-spa).
+app](../guides/spa.md).
 
 `openapi.json` describes the API in OpenAPI 3.1, for clients and tools,
 and the app serves it at `/api/v1/openapi.json`. `make:auth` and

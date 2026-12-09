@@ -24,6 +24,9 @@ func Parse(s string) ([]byte, error) {
 	s = strings.TrimSpace(s)
 	b64, ok := strings.CutPrefix(s, Prefix)
 	if !ok {
+		if strings.HasPrefix(strings.NewReplacer(`"`, "", "'", "").Replace(s), "APP_KEY="+Prefix) { // key:generate --show's whole line, as the value
+			return nil, errors.New(`the key holds "APP_KEY=" too: the value is what follows it, "base64:…"`)
+		}
 		return nil, errors.New(`a key must start with "base64:" (generate one with encryption.GenerateKey)`)
 	}
 	b64 = strings.TrimRight(b64, "=")

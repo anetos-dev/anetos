@@ -5,6 +5,7 @@ package scaffold
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -265,7 +266,7 @@ func TestInstallAgentFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p != (AgentProject{Name: "notes", Module: "example.com/notes", Stack: "api", DB: "mysql"}) { // the binary's name: no deploy unit
+	if !reflect.DeepEqual(p, AgentProject{Name: "notes", Module: "example.com/notes", Stack: "api", DB: "mysql", Drivers: []string{"mysql"}}) { // the binary's name: no deploy unit
 		t.Errorf("ReadAgentProject = %+v", p)
 	}
 	changed, err := InstallAgentFiles(root, p, []string{"claude", "cursor"}, false)
@@ -479,5 +480,40 @@ func TestAgentFilesAPIs(t *testing.T) {
 	}
 	if checked < 20 {
 		t.Errorf("only %d functions checked", checked)
+	}
+}
+
+// With several drivers in go.mod, the database is the one .env names
+// (DB_DRIVER), else SQLite, db's default; the
+// upgrade skill raises every driver.
+func TestProjectDB(t *testing.T) {
+	root := t.TempDir()
+	all := []string{"mysql", "postgres", "sqlite"}
+	for _, c := range []struct {
+		env     string
+		drivers []string
+		want    string
+	}{
+		{"", nil, "sqlite"},
+		{"", []string{"postgres"}, "postgres"},
+		{"", all, "sqlite"},
+		{"DB_DRIVER=postgres\n", all, "postgres"},
+		{"export DB_DRIVER=\"mysql\" # here\n", all, "mysql"},
+		{"DB_URL=postgres://u@h/db\n", all, "sqlite"}, // the app takes the driver from DB_DRIVER alone
+		{"", []string{"mysql", "postgres"}, "mysql"},
+	} {
+		writeFile(t, root, ".env", c.env)
+		if got := projectDB(root, c.drivers); got != c.want {
+			t.Errorf("%q, %v: %s, want %s", c.env, c.drivers, got, c.want)
+		}
+	}
+	files, err := RenderAgentFiles(AgentProject{Name: "shop", Module: "shop", Stack: "web", DB: "sqlite", Drivers: all}, []string{"claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f.Rel, "anetos-upgrade/SKILL.md") && !strings.Contains(string(f.Content), "drivers/mysql@vX.Y.Z anetos.dev/anetos/drivers/postgres@vX.Y.Z anetos.dev/anetos/drivers/sqlite@vX.Y.Z") {
+			t.Errorf("the upgrade skill:\n%s", f.Content)
+		}
 	}
 }

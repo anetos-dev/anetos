@@ -488,6 +488,7 @@ export function Checkbox({ label, ...props }: InputHTMLAttributes<HTMLInputEleme
   return (
     <label[[.Cls "check"]]>
       <input type="checkbox" value="1" {...control} {...props} />
+      [[- if or (eq .Kit "bulma") (eq .Kit "none")]]{' '}[[end]]
       {label}
     </label>
   )

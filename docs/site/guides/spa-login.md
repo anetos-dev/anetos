@@ -2,7 +2,7 @@
 title: Log in from your SPA with a session cookie
 since: v0.6.0
 group: "Frontends"
-weight: 180
+weight: 182
 ---
 
 # Log in from your SPA with a session cookie

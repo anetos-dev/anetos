@@ -297,7 +297,8 @@ anetos new shop --stack=api --frontend=react --css=tailwind
 ```
 
 The frontend's components (`frontend/src/components/ui.tsx` in React,
-`components/ui/` in Vue and Svelte) write the framework's markup, with
+`components/ui/` in Vue and Svelte, `src/lib/components/ui/` in the
+Svelte SPA) write the framework's markup, with
 the same names and props in every framework, so the layout and the
 pages of `make:crud` and `make:auth` are the same with each.
 `frontend/src/theme.css` (`src/lib/theme.css` in the Svelte SPA)
@@ -307,7 +308,8 @@ a development dependency in `frontend/package.json` (`tailwindcss` and
 nothing for the starter theme and `none`), so Vite bundles it with the
 app: no files in `public/static/`, and no `css:build`. Bootstrap's dark
 mode and Bootstrap's and Bulma's phone menu are the components' own
-code, not the framework's scripts.
+code, not the framework's scripts. With the others, the header's links
+wrap onto a second line on a phone, as in a web project.
 
 `css:use` switches a frontend's framework as it does a web project's:
 
@@ -323,12 +325,16 @@ wrote changed since; `--force` replaces them. What it can't change in
 `package.json` or `vite.config.ts` without undoing your edits, it says
 how to change. Your own components keep their classes, and a package
 the app lists in `dependencies` (Bootstrap, for its scripts) stays.
+In a project with the coding agents' files, run `go tool anetos
+agent:update` after a switch, as `css:use` says: `AGENTS.md` names the
+CSS framework.
 
 A frontend made before v0.7 has a layout with the starter theme's
 classes, not the components the frameworks write (`Header`, `Nav`,
 `Main`…): `css:use --force` restyles its pages but names the layout,
-to remake as a new project's is (with `make:auth`, `AccountMenu` and
-`SocialButtons` too, and `nav.menu` in the catalogs).
+to remake as a new project's is, with `make:auth`'s `AccountMenu` and
+`SocialButtons`; [Upgrading to v0.7](../upgrade/v0.7.md#frontends-made-before-v07)
+lists the steps (the language links' shared prop, `nav.menu`).
 
 ### Pages with classes of your own
 

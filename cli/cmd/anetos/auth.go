@@ -36,7 +36,14 @@ email verification and password reset by emails linking to the client
 app (AUTH_CLIENT_URL, added to the settings files), password change,
 token management and two-factor authentication; the User model, the users
 table's migration, setupAuth (auth.go), the emails (app/mailers) and
-their tests.
+their tests. With a React, Vue or Svelte SPA (anetos new --frontend),
+also the SPA's account pages, their routes and the header's
+AccountMenu; their text is in locales/en/spa-auth.yaml.
+
+In a project of an Inertia stack (anetos new --stack=react, vue or
+svelte), the pages are the framework's components
+(frontend/src/pages/Auth), and AccountMenu goes in the frontend's
+layout.
 `
 
 // makeAuth runs anetos make:auth.

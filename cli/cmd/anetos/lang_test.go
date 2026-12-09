@@ -102,3 +102,42 @@ func TestLangAdd(t *testing.T) {
 		t.Errorf("no locales folder: %d %s", code, out)
 	}
 }
+
+// An API project with an SPA: the SPA's catalogs too, each with the keys
+// of the app's English file only, so an API's smaller auth.yaml and the
+// SPA's spa-auth.yaml (which share no key) get theirs.
+func TestLocaleAddSPA(t *testing.T) {
+	src := t.TempDir()
+	writeFiles(t, src, map[string]string{
+		"bn/framework.yaml": "validation: {required: \"দিতে হবে\"}\n",
+		"bn/auth.yaml":      "auth:\n  errors: {code: \"ভুল কোড\"}\n  login: {title: \"লগ ইন\"}\n",
+		"bn/spa.yaml":       "nav: {home: \"হোম\"}\n",
+		"bn/spa-auth.yaml":  "auth:\n  login: {title: \"লগ ইন\"}\n  spa: {retry: \"আবার\"}\n",
+		"fr/framework.yaml": "validation: {required: \"obligatoire\"}\n",
+		"fr/auth.yaml":      "auth:\n  errors: {code: \"Code faux\"}\n",
+	})
+	app := t.TempDir()
+	writeFiles(t, app, map[string]string{
+		"go.mod":                   "module example.com/app\n\ngo 1.26\n",
+		"locales/en/auth.yaml":     "auth:\n  errors: {code: \"Wrong code\"}\n",
+		"locales/en/spa.yaml":      "nav: {home: \"Home\"}\n",
+		"locales/en/spa-auth.yaml": "auth:\n  login: {title: \"Log in\"}\n  spa: {retry: \"Try again\"}\n",
+	})
+	t.Chdir(app)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"locale:add", "-from", src, "bn", "fr"}, &out, &errOut); code != 0 {
+		t.Fatalf("%d %s%s", code, out.String(), errOut.String())
+	}
+	for _, want := range []string{"Wrote locales/bn/auth.yaml.", "Wrote locales/bn/spa.yaml.", "Wrote locales/bn/spa-auth.yaml.",
+		"anetos.dev/locales has no fr/spa.yaml: translate locales/en/spa.yaml yourself."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(app, "locales/bn/auth.yaml")); strings.Contains(string(b), "login") || !strings.Contains(string(b), "ভুল কোড") {
+		t.Errorf("bn/auth.yaml, with only the API's keys:\n%s", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(app, "locales/bn/spa-auth.yaml")); !strings.Contains(string(b), "লগ ইন") || !strings.Contains(string(b), "আবার") {
+		t.Errorf("bn/spa-auth.yaml:\n%s", b)
+	}
+}

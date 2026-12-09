@@ -510,7 +510,7 @@ func (d *dev) startSPA() error {
 	d.mu.Lock()
 	d.viteProc, d.viteExited = c, exited
 	d.mu.Unlock()
-	d.logf("Vite serves the SPA: open the address it prints (http://localhost:5173 in frontend/vite.config), which forwards /api to the app")
+	d.logf("Vite serves the SPA: open the address it prints (its server.port in frontend/vite.config), which forwards /api to the app")
 	return nil
 }
 

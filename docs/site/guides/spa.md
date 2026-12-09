@@ -49,9 +49,11 @@ the account pages if `make:auth` has run, but none for the models made
 before it: write those, or copy them from a scratch project where
 `make:crud` ran after.) React's needs Node.js 22.22 or later (React
 Router 8), Svelte's 22.17 or later (SvelteKit 3), Vue's 20.19 or 22.12
-or later. [The React SPA](#the-react-spa) says what it writes; [the Vue
-SPA](#the-vue-spa) and [the Svelte SPA](#the-svelte-spa), how theirs
-differ.
+or later. `--css` picks its CSS framework. Each has its guide, which
+says what it writes and how to add pages: [Build a single-page app in
+React](spa-react.md), [in Vue](spa-vue.md), [in Svelte](spa-svelte.md).
+This one goes on with what they share with the plain SPA: running it,
+serving it, building it.
 
 **A plain SPA**, without a framework, is the place to start one of your
 own (another framework, or none). In an API project, after `make:auth`
@@ -110,9 +112,16 @@ server: {
 (Copied from [`examples/spa/frontend/vite.config.ts`](../../../examples/spa/frontend/vite.config.ts), region `server`.)
 
 The page and the API are one origin for the browser (Vite's), as they
-are in production (the app's). With another `HTTP_ADDR`, or another
-port for Vite, change them here, with `HTTP_SPA_ORIGINS` and
-`AUTH_CLIENT_URL` in `.env`: the tool writes the defaults.
+are in production (the app's). The tool writes the defaults; to run on
+other ports, change them together:
+
+| For | Change |
+|---|---|
+| Vite's port | `port` above; Vite's origin in `HTTP_SPA_ORIGINS` and `AUTH_CLIENT_URL` in `.env` |
+| The app's address | `HTTP_ADDR` in `.env`; the `proxy` target above; `APP_URL` in `.env` and its origin in `HTTP_SPA_ORIGINS` |
+
+`HTTP_SPA_ORIGINS` lists both origins: Vite's for development, and
+`APP_URL`'s for the built SPA the app serves itself.
 
 ### 3. Write the SPA
 
@@ -253,192 +262,12 @@ HTTP_SPA_ORIGINS=https://shop.example.com
 AUTH_CLIENT_URL=https://shop.example.com    # with make:auth
 ```
 
-`vite:install` wrote them in `deploy/production.env.example`. The app's
+`vite:install` wrote them in `deploy/production.env.example`. Production's
+session cookie is HTTPS-only: Chrome and Firefox make an exception for
+`localhost` and `127.0.0.1`, so a production binary tried on your
+machine logs in over plain HTTP, but a server needs HTTPS. The app's
 `doctor` command, run with the production settings (`./shop doctor`),
 warns when `HTTP_SPA_ORIGINS` doesn't list `APP_URL`'s origin. See [Deploy](deployment.md).
-
-## The React SPA
-
-`--frontend=react` writes a React app in TypeScript, which the app
-serves as above, with:
-
-| File | What it holds |
-|---|---|
-| `frontend/src/main.tsx` | The entry: the router, inside the language (`I18nProvider`) and, after `make:auth`, the login (`AuthProvider`) |
-| `frontend/src/routes.tsx` | The pages by path ([React Router](https://reactrouter.com)), inside the `Layout`: `make:auth` and `make:crud` add theirs before `NotFound`'s, the last |
-| `frontend/src/Layout.tsx` | The header (the nav, the account's links), a message a page passed on, the page, and the footer's language switcher; `useTitle` sets the browser's title |
-| `frontend/src/components/ui.tsx`, `theme.css` | The components and stylesheet, as the react stack's, in the starter theme or the CSS framework of `--css` ([Style your app](styling.md#9-style-a-react-vue-or-svelte-frontend)): pages use the components, with no classes of their own |
-| `frontend/src/form.tsx` | `Form`: calls the API with its fields' values and gives its children the API's errors by field (a 422's) |
-| `frontend/src/api.ts` | The client (`api`), which sends the page's language, and `errorText`, `isStatus` |
-| `frontend/src/i18n.tsx` | The language and `useT()`, from the app's catalogs |
-| `frontend/src/pages/Home.tsx`, `NotFound.tsx` | The home page (it calls the API's welcome) and the page of a path no route takes |
-| `locales/en/spa.yaml` | The pages' English text |
-
-A page fetches what it shows with the client, and sends forms with
-`Form`:
-
-```tsx
-// illustrative: a page of your own, routed in routes.tsx
-export default function Archive() {
-  const t = useT()
-  const [page, setPage] = useState<PageNoteResponse>()
-  useTitle(t('notes.archive'))
-  useEffect(() => {
-    api.notes.index({ sort: '-updated_at' }).then(setPage)
-  }, [])
-  // …
-}
-```
-
-A page that passes `navigate(to, { state: { notice } })` has the
-`Layout` show the notice on the next page, as `make:crud`'s pages do
-after saving.
-
-**Text and languages.** The pages' text is the app's catalogs
-(`locales/<locale>/*.yaml`), as the Go code's: `t('notes.title')`,
-with `{placeholders}` and plural forms as `i18n.T` has them. `go run .
-types` writes them into `frontend/src/types/messages/<locale>.json`
-(`typescript.Config.Messages` in `main.go`), and `go tool anetos dev`
-keeps them current. The page's language is the one chosen in the
-footer (kept in the browser), else the browser's, else `APP_LOCALE`;
-the client sends it as `Accept-Language`, so the API's messages (its
-validation errors, the emails it sends) are in it too. A second locale,
-`locales/bn/`, gives the footer a link to it. See
-[Translate your app](translations.md).
-
-**Accounts.** After `go tool anetos make:auth`, the SPA has the login
-(with the two-factor step), registration, the forgotten-password and
-reset pages, the email verification page the emails link to, the
-account (the password; `/account`) and two-factor authentication
-(`/account/two-factor`); `RequireUser` and `GuestOnly` (in
-`src/auth.tsx`) guard routes, and `useAuth()` gives the logged-in
-user. Their text is in `locales/en/spa-auth.yaml`. The SPA has no page
-for API tokens: they're for other clients.
-
-**CRUD.** `go tool anetos make:crud Note title:string body:text` writes
-the list (pages, and sorting by a column's header: `?sort=`), show,
-create and edit, and delete pages on the API's endpoints, their routes
-and a link in the header; their text is in `locales/en/notes.yaml`. The
-endpoints are open to every client until you put them behind the
-login, as [Build an API](../getting-started/build-an-api.md) shows;
-wrap their routes in `RequireUser` then (in Vue, `meta: { user: true }`).
-
-What `make:auth` and `make:crud` change in `main.tsx`, `routes.tsx` and
-`Layout.tsx` they find by the shape `anetos new` wrote; where your
-changes moved it, they say what to add by hand.
-
-## The Vue SPA
-
-`--frontend=vue` writes the same app in Vue (single-file components in
-TypeScript, checked by `vue-tsc`), with [Vue Router](https://router.vuejs.org).
-Its pages, their text (the same keys, so one translation serves both)
-and what the generators add are React's; the files differ:
-
-| File | What it holds |
-|---|---|
-| `frontend/src/main.ts` | The entry: starts loading the language, then mounts `App.vue` with the router; after `make:auth`, `guardRoutes(router)` first |
-| `frontend/src/App.vue` | The root: nothing until the language's messages load, then the page (after `make:auth`, inside `AuthGate`) |
-| `frontend/src/router.ts` | The pages by path, inside the `Layout`: `make:auth` and `make:crud` add theirs before `NotFound`'s catch-all, the last |
-| `frontend/src/Layout.vue` | The header, a page's notice, the page, and the footer's language switcher |
-| `frontend/src/components/ui/`, `theme.css` | The vue stack's components, a component a file, with Vue Router's links |
-| `frontend/src/components/Form.vue`, `form.ts` | `Form`: calls the API with its fields' values and gives its slot the API's errors by field (`v-slot="{ errors, processing }"`); `text(values, name)` |
-| `frontend/src/i18n.ts` | The language and `useT()`, `useI18n()`, `useFormat()` |
-| `frontend/src/notice.ts`, `title.ts` | `useNotice()`: a message for this page or the next (`show(t('notes.deleted'), '/notes')`); `useTitle(() => …)`: the browser's title |
-
-A page fetches what it shows with the client, again when what it
-depends on changes (here, the page's language, which the API's text
-follows):
-
-```vue
-<script setup lang="ts">
-// illustrative: a page of your own, routed in router.ts
-const t = useT()
-const { locale } = useI18n()
-const page = ref<PageNoteResponse>()
-useTitle(() => t('notes.archive'))
-watch(
-  locale,
-  async () => {
-    page.value = await api.notes.index({ sort: '-updated_at' })
-  },
-  { immediate: true },
-)
-</script>
-```
-
-**Accounts.** A route's `meta` says who may see it: `meta: { user: true }`
-for a logged-in user's page (a visitor logs in, then comes back),
-`meta: { guest: true }` for a visitor's (a logged-in user goes to the
-account). `guardRoutes` (in `src/auth.ts`) checks it before each page,
-once the API has said who is logged in; `useAuth()` gives the user.
-Put `make:crud`'s routes behind the login with `meta: { user: true }`.
-
-What `make:auth` and `make:crud` change in `main.ts`, `App.vue`,
-`router.ts` and `Layout.vue` they find by the shape `anetos new` wrote;
-where your changes moved it, they say what to add by hand.
-
-## The Svelte SPA
-
-`--frontend=svelte` writes the same app in Svelte 5 with
-[SvelteKit](https://svelte.dev/docs/kit) in SPA mode (TypeScript,
-checked by `svelte-check`): the browser renders every page, none is
-rendered on a server, and `adapter-static` builds it into `public/spa`
-for the app to serve as above. Its pages, their text and what the
-generators add are React's and Vue's; SvelteKit has no route table, so
-a page is a folder of `src/routes`, and the generators add folders:
-
-| File | What it holds |
-|---|---|
-| `frontend/vite.config.ts` | SvelteKit's settings (`sveltekit({...})`): the build into `public/spa`, `index.html` for every path, and Vite's forwarding of `/api` |
-| `frontend/src/routes/+layout.ts` | SPA mode (`ssr` and `prerender` off) and the language's messages, which every page waits for |
-| `frontend/src/routes/+layout.svelte` | The header, a page's notice, the page, and the footer's language switcher |
-| `frontend/src/routes/+page.svelte`, `+page.ts` | The home page and its data (the API's welcome); `+error.svelte` is the page of a path no folder takes, or of the API's failure |
-| `frontend/src/lib/components/ui/`, `theme.css` | The svelte stack's components, a component a file, with plain links (SvelteKit routes them) |
-| `frontend/src/lib/components/Form.svelte`, `form.ts` | `Form`: calls the API with its fields' values and gives its snippet the API's errors by field (`{#snippet children({ errors, processing })}`); `text(values, name)` |
-| `frontend/src/lib/i18n.svelte.ts` | The language and `useT()`, `useI18n()`, `useFormat()` |
-| `frontend/src/lib/notice.svelte.ts`, `load.ts` | `useNotice()`: a message for this page or the next (`show(t('notes.deleted'), '/notes')`); `failed(err)`: a page's `load` ends with the API's error |
-
-The modules in `src/lib` are imported as `#lib/...` (`package.json`'s
-`imports`), and `go run . types` writes the client and the catalogs
-into `src/lib/types` (`typescript.Config.Dir` in `main.go`). A page's
-`+page.ts` fetches what it shows; SvelteKit runs it again when what it
-reads of the URL changes (`url`, `params`), and when the language does,
-so the API's text follows:
-
-```ts
-// illustrative: src/routes/notes/archive/+page.ts, the page /notes/archive
-import { api } from '#lib/api.js'
-import { failed } from '#lib/load.js'
-import type { PageLoad } from './$types'
-
-export const load: PageLoad = async ({ parent }) => {
-  await parent() // the layouts' loads first: in (user)/, the login check
-  try {
-    return { page: await api.notes.index({ sort: '-updated_at' }) }
-  } catch (err) {
-    failed(err)
-  }
-}
-```
-
-`+page.svelte` beside it shows `data.page`, and its `<Title>` sets the
-browser's title.
-
-**Accounts.** A folder says who may see its pages: those in
-`src/routes/(user)/` are a logged-in user's (a visitor logs in, then
-comes back), those in `(guest)/` a visitor's (a logged-in user goes to
-the account). The group isn't in the URL: `(user)/account` is
-`/account`. Their `+layout.ts` checks, once the API has said who is
-logged in (`requireUser`, `guestOnly` in `src/lib/auth.svelte.ts`);
-a page's `load` that awaits `parent()` first, as `make:crud`'s do,
-runs after the check. `useAuth()` gives the user. Put `make:crud`'s
-pages behind the login by moving their folder into `(user)/`, and
-their endpoints by moving the `Notes(api)` call into `routes/auth.go`'s
-`loggedIn` group (the API's own check).
-
-What `make:auth` and `make:crud` change in `+layout.svelte` (the
-header's links) they find by the shape `anetos new` wrote; where your
-changes moved it, they say what to add by hand.
 
 ## The SPA elsewhere
 
@@ -529,6 +358,8 @@ against `anetos dev` or the built binary.
 
 ## Next steps
 
+- Build a single-page app [in React](spa-react.md), [in
+  Vue](spa-vue.md) or [in Svelte](spa-svelte.md).
 - [Log in from your SPA with a session cookie](spa-login.md): how the
   login works, and an SPA on another subdomain.
 - [Generate TypeScript types for the frontend](typescript.md): the

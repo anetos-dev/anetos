@@ -36,7 +36,10 @@ types (go run . types).
 In an API project (anetos new --stack=api), it writes JSON endpoints
 under /api/v1 instead: the model, the migration, the handlers (the list
 with pages, sorting and filters; show, create, replace and delete),
-the routes, added to routes/api.go's api group, and a test.
+the routes, added to routes/api.go's api group, and a test. With a
+React, Vue or Svelte SPA (anetos new --frontend), also the SPA's pages
+on those endpoints, their routes, a link in its layout and their text
+(locales/en/<table>.yaml).
 
 Types: ` + "string, text, email, int, float, bool, date" + `. Fields are required,
 except numbers and booleans; :optional makes one optional, :unique

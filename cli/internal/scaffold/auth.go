@@ -170,6 +170,9 @@ func MakeAuth(root string, now time.Time) (AuthResult, error) {
 			return res, fmt.Errorf("no %s directory: make:auth adds to a project made with anetos new", dir)
 		}
 	}
+	if framework != "" && !hasNavItem(root, framework) {
+		return res, fmt.Errorf("frontend/%s was written before anetos v0.7 and has no NavItem or ErrorText, which make:auth's components use: write v0.7's with go tool anetos css:use anetos --force (commit first; the upgrade guide says what else to change), then run make:auth", inertiaStacks[framework].ui)
+	}
 	files = append([][2]string(nil), files...)
 	if m, ok := existingMigration(filepath.Join(root, "database", "migrations"), "_create_users_table.go"); ok {
 		return res, fmt.Errorf("database/migrations/%s exists: the app has users already", m)
@@ -706,4 +709,18 @@ func existingMigration(dir, suffix string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// hasNavItem reports whether an Inertia project's components have
+// NavItem, which the components since v0.7 (K5) have, and make:auth's
+// AccountMenu uses (and its SocialButtons, ErrorText).
+func hasNavItem(root, framework string) bool {
+	s := inertiaStacks[framework]
+	ui := filepath.Join(root, "frontend", filepath.FromSlash(s.ui))
+	if strings.HasSuffix(s.ui, "/") {
+		_, err := os.Stat(filepath.Join(ui, "NavItem"+s.ext))
+		return err == nil
+	}
+	b, err := os.ReadFile(ui)
+	return err == nil && strings.Contains(string(b), "function NavItem(")
 }

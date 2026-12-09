@@ -68,7 +68,7 @@ no `.env` file. `deploy/production.env.example` lists the ones to set:
 | Setting | Why |
 |---|---|
 | `APP_ENV=production` | The default when unset; JSON logs, secure cookies, `APP_DEBUG` refused |
-| `APP_KEY` | A new key for production (`go tool anetos key:generate --show`), never the one in `.env`. Keep it secret: it encrypts sessions and two-factor secrets. When you change it, put the old one in `APP_PREVIOUS_KEYS` |
+| `APP_KEY` | A new key for production (`go tool anetos key:generate --show` prints the line, `APP_KEY=base64:…`), never the one in `.env`. Keep it secret: it encrypts sessions and two-factor secrets. When you change it, put the old one in `APP_PREVIOUS_KEYS` |
 | `APP_URL` | The public URL (`https://blog.example.com`), for links in emails and social login |
 | `DB_DRIVER`, `DB_URL` | The database, with TLS that checks the server (`sslmode=verify-full`, `tls=true`). With `DB_HOST` and the others instead of `DB_URL`, TLS is on and verified for any host but `localhost` (`DB_TLS`; `DB_TLS_CA` for a provider's own CA, as a file or as PEM text) |
 | `CACHE_DRIVER`, `SESSION_DRIVER`, `QUEUE_DRIVER` | `database` (or `redis`) so that every process shares them: with `memory`, a second process has its own cache and queue |
@@ -392,7 +392,7 @@ server, or `docker run --rm blog version`) tells which version runs.
 |---|---|---|
 | `APP_DEBUG=true is not allowed when APP_ENV=production` | `APP_DEBUG=true` copied from `.env` | Remove it |
 | `session: encryption: APP_KEY is not set` | The key isn't in the environment (the image has no `.env`) | Set it from your secrets |
-| Logging in doesn't stick over plain HTTP | Production cookies are HTTPS-only (`SESSION_SECURE`) | Serve over HTTPS (step 5) |
+| Logging in doesn't stick over plain HTTP | Production cookies are HTTPS-only (`SESSION_SECURE`) | Serve over HTTPS (step 5). Chrome and Firefox make an exception for `localhost` and `127.0.0.1`, so a production binary tried on your machine logs in over HTTP |
 | Every visitor has the same IP, rate limits hit everyone | The proxy's address is the client IP | Set `HTTP_TRUSTED_PROXIES` (step 5) |
 | Jobs dispatched by the web process never run | `QUEUE_DRIVER=sync` or `memory` with workers in another process | `QUEUE_DRIVER=database` or `redis` |
 | `permission denied` writing files in the container | The volume isn't writable by user 65532 | Mount on `/data` (the image prepares it), or `chown 65532` the host directory |
