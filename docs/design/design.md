@@ -10,7 +10,7 @@
 
 | | |
 |---|---|
-| **Status** | Living document: the decisions up to v0.6.0, and v0.7's as they are made |
+| **Status** | Living document: the decisions up to v0.7.0, and the next version's as they are made |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-10-26 |
 | **Related** | [Roadmap](../planning/roadmap.md) · [Documentation guide](../contributing/documentation-guide.md) · [ADRs](adr/) |
@@ -4124,3 +4124,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-09 | v0.7's E7 (docs and exit check) designed: §12.2's block; D413–D417 added |
 | 2026-12-09 | E7 done: the guides, translations, CI test, readers and audit as designed; D417 names `make:auth` on an older frontend |
 | 2026-12-09 | R7a done: the generated inputs' labels as catalog keys (D418); after review99, the other fields' labels in rules' messages, the settings' `locale` and `time_zone` |
+| 2026-12-09 | v0.7.0 released (R7b) |

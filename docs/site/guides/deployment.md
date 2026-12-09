@@ -56,7 +56,7 @@ Where there is no repository (in a container), pass the version:
 $ go tool anetos build --version=v1.2.0
 $ ./bin/blog version
 blog v1.2.0 (commit 1a2b3c4d5e6f, 2026-10-06T10:00:00Z)
-Anetos v0.6.0
+Anetos v0.7.0
 go1.26.9 linux/amd64
 ```
 

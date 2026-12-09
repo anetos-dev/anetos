@@ -17,7 +17,7 @@ code generation instead of runtime magic, and a supervised runtime where HTTP,
 queue workers, pub/sub listeners and the scheduler run together in **one
 binary**.
 
-**Status:** early. v0.6.0 is the latest release, and v0.5.0 was the
+**Status:** early. v0.7.0 is the latest release, and v0.5.0 was the
 first public one: it installs with `go install`, and the [upgrade
 guides](docs/site/upgrade/) say what changes between releases. APIs
 will still change before v1.
@@ -83,6 +83,15 @@ will still change before v1.
   with a session cookie ([`examples/spa`](examples/spa)); guides for
   each stack, for moving from htmx, and for deploying to cloud
   platforms ([Frontends](docs/site/concepts/frontends.md)).
+- **v0.7, single-page apps and CSS frameworks everywhere:** an API
+  project with a React, Vue or Svelte single-page app (`anetos new
+  --stack=api --frontend=react`, `vue` or `svelte`), with `make:auth`'s
+  and `make:crud`'s pages, logged in with a session cookie and served
+  by its binary ([Build a single-page
+  app](docs/site/guides/spa.md)); the six CSS frameworks for the
+  react, svelte and vue stacks and the SPAs (`--css`, `css:use`); a
+  language switcher in every page stack; validation messages that name
+  a form's fields in the page's language.
 
 The [tutorial](docs/site/getting-started/tutorial/README.md) builds an
 issue tracker step by step, and [`examples/tracker`](examples/tracker),
@@ -93,7 +102,7 @@ the reference app, is a bigger one; the
 
 ## Documents
 
-- [Planning & roadmap](docs/planning/roadmap.md): vision, milestones v0.1–v0.6, work packages, risks
+- [Planning & roadmap](docs/planning/roadmap.md): vision, milestones v0.1–v0.7, work packages, risks
 - [Design document](docs/design/design.md): architecture, principles and decisions
 - [Documentation guide](docs/contributing/documentation-guide.md): how docs are written alongside code
 - [API guidelines](docs/contributing/api-guidelines.md): how the public API is named, shaped and changed; `api/` lists it

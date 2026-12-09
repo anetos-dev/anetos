@@ -3,10 +3,10 @@ module anetos.dev/anetos/examples/ai
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
-	anetos.dev/anetos/drivers/anthropic v0.6.0
-	anetos.dev/anetos/drivers/gemini v0.6.0
-	anetos.dev/anetos/drivers/openai v0.6.0
+	anetos.dev/anetos v0.7.0
+	anetos.dev/anetos/drivers/anthropic v0.7.0
+	anetos.dev/anetos/drivers/gemini v0.7.0
+	anetos.dev/anetos/drivers/openai v0.7.0
 )
 
 require (

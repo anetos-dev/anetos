@@ -3,15 +3,15 @@ module anetos.dev/anetos/examples/saas
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
-	anetos.dev/anetos/drivers/redis v0.6.0
-	anetos.dev/anetos/drivers/sqlite v0.6.0
+	anetos.dev/anetos v0.7.0
+	anetos.dev/anetos/drivers/redis v0.7.0
+	anetos.dev/anetos/drivers/sqlite v0.7.0
 	github.com/a-h/templ v0.3.1118
 	github.com/redis/go-redis/v9 v9.24.1
 )
 
 require (
-	anetos.dev/anetos/cli v0.6.0 // indirect
+	anetos.dev/anetos/cli v0.7.0 // indirect
 	github.com/a-h/parse v0.0.42 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect

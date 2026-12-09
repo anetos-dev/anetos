@@ -4,7 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-09
+
+Single-page apps and CSS frameworks for every frontend. An API project
+can start with a React, Vue or Svelte single-page app (`anetos new
+--stack=api --frontend=react`, `vue` or `svelte`, or `vite:install
+--frontend=…` later), with `make:auth`'s account pages and
+`make:crud`'s pages on the generated client, logged in with a session
+cookie and served by the project's binary. The react, svelte and vue
+stacks and the SPAs take the six CSS frameworks the web stack has
+(`--css`; `css:use` switches). Every page stack writes a language
+switcher; the SPAs' messages are translated in `anetos.dev/locales`;
+the generated forms name their fields in validation messages through
+the catalogs. Upgrading from v0.6:
+[the upgrade guide](docs/site/upgrade/v0.7.md).
 
 ### Added
 - A language switcher in every new project (L1): the layout's footer

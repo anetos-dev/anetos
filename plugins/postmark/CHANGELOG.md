@@ -5,7 +5,7 @@ Changes to the `plugins/postmark` module. The format follows
 tagged `plugins/postmark/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-09
 
 ### Changed
 - Works with Anetos v0.7 too (`Requires`: `>= v0.2.0, < v0.8.0`).

@@ -3,7 +3,7 @@ module anetos.dev/anetos/drivers/gcs
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
+	anetos.dev/anetos v0.7.0
 	cloud.google.com/go/auth v0.24.5
 	cloud.google.com/go/compute/metadata v0.10.0
 	cloud.google.com/go/storage v1.71.1

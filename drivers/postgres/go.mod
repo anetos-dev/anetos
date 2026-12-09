@@ -3,7 +3,7 @@ module anetos.dev/anetos/drivers/postgres
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
+	anetos.dev/anetos v0.7.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
 

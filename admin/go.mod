@@ -3,8 +3,8 @@ module anetos.dev/anetos/admin
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
-	anetos.dev/anetos/drivers/sqlite v0.6.0
+	anetos.dev/anetos v0.7.0
+	anetos.dev/anetos/drivers/sqlite v0.7.0
 )
 
 require (

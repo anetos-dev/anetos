@@ -3,8 +3,8 @@ module anetos.dev/anetos/examples/files
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
-	anetos.dev/anetos/drivers/s3 v0.6.0
+	anetos.dev/anetos v0.7.0
+	anetos.dev/anetos/drivers/s3 v0.7.0
 )
 
 require (

@@ -3,7 +3,7 @@ module anetos.dev/anetos/drivers/mysql
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
+	anetos.dev/anetos v0.7.0
 	github.com/go-sql-driver/mysql v1.11.0
 )
 

@@ -5,7 +5,7 @@ Changes to the `drivers/mysql` module. The format follows
 tagged `drivers/mysql/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-09
 
 ### Changed
 - The driver at `github.com/go-sql-driver/mysql` v1.11.0 (was v1.10.2)

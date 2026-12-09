@@ -3,12 +3,12 @@ module anetos.dev/anetos/examples/assistant
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
-	anetos.dev/anetos/drivers/anthropic v0.6.0
-	anetos.dev/anetos/drivers/mysql v0.6.0
-	anetos.dev/anetos/drivers/openai v0.6.0
-	anetos.dev/anetos/drivers/postgres v0.6.0
-	anetos.dev/anetos/drivers/sqlite v0.6.0
+	anetos.dev/anetos v0.7.0
+	anetos.dev/anetos/drivers/anthropic v0.7.0
+	anetos.dev/anetos/drivers/mysql v0.7.0
+	anetos.dev/anetos/drivers/openai v0.7.0
+	anetos.dev/anetos/drivers/postgres v0.7.0
+	anetos.dev/anetos/drivers/sqlite v0.7.0
 )
 
 require (

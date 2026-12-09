@@ -5,7 +5,7 @@ Changes to the `drivers/openai` module. The format follows
 tagged `drivers/openai/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-09
 
 ### Changed
 - The SDK at `github.com/openai/openai-go/v3` v3.111.0 (was v3.108.0)

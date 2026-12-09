@@ -5,7 +5,10 @@ Changes to the `drivers/anthropic` module. The format follows
 tagged `drivers/anthropic/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-09
+
+Released with the framework's v0.7.0. No changes of its own; indirect
+dependencies updated (`golang.org/x/crypto` v0.60.0; DEP1).
 
 ## [0.6.0] - 2026-12-08
 

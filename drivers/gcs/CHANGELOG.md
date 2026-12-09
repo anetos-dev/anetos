@@ -5,7 +5,7 @@ Changes to the `drivers/gcs` module. The format follows
 tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-09
 
 ### Changed
 - `cloud.google.com/go/auth` v0.24.5 (was v0.24.4) (DEP1, Dependabot).

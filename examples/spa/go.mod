@@ -3,12 +3,12 @@ module spa
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.6.0
-	anetos.dev/anetos/drivers/sqlite v0.6.0
+	anetos.dev/anetos v0.7.0
+	anetos.dev/anetos/drivers/sqlite v0.7.0
 )
 
 require (
-	anetos.dev/anetos/cli v0.6.0 // indirect
+	anetos.dev/anetos/cli v0.7.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
