@@ -5,6 +5,8 @@ Changes to the `drivers/openai` module. The format follows
 tagged `drivers/openai/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.7.0] - 2026-12-09
 
 ### Changed

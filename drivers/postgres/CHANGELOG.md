@@ -5,6 +5,8 @@ Changes to the `drivers/postgres` module. The format follows
 tagged `drivers/postgres/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.7.0] - 2026-12-09
 
 Released with the framework's v0.7.0. No changes of its own; indirect
