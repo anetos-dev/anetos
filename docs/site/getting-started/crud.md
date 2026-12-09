@@ -59,10 +59,10 @@ For `Post`:
 |---|---|
 | `app/models/post.go` | `Post`, with a field per column; `anetos generate` adds `PostCols` to `models_gen.go` |
 | `database/migrations/…_create_posts_table.go` | The `posts` table |
-| `app/handlers/posts.go` | `Posts`: `Index` (20 a page, newest first), `Show`, `New`, `Create`, `Edit`, `Update`, `Delete`; `PostInput`, the form, with its `validate` tags |
+| `app/handlers/posts.go` | `Posts`: `Index` (20 a page, newest first), `Show`, `New`, `Create`, `Edit`, `Update`, `Delete`; `PostInput`, the form, with its `validate` tags and `label` tags naming the fields in its messages |
 | `views/posts.templ` | The list, a post's page, and the form for new and existing posts. In a react, svelte or vue project: the components `frontend/src/pages/Posts/Index`, `Show` and `Form` (`.tsx`, `.svelte`, `.vue`), and the handlers render them with props |
 | `routes/posts.go` | `routes.Posts`: the seven routes, named `posts.index`, `posts.show`… |
-| `locales/en/posts.yaml` | The pages' text: titles, buttons, the fields' labels, the messages |
+| `locales/en/posts.yaml` | The pages' text: titles, buttons, the fields' labels, the messages, and under `labels:` the fields' names in validation messages ("The title field is required.") |
 | `posts_test.go` | A test that creates, shows, edits and deletes a post through the pages |
 
 It also adds `Posts(pages)` to `routes/web.go` (the page group, with
@@ -120,8 +120,9 @@ The code is plain Anetos code: change it as you would your own.
   React](../guides/react.md#6-let-only-logged-in-users-in) shows it for
   the components).
 - **Another column.** Add a migration (`go tool anetos make:migration
-  add_slug_to_posts_table`), the field to `Post` and `PostInput`, a
-  line to `fill`, and the input to `postFields` in the view.
+  add_slug_to_posts_table`), the field to `Post` and `PostInput` (its
+  `label` tag, and its word under `labels:` in `posts.yaml`), a line to
+  `fill`, and the input to `postFields` in the view.
 - **Other text.** Change `locales/en/posts.yaml`; add a language with
   its own folder ([Translations](../guides/translations.md)).
 - **Look.** The pages call the components of `views/ui` (`ui.PageHeader`,

@@ -82,7 +82,7 @@ type [[.Model]]ID struct {
 type [[.Model]]Input struct {
 	ID int64 `path:"id"` // when replacing
 [[- range .Fields]]
-	[[.Go]] [[.GoType]] `json:"[[.Name]]"[[with .Rules $.Table]] validate:"[[.]]"[[end]]`
+	[[.Go]] [[.GoType]] `json:"[[.Name]]"[[if $.SPA]] label:"[[$.Key]].labels.[[.Name]]"[[end]][[with .Rules $.Table]] validate:"[[.]]"[[end]]`
 [[- end]]
 }
 

@@ -84,6 +84,22 @@ All notable changes to this project are documented here. The format follows
   for a frontend that translates its own pages (SP3).
 
 ### Changed
+- `make:crud` and `make:auth` give the form fields `label` tags that are
+  catalog keys (`notes.labels.title`, `auth.labels.email`), with a
+  lowercase `labels:` block in the model's catalog and `auth.yaml`, so a
+  validation message names the field in the page's language ("The title
+  field is required." in English; initialisms in capitals, "image URL",
+  where the key gave "image url"; the settings' `locale` is "language").
+  An API project without a single-page app has no catalog for its
+  models, so `make:crud` writes no labels there. The locales module
+  translates `auth.labels` (R7a).
+- `validate`: a rule that names another field (`after:`, `before:`,
+  `same:`, `different:`, `required_if`, `required_with` and the like)
+  names it as that field's own messages do: its `validation.attributes`
+  entry, or its `label` tag translated when a catalog has it as a key
+  (R7a).
+- `locale:check` also reports a `label` tag that is a key
+  (`label:"posts.labels.title"`) no catalog has (R7a).
 - `locale:add` copies `auth.yaml` (and the SPA's files) with the keys of
   the app's English file only: an API project's `auth.yaml` no longer
   gets the web pages' text (E7).

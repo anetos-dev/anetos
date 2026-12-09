@@ -3,6 +3,14 @@
 # folder (locales/bn/auth.yaml); the request's Accept-Language header
 # picks the language.
 auth:
+  # The fields' names in validation messages ("The email field is
+  # required."): the inputs' label tags.
+  labels:
+    name: "name"
+    email: "email"
+    password: "password"
+    current_password: "current password"
+    code: "code"
   errors:
     name_required: "The name field is required."
     email_taken: "The email has already been taken."

@@ -117,6 +117,21 @@ type builder struct {
 	kind   kind         // kind the rule works on: the field's, or its elements'
 	typ    reflect.Type // type the rule works on, pointers removed
 	args   []string     // message arguments; defaults to params
+	labels []labelArg   // the arguments that are other fields' labels
+}
+
+// labelArg is a message argument naming another field: like the field's
+// own label, it is translated when the message is written (check.text).
+type labelArg struct {
+	i        int    // its index in args
+	key      string // the field's key: validation.attributes.<key>
+	labelTag bool   // the label is the field's label tag
+}
+
+// siblingArg records that argument i names s, and returns s's label.
+func (b *builder) siblingArg(i int, s sibling) string {
+	b.labels = append(b.labels, labelArg{i: i, key: s.key, labelTag: s.labelTag})
+	return s.label
 }
 
 var builtins map[string]*spec
@@ -258,7 +273,7 @@ func compileRule(name string, params []string, sf reflect.StructField, root refl
 	if s.sized {
 		key = name + "." + fk.String()
 	}
-	ch := check{name: name, implicit: s.implicit, key: "validation." + key, args: b.args}
+	ch := check{name: name, implicit: s.implicit, key: "validation." + key, args: b.args, labels: b.labels}
 	if s.implicit {
 		ch.fn = fn
 	} else {
@@ -313,9 +328,11 @@ func eachElem(fn runFn) runFn {
 
 // sibling is another field of the same struct that a rule refers to.
 type sibling struct {
-	index []int
-	label string
-	typ   reflect.Type
+	index    []int
+	key      string
+	label    string
+	labelTag bool // label is the field's label tag
+	typ      reflect.Type
 }
 
 // findSibling looks up a field of root by Go name or request key.
@@ -333,10 +350,11 @@ func findSibling(root reflect.Type, name string) (sibling, error) {
 	}
 	f := fields[i]
 	label := f.sf.Tag.Get("label")
-	if label == "" {
+	tag := label != ""
+	if !tag {
 		label = humanize(f.key)
 	}
-	return sibling{index: f.sf.Index, label: label, typ: f.sf.Type}, nil
+	return sibling{index: f.sf.Index, key: f.key, label: label, labelTag: tag, typ: f.sf.Type}, nil
 }
 
 // value returns the sibling's value in parent, or an invalid Value if it
@@ -496,7 +514,7 @@ func buildRequiredIf(when bool) func(*builder) (runFn, error) {
 		if err != nil {
 			return nil, err
 		}
-		b.args = []string{sib.label, strings.Join(b.params[1:], ", ")}
+		b.args = []string{b.siblingArg(0, sib), strings.Join(b.params[1:], ", ")}
 		return func(_ context.Context, fv, parent reflect.Value) (bool, error) {
 			other := deref(sib.value(parent))
 			matched := other.IsValid() && match(other)
@@ -517,7 +535,7 @@ func buildRequiredWith(with bool) func(*builder) (runFn, error) {
 			if err != nil {
 				return nil, err
 			}
-			sibs[i], labels[i] = s, s.label
+			sibs[i], labels[i] = s, b.siblingArg(i, s)
 		}
 		b.args = labels
 		return func(_ context.Context, fv, parent reflect.Value) (bool, error) {
@@ -822,7 +840,7 @@ func buildSame(same bool) func(*builder) (runFn, error) {
 		if derefType(sib.typ) != derefType(b.field.Type) {
 			return nil, fmt.Errorf("field %s is a %s, not a %s", b.params[0], sib.typ, b.field.Type)
 		}
-		b.args = []string{sib.label}
+		b.args = []string{b.siblingArg(0, sib)}
 		comparable := strictlyComparable(derefType(sib.typ))
 		return func(_ context.Context, v, parent reflect.Value) (bool, error) {
 			return equal(v, sib.value(parent), comparable) == same, nil
@@ -907,7 +925,7 @@ func timeRule(ok func(cmp int) bool) *spec {
 			if derefType(sib.typ) != typ {
 				return nil, fmt.Errorf("field %s is not of type %s", b.params[0], typ)
 			}
-			b.args = []string{sib.label}
+			b.args = []string{b.siblingArg(0, sib)}
 			return func(_ context.Context, v, parent reflect.Value) (bool, error) {
 				other := sib.value(parent)
 				if isEmpty(other) {

@@ -34,27 +34,27 @@ import (
 
 // ProfileInput is the profile form.
 type ProfileInput struct {
-	Name string `json:"name" validate:"required|max:100"`
+	Name string `json:"name" label:"auth.labels.name" validate:"required|max:100"`
 }
 
 // EmailInput is the new email address form.
 type EmailInput struct {
-	Email string `json:"email" validate:"required|email|max:255"`
+	Email string `json:"email" label:"auth.labels.email" validate:"required|email|max:255"`
 }
 
 // NewPasswordInput is the change of password form. CurrentPassword is
 // empty for users without a password (who log in with Google, say).
 type NewPasswordInput struct {
 	CurrentPassword      string `json:"current_password"`
-	Password             string `json:"password" validate:"required|min:8|max:1024|confirmed"`
+	Password             string `json:"password" label:"auth.labels.password" validate:"required|min:8|max:1024|confirmed"`
 	PasswordConfirmation string `json:"password_confirmation"`
 }
 
 // PreferencesInput is the language and time zone form; "" for the
 // browser's language and the app's zone.
 type PreferencesInput struct {
-	Locale   string `json:"locale" validate:"max:35"`
-	TimeZone string `json:"time_zone" validate:"max:64"`
+	Locale   string `json:"locale" label:"auth.labels.locale" validate:"max:35"`
+	TimeZone string `json:"time_zone" label:"auth.labels.time_zone" validate:"max:64"`
 }
 
 [[- if .Inertia]]

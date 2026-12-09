@@ -50,28 +50,28 @@ type Accounts struct {
 
 // RegisterInput is the registration form.
 type RegisterInput struct {
-	Name                 string `json:"name" validate:"required|max:100"`
-	Email                string `json:"email" validate:"required|email|max:255"`
-	Password             string `json:"password" validate:"required|min:8|max:1024|confirmed"`
+	Name                 string `json:"name" label:"auth.labels.name" validate:"required|max:100"`
+	Email                string `json:"email" label:"auth.labels.email" validate:"required|email|max:255"`
+	Password             string `json:"password" label:"auth.labels.password" validate:"required|min:8|max:1024|confirmed"`
 	PasswordConfirmation string `json:"password_confirmation"`
 }
 
 // LoginInput is the login form.
 type LoginInput struct {
-	Email    string `json:"email" validate:"required|email"`
-	Password string `json:"password" validate:"required"`
+	Email    string `json:"email" label:"auth.labels.email" validate:"required|email"`
+	Password string `json:"password" label:"auth.labels.password" validate:"required"`
 	Remember bool   `json:"remember"`
 }
 
 // ForgotInput is the forgotten-password form.
 type ForgotInput struct {
-	Email string `json:"email" validate:"required|email"`
+	Email string `json:"email" label:"auth.labels.email" validate:"required|email"`
 }
 
 // ResetInput is the new-password form.
 type ResetInput struct {
 	Token                string `json:"token" validate:"required"`
-	Password             string `json:"password" validate:"required|min:8|max:1024|confirmed"`
+	Password             string `json:"password" label:"auth.labels.password" validate:"required|min:8|max:1024|confirmed"`
 	PasswordConfirmation string `json:"password_confirmation"`
 }
 
@@ -82,7 +82,7 @@ type TokenQuery struct {
 
 // NewTokenInput is the API token form.
 type NewTokenInput struct {
-	Name     string `json:"name" validate:"required|max:100"`
+	Name     string `json:"name" label:"auth.labels.name" validate:"required|max:100"`
 	ReadOnly bool   `json:"read_only"` // the tracker's: a token that only reads
 }
 
@@ -94,12 +94,12 @@ type TokenID struct {
 // CodeInput is a two-factor code: from the authenticator app, or a
 // recovery code.
 type CodeInput struct {
-	Code string `json:"code" validate:"required|max:30"`
+	Code string `json:"code" label:"auth.labels.code" validate:"required|max:30"`
 }
 
 // PasswordInput is the password confirmation form.
 type PasswordInput struct {
-	Password string `json:"password" validate:"required"`
+	Password string `json:"password" label:"auth.labels.password" validate:"required"`
 }
 
 // RegisterPage shows the registration form.

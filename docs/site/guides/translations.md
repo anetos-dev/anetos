@@ -363,7 +363,11 @@ validation:
   [validation rules](../reference/validation-rules.md#messages).
 - `validation.attributes.<field>` is a field's label in messages; without
   it, the `label` tag (itself a key, if a catalog has it) or the field's
-  name is used.
+  name is used. The account forms `make:auth` writes, and the inputs
+  `make:crud` writes where the model has a catalog, have keys as `label`
+  tags (`auth.labels.email`, `posts.labels.title`): translate the
+  `labels:` block of each catalog (`locale:add` copies `auth.yaml`'s,
+  translated).
 - `http.status.<code>` titles error pages; `http.csrf`,
   `http.invalid_data`, `binding.*` and `auth.*` are the other messages.
 - A struct's `ValidationMessages` may give catalog keys instead of text,
@@ -383,7 +387,8 @@ go run . locale:check
 
 It reports, for each supported locale, the keys the fallback locale has
 that it lacks, placeholders that differ, plural forms its language needs,
-and keys the `.go` and `.templ` files use that no catalog has. A key the
+and keys the `.go` and `.templ` files use that no catalog has (with the
+`label` tags that are keys, `label:"posts.labels.title"`). A key the
 code completes at run time, `i18n.T(ctx, "issues.status."+s)`, counts as
 a prefix: some key must start with `issues.status.`. It exits
 with status 1 when there is a problem, so it can run in CI, and it notes

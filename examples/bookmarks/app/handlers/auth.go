@@ -74,17 +74,17 @@ type LoginResponse struct {
 
 // RegisterInput is a new account.
 type RegisterInput struct {
-	Name                 string `json:"name" validate:"required|max:100"`
-	Email                string `json:"email" validate:"required|email|max:255"`
-	Password             string `json:"password" validate:"required|min:8|max:1024|confirmed"`
+	Name                 string `json:"name" label:"auth.labels.name" validate:"required|max:100"`
+	Email                string `json:"email" label:"auth.labels.email" validate:"required|email|max:255"`
+	Password             string `json:"password" label:"auth.labels.password" validate:"required|min:8|max:1024|confirmed"`
 	PasswordConfirmation string `json:"password_confirmation"`
 	DeviceName           string `json:"device_name" validate:"max:100"` // the token's name: "Ada's phone"
 }
 
 // LoginInput is a login.
 type LoginInput struct {
-	Email      string `json:"email" validate:"required|email"`
-	Password   string `json:"password" validate:"required"`
+	Email      string `json:"email" label:"auth.labels.email" validate:"required|email"`
+	Password   string `json:"password" label:"auth.labels.password" validate:"required"`
 	DeviceName string `json:"device_name" validate:"max:100"`
 }
 
@@ -93,13 +93,13 @@ type LoginInput struct {
 // authenticator app or one of their recovery codes.
 type ChallengeInput struct {
 	Challenge  string `json:"challenge" validate:"max:4096"` // the login's answer; none for the SPA, whose session has it
-	Code       string `json:"code" validate:"required|max:30"`
+	Code       string `json:"code" label:"auth.labels.code" validate:"required|max:30"`
 	DeviceName string `json:"device_name" validate:"max:100"`
 }
 
 // EmailInput is an email address, to send a password reset link to.
 type EmailInput struct {
-	Email string `json:"email" validate:"required|email|max:255"`
+	Email string `json:"email" label:"auth.labels.email" validate:"required|email|max:255"`
 }
 
 // LinkInput is the token of an emailed link, which the client app
@@ -111,34 +111,34 @@ type LinkInput struct {
 // ResetInput is a new password, with the token of a reset link.
 type ResetInput struct {
 	Token                string `json:"token" validate:"required|max:4096"`
-	Password             string `json:"password" validate:"required|min:8|max:1024|confirmed"`
+	Password             string `json:"password" label:"auth.labels.password" validate:"required|min:8|max:1024|confirmed"`
 	PasswordConfirmation string `json:"password_confirmation"`
 }
 
 // ChangePasswordInput is a new password, with the current one.
 type ChangePasswordInput struct {
-	CurrentPassword      string `json:"current_password" validate:"required"`
-	Password             string `json:"password" validate:"required|min:8|max:1024|confirmed"`
+	CurrentPassword      string `json:"current_password" label:"auth.labels.current_password" validate:"required"`
+	Password             string `json:"password" label:"auth.labels.password" validate:"required|min:8|max:1024|confirmed"`
 	PasswordConfirmation string `json:"password_confirmation"`
 }
 
 // PasswordInput is the current password, asked for again before
 // something sensitive.
 type PasswordInput struct {
-	Password string `json:"password" validate:"required"`
+	Password string `json:"password" label:"auth.labels.password" validate:"required"`
 }
 
 // CodeInput is a code of the authenticator app.
 type CodeInput struct {
-	Code string `json:"code" validate:"required|max:30"`
+	Code string `json:"code" label:"auth.labels.code" validate:"required|max:30"`
 }
 
 // NewTokenInput is a new API token: its name, its abilities ("*", every
 // one, if none; check them with auth.TokenCan), and the current password.
 type NewTokenInput struct {
-	Name      string   `json:"name" validate:"required|max:100"`
+	Name      string   `json:"name" label:"auth.labels.name" validate:"required|max:100"`
 	Abilities []string `json:"abilities" validate:"max:20|distinct|token_abilities"`
-	Password  string   `json:"password" validate:"required"`
+	Password  string   `json:"password" label:"auth.labels.password" validate:"required"`
 }
 
 func init() {

@@ -260,9 +260,10 @@ lists what's left. The footer then links to the other languages. The
 page's language is the one chosen there (kept in the browser), else the
 browser's, else `APP_LOCALE`; the client sends it as `Accept-Language`,
 so the API's messages and the emails it sends are in it too. A
-validation message names a field by its key (`title`): give it the
-locale's word in `validation.attributes` (`validation: {attributes:
-{title: "শিরোনাম"}}` in `locales/bn/notes.yaml`). See [Translate your
+validation message names a field by its catalog word
+(`notes.labels.title`, "title" in English): translate the `labels:`
+block too (`labels: {title: "শিরোনাম"}` under `notes:` in
+`locales/bn/notes.yaml`). See [Translate your
 app](translations.md).
 
 ### 7. Pick the look

@@ -718,7 +718,7 @@ first.
 | SP4b | Svelte SPA | The same for Svelte, on SvelteKit in SPA mode (its build set for `//go:embed` and `vite.SPA`) |
 | K5 | CSS kits for the frontend stacks | `--css` (six kits) for the three stacks and their SPAs, the CSS from npm through Vite (Tailwind through `@tailwindcss/vite`); `css:use` for an existing frontend; CI builds each |
 | E7 | Docs and exit check | The guides and the concept page; docs-only readers and an audit; the SPAs' own account messages (`auth.spa.*`, `auth.status.logged_out`) translated in `anetos-dev/locales` (Samiul's choice, 2026-12-09) |
-| R7 | Release | The dependencies Dependabot proposes then, the bugs reported since v0.6, v0.7.0 |
+| R7 | Release | R7a: the generated inputs' labels as catalog keys, translated (D418; Samiul's choice, 2026-12-09). R7b: the dependencies Dependabot proposes then, the bugs reported since v0.6, v0.7.0 (directly, no release candidate) |
 
 **Order** (agreed 2026-12-08): DEP1, L1, SP3, SP4a, SP4b, K5, E7, R7.
 Estimate: 5–7 weeks part-time; K5 (six kits on six frontends) and the
@@ -937,3 +937,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-09 | K5 (CSS kits for the frontend stacks and SPAs) done (design D407–D412) |
 | 2026-12-09 | E7 (docs and exit check) designed with Samiul (design D413–D417): a guide per SPA framework, four readers and an audit, a CI test of an SPA on PostgreSQL and MySQL, the SPAs' catalogs translated |
 | 2026-12-09 | E7 done: v0.7's exit criteria met (design D413–D417); next R7 |
+| 2026-12-09 | R7 split: R7a, the generated inputs' labels as catalog keys (design D418), then R7b, v0.7.0 directly (Samiul's choices) |

@@ -441,6 +441,9 @@ func TestMakeInAPIProject(t *testing.T) {
 			t.Errorf("handlers: %q (floats and texts aren't filters)", no)
 		}
 	}
+	if strings.Contains(hc, `label:`) {
+		t.Errorf("handlers: label tags, without a catalog:\n%s", hc)
+	}
 	if _, err := MakeAdmin(root); err == nil || !strings.Contains(err.Error(), "the admin is for web projects") {
 		t.Errorf("make:admin: %v", err)
 	}

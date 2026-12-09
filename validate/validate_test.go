@@ -763,6 +763,10 @@ validation:
     now: "এখন"
 messages:
   name_needed: "নাম লাগবে।"
+notes:
+  labels:
+    title: "শিরোনাম"
+    starts_on: "শুরুর তারিখ"
 `)},
 	}))
 	if err != nil {
@@ -773,17 +777,25 @@ messages:
 		Name  string    `json:"name" validate:"required"`
 		When  time.Time `json:"when" validate:"after:now"`
 		Slug  string    `json:"slug" validate:"slug_tr"`
+		Title string    `json:"title" label:"notes.labels.title" validate:"required"`
+		Start time.Time `json:"starts_on" label:"notes.labels.starts_on"`
+		End   time.Time `json:"ends_on" validate:"after:starts_on"`
+		Phone string    `json:"phone" validate:"required_without:email"`
 	}
 	ctx := i18n.WithLocale(i18n.WithTranslator(context.Background(), tr), "bn")
 	var errs *Errors
-	if !errors.As(Struct(ctx, &in{When: time.Now().Add(-time.Hour), Slug: "Not A Slug"}), &errs) {
+	start := time.Now()
+	if !errors.As(Struct(ctx, &in{When: time.Now().Add(-time.Hour), Slug: "Not A Slug", Start: start, End: start.Add(-time.Hour)}), &errs) {
 		t.Fatal("no errors")
 	}
 	for key, want := range map[string]string{
-		"email": "ইমেইল দিতে হবে।",          // translated message and label
-		"name":  "name দিতে হবে।",           // label without a translation
-		"when":  "when এখন-এর পরে হতে হবে।", // translated argument
-		"slug":  "slug সঠিক স্লাগ নয়।",     // a custom rule's message from the catalog
+		"email":   "ইমেইল দিতে হবে।",                                        // translated message and label
+		"name":    "name দিতে হবে।",                                         // label without a translation
+		"when":    "when এখন-এর পরে হতে হবে।",                               // translated argument
+		"slug":    "slug সঠিক স্লাগ নয়।",                                   // a custom rule's message from the catalog
+		"title":   "শিরোনাম দিতে হবে।",                                      // a label tag that is a catalog key (make:crud's)
+		"ends_on": "ends on শুরুর তারিখ-এর পরে হতে হবে।",                    // another field's label tag, translated
+		"phone":   "The phone field is required when ইমেইল is not present.", // another field's attribute
 	} {
 		if got := errs.Get(key); got != want {
 			t.Errorf("%s: %q, want %q", key, got, want)

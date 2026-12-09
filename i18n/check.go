@@ -284,9 +284,13 @@ func listOrNone(names []string) string {
 // second group, a + after the key, makes it a prefix ("status." + s).
 var keyUse = regexp.MustCompile(`i18n\.(?:T|Plural)\(\s*[A-Za-z_][\w.]*(?:\(\))?\s*,\s*"([^"\\]+)"(\s*\+)?`)
 
+// labelUse matches a struct field's label tag that is a catalog key
+// (label:"posts.labels.title", D418): lowercase words joined by dots.
+var labelUse = regexp.MustCompile(`\blabel:"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"`)
+
 // sourceKeys returns the keys used literally in the .go and .templ files
-// under dir, skipping hidden, vendor, node_modules and testdata folders.
-// A key the source adds to ("issues.status." + s) is returned as a
+// under dir (and the label tags that are keys), skipping hidden, vendor,
+// node_modules and testdata folders. A key the source adds to ("issues.status." + s) is returned as a
 // prefix: "issues.status.*".
 func sourceKeys(dir string) ([]string, error) {
 	var keys []string
@@ -320,6 +324,11 @@ func sourceKeys(dir string) ([]string, error) {
 				k += "*" // the start of keys made at run time
 			}
 			keys = append(keys, k)
+		}
+		if strings.HasSuffix(name, ".go") {
+			for _, m := range labelUse.FindAllSubmatch(data, -1) {
+				keys = append(keys, string(m[1]))
+			}
 		}
 		return nil
 	})

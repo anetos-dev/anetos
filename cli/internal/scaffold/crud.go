@@ -36,6 +36,10 @@ type crudField struct {
 	Unique   bool   // no two rows share it
 }
 
+// Words is the field's name in validation messages: due on, image URL
+// (its catalog's labels).
+func (f crudField) Words() string { return words(f.Name) }
+
 // GoType is the field's Go type.
 func (f crudField) GoType() string {
 	switch f.Kind {

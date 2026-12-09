@@ -88,7 +88,13 @@ checkbox that must be ticked, use `accepted`.
 Messages use the field's key (its `json` name, else its `form`, `query`,
 `path` or `header` name), turned into words: `first_name` becomes "first
 name". Set a `label` tag to choose the words, as `Website` does above ("The
-web site field must be a valid URL."). When an HTML form posts the input,
+web site field must be a valid URL."). A tag that is a catalog key is
+translated: `make:auth` writes `label:"auth.labels.email"` on the account
+forms' fields, and `make:crud` `label:"posts.labels.title"` where the
+model has a catalog (not in an API project without a single-page app),
+with the words in the catalogs, so each language names the field in its
+own words. A rule that names another field (`after:starts_on`,
+`required_with:email`) names it the same way. When an HTML form posts the input,
 errors are keyed by the `form` name if it differs from the `json` name, so
 each message matches its input.
 
@@ -210,6 +216,12 @@ if errs, ok := errors.AsType[*validate.Errors](err); ok {
 ```
 
 (Region `standalone`.)
+
+The context brings the app's catalogs: in an app, the one a job, a
+command or a request gets has them. With `context.Background()`, a
+label tag that is a catalog key (`make:crud`'s) shows as the key;
+validate with the app's context, or `i18n.WithTranslator` in a
+package's tests.
 
 ## How it works
 

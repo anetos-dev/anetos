@@ -119,6 +119,7 @@ type check struct {
 	key      string // the message's catalog key: validation.<rule>[.kind]
 	message  string // the struct's override, or a custom rule's message
 	args     []string
+	labels   []labelArg // the args that are other fields' labels
 	fn       func(ctx context.Context, fv, parent reflect.Value) (bool, error)
 	custom   *customRule
 	params   []string
@@ -797,12 +798,7 @@ func (ch *check) text(ctx context.Context, fp *fieldPlan) string {
 			msg = m
 		}
 	}
-	label := fp.label
-	if l, ok := i18n.Lookup(ctx, "validation.attributes."+fp.key); ok {
-		label = l
-	} else if l, ok := i18n.Lookup(ctx, fp.label); ok && fp.labelTag {
-		label = l
-	}
+	label := translateLabel(ctx, fp.key, fp.label, fp.labelTag)
 	args := ch.args
 	sized := sizeRule(ch.key)
 	for i, a := range ch.args {
@@ -818,7 +814,30 @@ func (ch *check) text(ctx context.Context, fp *fieldPlan) string {
 			args[i] = v
 		}
 	}
+	for _, la := range ch.labels { // another field's label, as the field's own
+		if v := translateLabel(ctx, la.key, ch.args[la.i], la.labelTag); v != args[la.i] {
+			if &args[0] == &ch.args[0] {
+				args = slices.Clone(ch.args)
+			}
+			args[la.i] = v
+		}
+	}
 	return format(msg, label, args)
+}
+
+// translateLabel returns a field's label in ctx's language: the catalog's
+// validation.attributes.<key>, else its label tag translated if a catalog
+// has the tag as a key (make:crud's "posts.labels.title"), else label.
+func translateLabel(ctx context.Context, key, label string, labelTag bool) string {
+	if l, ok := i18n.Lookup(ctx, "validation.attributes."+key); ok {
+		return l
+	}
+	if labelTag {
+		if l, ok := i18n.Lookup(ctx, label); ok {
+			return l
+		}
+	}
+	return label
 }
 
 // sizeRule reports whether key is a size rule's message, whose numeric

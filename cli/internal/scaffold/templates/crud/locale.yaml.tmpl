@@ -27,3 +27,9 @@
 [[- range .Fields]]
     "[[.Name]]": "[[.Label]]"
 [[- end]]
+  # The fields' names in validation messages ("The title field is
+  # required."): the inputs' label tags.
+  labels:
+[[- range .Fields]]
+    "[[.Name]]": "[[.Words]]"
+[[- end]]

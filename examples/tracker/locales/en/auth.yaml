@@ -2,6 +2,16 @@
 # change. Translate it with a file of the same keys in another locale's
 # folder (locales/bn/auth.yaml).
 auth:
+  # The fields' names in validation messages ("The email field is
+  # required."): the inputs' label tags.
+  labels:
+    name: "name"
+    email: "email"
+    password: "password"
+    current_password: "current password"
+    code: "code"
+    locale: "language"
+    time_zone: "time zone"
   fields:
     name: "Name"
     email: "Email"

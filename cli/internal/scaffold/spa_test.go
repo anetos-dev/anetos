@@ -139,6 +139,13 @@ func TestSPAScaffold(t *testing.T) {
 		!strings.Contains(index, `<SortHeader column="done"`) {
 		t.Errorf("Index.tsx:\n%s", index)
 	}
+	// The fields' words in messages: a label tag and the catalog's labels.
+	if h := read(t, filepath.Join(dir, "app", "handlers", "tasks.go")); !strings.Contains(h, `json:"title" label:"tasks.labels.title" validate:"required|max:255"`) {
+		t.Errorf("tasks.go:\n%s", h)
+	}
+	if c := read(t, filepath.Join(dir, "locales", "en", "tasks.yaml")); !strings.Contains(c, "  labels:\n    \"title\": \"title\"\n    \"done\": \"done\"\n") {
+		t.Errorf("tasks.yaml:\n%s", c)
+	}
 }
 
 // A new API project's Vue SPA (design D398, D399), make:auth's and

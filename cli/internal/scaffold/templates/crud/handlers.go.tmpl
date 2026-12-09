@@ -40,7 +40,7 @@ type [[.Model]]ID struct {
 type [[.Model]]Input struct {
 	ID int64 `path:"id"` // when editing
 [[- range .Fields]]
-	[[.Go]] [[.GoType]] `json:"[[.Name]]"[[with .Rules $.Table]] validate:"[[.]]"[[end]]`
+	[[.Go]] [[.GoType]] `json:"[[.Name]]" label:"[[$.Key]].labels.[[.Name]]"[[with .Rules $.Table]] validate:"[[.]]"[[end]]`
 [[- end]]
 }
 [[if .Inertia]]
