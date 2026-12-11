@@ -40,6 +40,10 @@ type Role struct {
 	// Super allows every permission (and its Permissions must be empty).
 	// Only roles declared in code can be super.
 	Super bool `json:"super"`
+	// In lists the scope kinds the role may be given in ("org",
+	// "project"; "global" for the global scope), so an org's role isn't
+	// given on a project by mistake. Empty: anywhere.
+	In []string `json:"in,omitempty"`
 	// Custom is true for the roles stored in the database ([CreateRole]),
 	// false for those declared in code.
 	Custom bool `json:"custom"`
@@ -56,9 +60,24 @@ func (r Role) DisplayName() string {
 // Allows reports whether the role allows p.
 func (r Role) Allows(p Permission) bool { return r.Super || slices.Contains(r.Permissions, p) }
 
+// AllowedIn reports whether the role may be given in scope (see In):
+// by the kind of the scope's last part, "global" for [Global].
+func (r Role) AllowedIn(scope Scope) bool {
+	if len(r.In) == 0 {
+		return true
+	}
+	kind := scope.Kind()
+	if scope == Global {
+		kind = globalKind
+	}
+	return slices.Contains(r.In, kind)
+}
+
 // Scope is where a grant applies: [Global], or a scope made with
-// [ScopeOf], such as a team ("team:42"). A grant in a scope applies
-// there only; a global grant applies everywhere.
+// [ScopeOf], such as a team ("team:42"), or a chain of them ([ChainOf],
+// "org:3/project:7"). A grant in a scope applies there only; a global
+// grant applies everywhere, but in a tenant only for those allowed in
+// ([Registry.DeclareTenant]).
 type Scope string
 
 // Global is the scope of grants that apply everywhere.
@@ -71,26 +90,30 @@ var (
 
 // ScopeOf returns the scope of kind and id: ScopeOf("team", 42) is
 // "team:42". kind is lowercase letters, digits, _ and -, starting with a
-// letter; ScopeOf panics otherwise, as kinds are constants in code. id is
-// formatted with fmt.Sprint, and compared exactly ("ABC" isn't "abc").
-// Grants can be stored in scopes of up to 100 bytes.
+// letter, and not "global"; ScopeOf panics otherwise, as kinds are
+// constants in code. id is formatted with fmt.Sprint, and compared
+// exactly ("ABC" isn't "abc"); "/" and "%" in it are escaped, as "/"
+// joins a chain ([ChainOf]). Grants can be stored in scopes of up to 100
+// bytes.
 func ScopeOf(kind string, id any) Scope {
-	if !kindRe.MatchString(kind) {
-		panic(fmt.Sprintf("rbac: invalid scope kind %q (lowercase letters, digits, _ and -, starting with a letter)", kind))
+	if !kindRe.MatchString(kind) || kind == globalKind {
+		panic(fmt.Sprintf("rbac: invalid scope kind %q (lowercase letters, digits, _ and -, starting with a letter; not %q)", kind, globalKind))
 	}
-	return Scope(kind + ":" + fmt.Sprint(id))
+	return Scope(kind + ":" + escapeID(fmt.Sprint(id)))
 }
 
-// Kind returns the scope's kind ("team"), "" for [Global].
+// Kind returns the scope's kind ("team"; a chain's last part's), "" for
+// [Global].
 func (s Scope) Kind() string {
-	kind, _, _ := strings.Cut(string(s), ":")
+	kind, _, _ := strings.Cut(string(s.Last()), ":")
 	return kind
 }
 
-// ID returns the scope's id ("42"), "" for [Global].
+// ID returns the scope's id as given to [ScopeOf] ("42"; a chain's last
+// part's), "" for [Global].
 func (s Scope) ID() string {
-	_, id, _ := strings.Cut(string(s), ":")
-	return id
+	_, id, _ := strings.Cut(string(s.Last()), ":")
+	return unescapeID(id)
 }
 
 // String returns the scope as stored: "team:42", or "global".
@@ -101,14 +124,22 @@ func (s Scope) String() string {
 	return string(s)
 }
 
-// check reports whether grants can be stored in s.
+// check reports whether grants can be stored in s: every part of a
+// chain made as [ScopeOf] makes them, up to 100 bytes each.
 func (s Scope) check() error {
-	if s == Global {
-		return nil
+	for _, p := range s.Parts() {
+		if p.checkOne() != nil {
+			return fmt.Errorf("%w %q: make scopes with rbac.ScopeOf and rbac.ChainOf, up to 100 bytes each", ErrInvalidScope, string(s))
+		}
 	}
+	return nil
+}
+
+// checkOne reports whether s is one scope (not a chain) as ScopeOf makes.
+func (s Scope) checkOne() error {
 	kind, id, ok := strings.Cut(string(s), ":")
-	if !ok || !kindRe.MatchString(kind) || id == "" || len(s) > 100 {
-		return fmt.Errorf("%w %q: make scopes with rbac.ScopeOf, up to 100 bytes", ErrInvalidScope, string(s))
+	if !ok || !kindRe.MatchString(kind) || kind == globalKind || id == "" || len(s) > 100 || strings.Contains(id, "/") {
+		return fmt.Errorf("rbac: invalid scope %q: make scopes with rbac.ScopeOf, up to 100 bytes", string(s))
 	}
 	return nil
 }
@@ -120,13 +151,14 @@ type Registry struct {
 	known  map[Permission]bool
 	roles  []Role
 	byName map[string]*Role
+	kinds  map[string]*kindInfo // DeclareTenant, DeclareResource
 	log    *slog.Logger
 }
 
 // NewRegistry returns a registry of the permissions and roles. It checks them:
 // valid and unique names, roles built from the permissions.
 func NewRegistry(permissions []Permission, roles ...Role) (*Registry, error) {
-	r := &Registry{known: map[Permission]bool{}, byName: map[string]*Role{}, log: slog.Default()}
+	r := &Registry{known: map[Permission]bool{}, byName: map[string]*Role{}, kinds: map[string]*kindInfo{}, log: slog.Default()}
 	for _, p := range permissions {
 		if !nameRe.MatchString(string(p)) {
 			return nil, fmt.Errorf("rbac: invalid permission name %q (lowercase letters, digits and . _ : -, up to 100 characters)", p)
@@ -140,6 +172,7 @@ func NewRegistry(permissions []Permission, roles ...Role) (*Registry, error) {
 	r.roles = make([]Role, len(roles))
 	for i, role := range roles {
 		role.Permissions = append([]Permission{}, role.Permissions...) // never nil: JSON []
+		role.In = slices.Clone(role.In)
 		role.Custom = false
 		if err := r.checkRole(role); err != nil {
 			return nil, err
@@ -173,6 +206,14 @@ func (r *Registry) checkRole(role Role) error {
 			return fmt.Errorf("%w: role %q has permission %q twice", ErrInvalidRole, role.Name, p)
 		}
 		seen[p] = true
+	}
+	for i, kind := range role.In {
+		if kind != globalKind && !kindRe.MatchString(kind) {
+			return fmt.Errorf("%w: role %q may be given in %q, which isn't a scope kind", ErrInvalidRole, role.Name, kind)
+		}
+		if slices.Contains(role.In[:i], kind) {
+			return fmt.Errorf("%w: role %q lists %q twice in In", ErrInvalidRole, role.Name, kind)
+		}
 	}
 	return nil
 }
@@ -258,6 +299,7 @@ func (r *Registry) Roles() []Role {
 	for i, role := range r.roles {
 		out[i] = role
 		out[i].Permissions = slices.Clone(role.Permissions)
+		out[i].In = slices.Clone(role.In)
 	}
 	return out
 }
@@ -270,6 +312,7 @@ func (r *Registry) Role(name string) (Role, bool) {
 	}
 	out := *role
 	out.Permissions = slices.Clone(role.Permissions)
+	out.In = slices.Clone(role.In)
 	return out, true
 }
 
@@ -296,8 +339,23 @@ var (
 	// ErrRoleExists is returned by [CreateRole] for a name taken (409).
 	ErrRoleExists error = &statusError{"rbac: the role exists", http.StatusConflict}
 	// ErrInvalidScope is returned when storing a grant in a scope not made
-	// with [ScopeOf] (422).
+	// with [ScopeOf] and [ChainOf], or a declared resource's scope
+	// without its tenant's chain (422). A check in such a scope
+	// ([AuthorizeIn]) returns an error that wraps it with the status 500:
+	// a bug in the app, not the client's.
 	ErrInvalidScope error = &statusError{"rbac: invalid scope", http.StatusUnprocessableEntity}
+	// ErrRoleNotAllowed is returned when giving a role in a scope its In
+	// doesn't list (422).
+	ErrRoleNotAllowed error = &statusError{"rbac: the role can't be given in this scope", http.StatusUnprocessableEntity}
+	// ErrUnknownGroup is returned for a group that doesn't exist (404).
+	ErrUnknownGroup error = &statusError{"rbac: unknown group", http.StatusNotFound}
+	// ErrGroupExists is returned by [CreateGroup] and [RenameGroup] for a
+	// name taken in the tenant (409).
+	ErrGroupExists error = &statusError{"rbac: the group exists", http.StatusConflict}
+	// ErrInvalidGroup is returned for an invalid group name, a group in a
+	// scope that isn't a tenant's, or a grant to a group outside its
+	// tenant (422).
+	ErrInvalidGroup error = &statusError{"rbac: invalid group", http.StatusUnprocessableEntity}
 )
 
 type statusError struct {

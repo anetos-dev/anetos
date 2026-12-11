@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design) done, RB1 next |
+| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design) and RB1 (rbac) done, DF1 next |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-12-11 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
@@ -795,6 +795,7 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 | WP | Status |
 |---|---|
 | O1 Design | ✅ Done 2026-12-11 (design §15.1, D419–D439): the structure, isolation, `orgs`' rules and the two releases, decided with Samiul over 2026-12-09 and 2026-12-11 |
+| RB1 rbac | ✅ Done 2026-12-11 (design D440–D445; Samiul's choices: visibility by a view permission per kind, no groups in groups): chains as scopes (`rbac.ChainOf(org, project)`, so every function taking a scope works on resources), tenant and resource kinds (`DeclareTenant`, `DeclareResource`, `DeclareOpenResource`) with global grants stopping at a tenant's edge and resources' bare scopes refused, groups (`CreateGroup`, `AddToGroup`, `AssignGroup`, `AuthorizeGroup`…), `Role.In`, `Grants.Visible`, `RemoveTenant`, `RemoveUserIn`, a second migration; the guide's steps 8 and 9, the concept page, the reference, `upgrade/v0.8.md`. Review100's findings fixed (a deleted role revived for groups, a grant in one tenant overwriting another's on the same ID, group roles changed without a check, a narrowed role that couldn't be taken away, a stale cache after `Sync` with no roles, group names' case, the docs) |
 
 ### v0.9 — Organizations: the generators
 
@@ -1010,3 +1011,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-09 | R7 split: R7a, the generated inputs' labels as catalog keys (design D418), then R7b, v0.7.0 directly (Samiul's choices) |
 | 2026-12-09 | R7a done (design D418); v0.7.0 released (R7b); organizations (#31) next, discussed first |
 | 2026-12-11 | Organizations (#31) discussed and designed with Samiul (O1, design §15.1, D419–D439): v0.8 the foundations, v0.9 the generators; the backlog's teams item folded in |
+| 2026-12-11 | RB1 (rbac: chains, tenants, groups) done (design D440–D445) |

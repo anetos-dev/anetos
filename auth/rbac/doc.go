@@ -31,10 +31,25 @@
 //	}
 //	r.With(rbac.RequireIn(rbac.PathScope("team", "team"), ViewProjects)).Get("/teams/{team}/projects", h.Projects)
 //
-// A global grant applies in every scope. A user's grants are read in one
-// query (two with roles from the database) once per operation: a
-// request, a job, a tool call. A request logged in with an API token may
-// use only the permissions that are also among the token's abilities.
+// A global grant applies in every scope. A user's grants are read once
+// per operation (a request, a job, a tool call), with those of their
+// groups. A request logged in with an API token may use only the
+// permissions that are also among the token's abilities.
+//
+// Since v0.8, a scope can be a chain ([ChainOf]): a resource's scope with
+// those it lives in, so a grant on an org or on one of its projects
+// allows on the project. Declaring an org as a tenant
+// ([Registry.DeclareTenant]) and its projects as resources
+// ([Registry.DeclareResource]) stops global grants at the org's edge and
+// makes every grant and check there name the org. Groups ([CreateGroup],
+// an org's teams) are given roles as users are, and their members have
+// them:
+//
+//	org := rbac.ScopeOf("org", o.ID)
+//	project := rbac.ChainOf(org, rbac.ScopeOf("project", p.ID)) // "org:3/project:7"
+//	err := rbac.Assign(ctx, carl, project, "editor")
+//	auditors, err := rbac.CreateGroup(ctx, org, "Auditors")
+//	err = rbac.AssignGroup(ctx, auditors.ID, project, "auditor")
 //
 // See docs/site/guides/roles-and-permissions.md.
 package rbac

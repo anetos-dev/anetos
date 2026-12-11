@@ -4,6 +4,7 @@ package rbac
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -22,7 +23,8 @@ import (
 func Can(ctx context.Context, p Permission) bool { return CanIn(ctx, Global, p) }
 
 // CanIn reports whether the logged-in user may do p in scope, by a grant
-// in scope or a global one ([Can]).
+// in scope (any of a chain's, [ChainOf]) or a global one ([Can]; in a
+// tenant's scopes, only for users allowed in: [Registry.DeclareTenant]).
 func CanIn(ctx context.Context, scope Scope, p Permission) bool {
 	err := AuthorizeIn(ctx, scope, p)
 	if err != nil && !auth.IsDenied(err) {
@@ -42,7 +44,12 @@ func CanIn(ctx context.Context, scope Scope, p Permission) bool {
 func Authorize(ctx context.Context, p Permission) error { return AuthorizeIn(ctx, Global, p) }
 
 // AuthorizeIn checks that the logged-in user may do p in scope, by a grant
-// in scope or a global one ([Authorize]).
+// in scope (any of a chain's, [ChainOf]) or a global one ([Authorize]).
+// A declared resource's scope without its tenant's chain
+// ([Registry.DeclareResource]) is an error, as an undeclared permission
+// is: a bug in the app (500).
+//
+//	err := rbac.AuthorizeIn(c, rbac.ChainOf(org, rbac.ScopeOf("project", p.ID)), EditProjects)
 func AuthorizeIn(ctx context.Context, scope Scope, p Permission) error {
 	reg, err := From(ctx)
 	if err != nil {
@@ -55,7 +62,11 @@ func AuthorizeIn(ctx context.Context, scope Scope, p Permission) error {
 	if err != nil {
 		return err
 	}
-	if !g.CanIn(scope, p) {
+	ok, err := g.canIn(scope, p)
+	if err != nil {
+		return appBug{err}
+	}
+	if !ok {
 		return auth.ErrForbidden
 	}
 	return nil
@@ -67,8 +78,8 @@ func AuthorizeIn(ctx context.Context, scope Scope, p Permission) error {
 // tokens narrow one by one.
 func HasRole(ctx context.Context, role string) bool { return HasRoleIn(ctx, Global, role) }
 
-// HasRoleIn reports whether the logged-in user has the role in scope or
-// globally ([HasRole]).
+// HasRoleIn reports whether the logged-in user has the role in scope (any
+// of a chain's) or globally ([HasRole]).
 func HasRoleIn(ctx context.Context, scope Scope, role string) bool {
 	g, err := Current(ctx)
 	if err != nil {
@@ -115,11 +126,15 @@ func AuthorizeRolesOf(ctx context.Context, scope Scope, userID string) error {
 	if err != nil {
 		return err
 	}
+	pl, err := g.g.reg.placeOf(scope)
+	if err != nil {
+		return err
+	}
 	target, err := load(ctx, userID)
 	if err != nil {
 		return err
 	}
-	l := target.byScope[scope]
+	l := target.own[pl]
 	if l == nil {
 		return nil
 	}
@@ -128,12 +143,22 @@ func AuthorizeRolesOf(ctx context.Context, scope Scope, userID string) error {
 		if err != nil {
 			return err
 		}
+		r.In = nil // a role given before its In changed can still be taken away
 		if err := g.mayGive(scope, r); err != nil {
 			return err
 		}
 	}
 	return nil
 }
+
+// appBug is an error of the app's code, such as a check in a resource's
+// scope without its tenant ([ErrInvalidScope]): 500, though storing such
+// a grant is the client's 422.
+type appBug struct{ err error }
+
+func (e appBug) Error() string   { return e.err.Error() }
+func (e appBug) Unwrap() error   { return e.err }
+func (e appBug) HTTPStatus() int { return http.StatusInternalServerError }
 
 // AuthorizeOver returns nil if the logged-in user holds, in every scope,
 // every permission userID has there (and a super role wherever userID
@@ -150,7 +175,8 @@ func AuthorizeOver(ctx context.Context, userID string) error {
 	if err != nil {
 		return err
 	}
-	for s, l := range target.byScope {
+	for pl, l := range target.all {
+		s := pl.chain()
 		if l.super {
 			if err := g.mayGive(s, Role{Super: true}); err != nil {
 				return err
@@ -168,9 +194,16 @@ func AuthorizeOver(ctx context.Context, userID string) error {
 
 // mayGive returns nil if the grants allow giving r in scope.
 func (g *Grants) mayGive(scope Scope, r Role) error {
+	if !r.AllowedIn(scope) {
+		return fmt.Errorf("%w: %q may be given in %s scopes", ErrRoleNotAllowed, r.Name, strings.Join(r.In, ", "))
+	}
+	ls, err := g.levels(scope)
+	if err != nil {
+		return err
+	}
 	if r.Super {
-		for _, s := range scopes(scope) {
-			if l := g.g.byScope[s]; l != nil && l.super && (g.token == nil || g.token.Can("*")) {
+		for _, l := range ls {
+			if l.super && (g.token == nil || g.token.Can("*")) {
 				return nil
 			}
 		}

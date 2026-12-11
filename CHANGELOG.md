@@ -6,7 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Roles and permissions for organizations (RB1): a scope can be a chain,
+  a resource's scope with those it lives in (`rbac.ChainOf(org,
+  project)`, `org:3/project:7`; `s.Parts()`, `s.Last()`), and a check in
+  a chain passes by a grant in any of its scopes; tenant and resource
+  kinds (`reg.DeclareTenant`, `reg.DeclareResource`,
+  `reg.DeclareOpenResource`), whose grants and checks take the chain
+  from the tenant, with global grants counting in a tenant only for
+  users holding its entry permission; groups given roles as users are
+  (`rbac.CreateGroup`, `AddToGroup`, `AssignGroup`, `GrantGroup`,
+  `SyncGroup`, `AuthorizeGroup`, `GroupsOf`…), whose members have them;
+  where a role may be given (`rbac.Role.In`, `r.AllowedIn`,
+  `rbac.ErrRoleNotAllowed`); which resources a user sees
+  (`g.Visible(tenant, kind)`); `rbac.RemoveTenant`, `rbac.RemoveUserIn`;
+  a second migration for the tenants, the roles' places and the groups'
+  tables.
+
 ### Changed
+- `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind
+  `global` (RB1).
+- `rbac.GivenTo`, `rbac.Holders` and `g.Scopes` give a resource's scope
+  as its chain; `g.Roles`, `g.HasRoleIn`, `g.CanIn`, `rbac.UsersWith`
+  count what the user's groups were given (RB1).
 - `plugins/postmark` works with Anetos v0.8 too (`Requires`:
   `>= v0.2.0, < v0.9.0`) (after v0.7.0).
 

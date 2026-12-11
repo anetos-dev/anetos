@@ -142,36 +142,45 @@ Package `auth/rbac`. Concepts: [Roles and permissions](../concepts/roles-and-per
 | API | Does |
 |---|---|
 | `rbac.Permission` | A string type: `const EditPosts rbac.Permission = "posts.edit"`; lowercase letters, digits and `. _ : -`, up to 100 characters; also the API token ability that allows it |
-| `rbac.Role{Name, Title, Permissions, Super, Custom}` | A role; `Super` has every permission (code only); `Custom` is set for roles of the database. `r.Allows(p)`, `r.DisplayName()` (the title, or the name) |
+| `rbac.Role{Name, Title, Permissions, Super, In, Custom}` | A role; `Super` has every permission (code only); `In` lists the scope kinds it may be given in (`"org"`, `"project"`, `"global"`; none: anywhere; since v0.8); `Custom` is set for roles of the database. `r.Allows(p)`, `r.AllowedIn(scope)`, `r.DisplayName()` (the title, or the name) |
 | `rbac.New(app, permissions, roles...)` | `*rbac.Registry`, checked (unique names, roles of declared permissions); provided to the app and its contexts; caches grants per operation; adds the commands below; once per app |
 | `rbac.NewRegistry(permissions, roles...)`, `rbac.WithRegistry(ctx, reg)`, `rbac.From(ctx)` | Without an app; `rbac.ErrNoRegistry` when the context has none |
 | `reg.Declare(permissions...)` | Adds permissions to the registry, for packages that bring their own (the admin); idempotent; call it at setup, before the app serves |
+| `reg.DeclareTenant(kind, enter)` | Declares a tenant kind (`"org"`): global grants count in its scopes, and those of its resources, only for users holding `enter` globally (a super role holds it). Since v0.8 |
+| `reg.DeclareResource(kind, tenant, view)`, `reg.DeclareOpenResource(kind, tenant)` | Declares a kind that lives in the tenant kind (`"project"` in `"org"`): its grants and checks take the chain from the tenant; `view` shows a resource in lists (`Visible`), an open kind shows to everyone. Since v0.8 |
 | `rbac.AuthorizeOver(ctx, userID)` | nil if the logged-in user has every permission `userID` has in every scope (and a super role wherever they have one), else `auth.ErrForbidden`: for managing their account |
-| `rbac.GivenTo(ctx, userID)` | The roles and permissions given to a user, as stored (`rbac.Given{Scope, Role, Permission}`), by scope and name |
-| `rbac.RoleCounts(ctx)`, `rbac.Holders(ctx, role, limit)` | How many users have each role; who has a role, and where (`rbac.Holder{UserID, Scope}`) |
+| `rbac.GivenTo(ctx, userID)` | The roles and permissions given to a user directly, as stored (`rbac.Given{Scope, Role, Permission}`; a resource's scope as its chain), by scope and name |
+| `rbac.RoleCounts(ctx)`, `rbac.Holders(ctx, role, limit)` | How many users have each role directly; who has a role directly, and where (`rbac.Holder{UserID, Scope}`) |
 | `reg.Permissions()`, `reg.Declared(p)`, `reg.Roles()`, `reg.Role(name)` | What was declared |
-| `rbac.Migrations()` | The `rbac_grants` and `rbac_roles` tables |
+| `rbac.Migrations()` | The `rbac_grants` and `rbac_roles` tables; since v0.8 also `rbac_groups`, `rbac_group_members` and `rbac_group_grants`, `rbac_grants.tenant` and `rbac_roles.scope_kinds` (a second migration) |
 
 ### Scopes
 
 | API | Does |
 |---|---|
 | `rbac.Scope`, `rbac.Global` | Where a grant applies: `rbac.Global` (`""`) everywhere, or one scope |
-| `rbac.ScopeOf(kind, id)` | `"team:42"`; `kind` is lowercase letters, digits, `_` and `-` (panics otherwise); IDs compare exactly (`ABC` isn't `abc`, on every database); stored scopes are up to 100 bytes (`rbac.ErrInvalidScope`, 422) |
-| `s.Kind()`, `s.ID()`, `s.String()` | `"team"`, `"42"`; `"global"` for `rbac.Global` |
+| `rbac.ScopeOf(kind, id)` | `"team:42"`; `kind` is lowercase letters, digits, `_` and `-`, not `global` (panics otherwise); IDs compare exactly (`ABC` isn't `abc`, on every database), `/` and `%` in them escaped (since v0.8); stored scopes are up to 100 bytes (`rbac.ErrInvalidScope`, 422) |
+| `rbac.ChainOf(scopes...)` | A chain: a resource's scope with those it lives in, outermost first, `"org:3/project:7"`; a check passes by a grant in any of them; a grant given in a chain is stored on its last scope, in its tenant. Panics for `rbac.Global` or an invalid scope. Since v0.8 |
+| `s.Kind()`, `s.ID()`, `s.String()` | `"team"`, `"42"` (a chain's last part's); `"global"` for `rbac.Global` |
+| `s.Parts()`, `s.Last()` | A chain's scopes, outermost first; its last scope. Since v0.8 |
 
 ### Checking the logged-in user
 
-A global grant applies in every scope. For a request logged in with an
-API token, a permission must also be among the token's abilities (or
-the token has `*`), and role checks are false unless it has `*`.
+A global grant applies in every scope, but in a tenant's (an org's and
+its resources') only for a user holding the tenant's entry permission
+globally. A scope can be a chain (`rbac.ChainOf`): any of its scopes'
+grants count. A user's grants include their groups'. For a request
+logged in with an API token, a permission must also be among the
+token's abilities (or the token has `*`), and role checks are false
+unless it has `*`.
 
 | API | Does |
 |---|---|
-| `rbac.Authorize(ctx, p)`, `rbac.AuthorizeIn(ctx, scope, p)` | nil, `auth.ErrUnauthenticated` (401), `auth.ErrForbidden` (403), or another error (the database; an undeclared permission, 500) |
+| `rbac.Authorize(ctx, p)`, `rbac.AuthorizeIn(ctx, scope, p)` | nil, `auth.ErrUnauthenticated` (401), `auth.ErrForbidden` (403), or another error (the database; an undeclared permission; a declared resource's scope without its tenant's chain: 500) |
 | `rbac.Can(ctx, p)`, `rbac.CanIn(ctx, scope, p)` | The answer as a boolean: false for a guest; other errors are logged |
 | `rbac.HasRole(ctx, role)`, `rbac.HasRoleIn(ctx, scope, role)` | Whether the user has the role in scope or globally |
-| `rbac.AuthorizeRole(ctx, scope, role)` | nil if the user may give the role in scope: they have every permission it allows there (super there, with a `*` token, for a super role); else 401, 403 or `rbac.ErrUnknownRole`. Compares permissions, not names |
+| `rbac.AuthorizeRole(ctx, scope, role)` | nil if the user may give the role in scope: they have every permission it allows there (super there, with a `*` token, for a super role); else 401, 403, `rbac.ErrUnknownRole`, or `rbac.ErrRoleNotAllowed` (422) where its `In` doesn't allow it. Compares permissions, not names |
+| `rbac.AuthorizeGroup(ctx, id)` | nil if the user may change who is in the group: they could give every role and permission it has, where it has it; else 401, 403 or `rbac.ErrUnknownGroup`. Since v0.8 |
 | `rbac.AuthorizeRolesOf(ctx, scope, userID)` | nil if the user may give every role `userID` has in exactly `scope`, so may change or remove them; else 401 or 403 |
 | `rbac.Require(perms...)`, `rbac.RequireIn(scopeFn, perms...)` | Middleware: every permission, globally or in `scopeFn(r)`'s scope; the error of `Authorize` otherwise. After the auth middleware |
 | `rbac.PathScope(kind, param)` | A `scopeFn` from a path parameter: `PathScope("team", "team")` on `/teams/{team}`; 404 without it |
@@ -181,32 +190,51 @@ the token has `*`), and role checks are false unless it has `*`.
 
 | API | Does |
 |---|---|
-| `rbac.Of(ctx, userID)` | The user's `*rbac.Grants`, read in one query (two with roles of the database) once per operation (request, job, listener, task, tool call) |
-| `g.Can(p)`, `g.CanIn(scope, p)` | Whether a grant in scope, or a global one, allows `p` |
+| `rbac.Of(ctx, userID)` | The user's `*rbac.Grants`, their own and their groups', read once per operation (request, job, listener, task, tool call) |
+| `g.Can(p)`, `g.CanIn(scope, p)` | Whether a grant in scope (any of a chain's), or a global one, allows `p`; false for a declared resource's scope without its tenant's chain |
 | `g.HasRole(role)`, `g.HasRoleIn(scope, role)` | Whether the user has the role in scope or globally (declared or stored roles only; none for a token without `*`) |
-| `g.Roles(scope)` | The roles assigned in exactly `scope`, by name (the same rules) |
+| `g.Roles(scope)` | The roles the user has in exactly `scope` (a chain's last scope), directly or through a group, by name (the same rules) |
 | `g.Permissions(scope)` | The permissions allowed in `scope` (with global grants), in declaration order |
-| `g.Scopes(kind)` | The scopes of `kind` where the user has a role or a declared permission, sorted: their teams |
+| `g.Scopes(kind)` | The scopes of `kind` where the user has a role or a declared permission, sorted: their teams (a resource's as its chain) |
+| `g.Visible(tenant, kind)` | Which resources of a declared kind the user sees in the tenant: `all` (an open kind, or the kind's view permission on the tenant) or the IDs of those whose chain allows it; `rbac.ErrInvalidScope` for an undeclared kind. Since v0.8 |
 
 ### Changing grants
 
 | API | Does |
 |---|---|
-| `rbac.Assign(ctx, userID, scope, roles...)` | Adds roles (declared, or of the database: `rbac.ErrUnknownRole`, 422); user IDs are up to 100 bytes |
+| `rbac.Assign(ctx, userID, scope, roles...)` | Adds roles (declared, or of the database: `rbac.ErrUnknownRole`, 422; allowed in `scope` by their `In`: `rbac.ErrRoleNotAllowed`, 422); user IDs are up to 100 bytes; a declared resource's scope needs its tenant's chain (`rbac.ErrInvalidScope`) |
 | `rbac.Unassign(ctx, userID, scope, roles...)` | Takes roles away in exactly `scope` |
 | `rbac.Sync(ctx, userID, scope, roles...)` | Makes `roles` the user's only roles in `scope` (none: removes them all) |
 | `rbac.Grant(ctx, userID, scope, perms...)`, `rbac.Revoke(…)` | Single permissions without a role (`rbac.ErrUnknownPermission`, 422) |
-| `rbac.RemoveUser(ctx, userID)` | Every grant of the user, in every scope |
-| `rbac.RemoveScope(ctx, scope)` | Every grant in the scope (not `rbac.Global`) |
-| `rbac.Assignments(ctx, scope)` | `[]rbac.Assignment{UserID, Role}` in exactly `scope`, by user and role: its members |
-| `rbac.UsersWith(ctx, scope, p)` | IDs of the users allowed `p` in `scope` (with global grants), sorted |
+| `rbac.RemoveUser(ctx, userID)` | Every grant of the user, in every scope, and every group membership |
+| `rbac.RemoveUserIn(ctx, userID, tenant)` | The user's grants in the tenant and its scopes, and their place in its groups: a member leaving an org. Since v0.8 |
+| `rbac.RemoveScope(ctx, scope)` | Every grant in the scope (a chain's last), of users and groups (not `rbac.Global`) |
+| `rbac.RemoveTenant(ctx, tenant)` | Every grant in the tenant and its scopes, of users and groups, and its groups: an org deleted or reset. Since v0.8 |
+| `rbac.Assignments(ctx, scope)` | `[]rbac.Assignment{UserID, Role}` given directly in exactly `scope`, by user and role: its members |
+| `rbac.UsersWith(ctx, scope, p)` | IDs of the users allowed `p` in `scope` (with global grants, and through groups), sorted |
+
+### Groups
+
+Since v0.8. A group is given roles and permissions as a user is, and its
+members have them. It belongs to a tenant (an org's team), or to none
+(`rbac.Global`), and gets grants only in its tenant's scopes. Groups
+hold users, not groups.
+
+| API | Does |
+|---|---|
+| `rbac.CreateGroup(ctx, tenant, name)` | `rbac.Group{ID, Tenant, Name}`; the name, 1 to 100 characters, unique in the tenant, case ignored (`rbac.ErrGroupExists`, 409); `rbac.ErrInvalidGroup` (422) for a tenant that isn't one |
+| `rbac.RenameGroup(ctx, id, name)`, `rbac.DeleteGroup(ctx, id)` | Renames; deletes it with its members' places and its grants (`rbac.ErrUnknownGroup`, 404) |
+| `rbac.FindGroup(ctx, id)`, `rbac.Groups(ctx, tenant)`, `rbac.GroupsOf(ctx, userID)` | One group; a tenant's, by name; a user's, by tenant and name |
+| `rbac.AddToGroup(ctx, id, userIDs...)`, `rbac.RemoveFromGroup(ctx, id, userIDs...)`, `rbac.GroupMembers(ctx, id)` | Its members, as AuthIDs; check who may first: `rbac.AuthorizeGroup` |
+| `rbac.AssignGroup`, `rbac.UnassignGroup`, `rbac.SyncGroup`, `rbac.GrantGroup`, `rbac.RevokeGroup` | As `Assign`, `Unassign`, `Sync`, `Grant`, `Revoke`, with the group's ID; a scope outside its tenant is `rbac.ErrInvalidGroup`; check first with `rbac.AuthorizeGroup` (what it has) and `rbac.AuthorizeRole` (what it gets) |
+| `rbac.GivenToGroup(ctx, id)`, `rbac.GroupAssignments(ctx, scope)` | What the group was given; the groups' roles in exactly `scope` (`rbac.GroupAssignment{GroupID, Role}`) |
 
 ### Roles of the database
 
 | API | Does |
 |---|---|
 | `rbac.CreateRole(ctx, role)` | Stores a role of declared permissions; `rbac.ErrRoleExists` (409), `rbac.ErrInvalidRole` (422: invalid name or title, a code role's name, super); users still holding a removed code role of the name lose it |
-| `rbac.UpdateRole(ctx, role)` | Replaces its title and permissions; `rbac.ErrUnknownRole`, `rbac.ErrInvalidRole` for a code role |
+| `rbac.UpdateRole(ctx, role)` | Replaces its title, permissions and `In`; `rbac.ErrUnknownRole`, `rbac.ErrInvalidRole` for a code role |
 | `rbac.DeleteRole(ctx, name)` | Deletes it and its assignments |
 | `rbac.Roles(ctx)`, `rbac.FindRole(ctx, name)` | Every role, code's first; one role, code's or the database's |
 

@@ -50,8 +50,43 @@ trailing spaces, the columns are binary.
 Every grant has a scope: global, or one such as `team:42`, made by
 `rbac.ScopeOf(kind, id)`. A grant applies in its scope only, except a
 global one, which applies in every scope: an administrator is an
-administrator in every team. There is no hierarchy of scopes (an
-organization above its teams); give the role in each scope, or globally.
+administrator in every team.
+
+Since v0.8, a scope can also be a chain: a resource's scope with those
+it lives in, outermost first, `rbac.ChainOf(org, project)` or
+`org:3/project:7`. A check in a chain passes by a grant in any of its
+scopes, so an org's admins may edit its projects and someone given a
+role on one project may edit that one. A grant given in a chain is
+stored on its last scope. The chain is given by the code that checks,
+from the record it loaded: there is no table of parents, and a project
+that moves changes its chain, not its grants.
+
+## Tenants
+
+An org whose data belongs to its customer is a tenant. Declaring its
+kind (`reg.DeclareTenant("org", EnterAnyOrg)`) and the kinds that live
+in it (`reg.DeclareResource("project", "org", ViewProjects)`) changes
+two things in their scopes. Global grants stop at the org's edge: a
+site administrator doesn't see a customer's projects by being one, but
+a user holding the entry permission (`EnterAnyOrg`, support staff, and
+super roles) does, with what their global roles allow. And every grant
+and check there must name the org: a check in a bare `project:7`, which
+would skip the org's grants, is an error, and a grant there is refused,
+so removing everything given in an org (`rbac.RemoveTenant`) misses
+nothing. Each resource kind names the permission that shows it in
+lists; `g.Visible(org, "project")` says which ones the user sees.
+
+## Groups
+
+Since v0.8, a group (an org's team, say) is given roles as a user is,
+and its members have them, with their own: a user's permissions in a
+scope are the union of everything they and their groups were given
+there. A group belongs to a tenant, or to none, and gets grants only in
+its tenant's scopes; it holds users, not other groups. Someone may
+change who is in a group only if they could give everything it has
+(`rbac.AuthorizeGroup`).
+
+## Members without a table
 
 A scope is just a key, so a team's members need no table of their own:
 they're the users with a role in its scope, and a user's teams are the
@@ -62,10 +97,14 @@ ID, so give them only in existing teams, and remove them
 
 ## When grants are read
 
-A user's grants (every scope's) are read in one query, two when they
-have roles of the database, the first time a request, a job, a listener
-or a tool call checks them, and kept until it ends: a page that checks a
-dozen permissions in a dozen teams queries once. An operation started inside
+A user's grants (every scope's) are read in two queries (their own, and
+their groups'; a third when they are in groups, and one more when they
+have roles of the database), the first time a request, a job, a
+listener or a tool call checks them, and kept until it ends: a page that
+checks a dozen permissions in a dozen teams reads them once. Adding a
+user to a group, or taking them out, drops that user's from the
+operation's cache; changing what a group was given, or deleting it,
+drops everyone's, since any member's may change. An operation started inside
 another (a tool call in a request, a job run synchronously) shares them.
 Changes made through the package in that operation are seen at once;
 others are seen by the next one. What a transaction reads is kept only
@@ -116,9 +155,10 @@ roles: `return p.AuthorID == u.ID || rbac.CanIn(ctx, teamScope(p.TeamID), EditPo
 
 ## Not in scope
 
-Hierarchies of scopes, roles inheriting from roles, permissions with
-wildcards, roles that one team defines for itself, and denying a
-permission a role allows are out of scope.
+Stored parents of scopes (a chain is given by the code that checks),
+groups in groups, roles inheriting from roles, permissions with
+wildcards, roles that one org defines for itself, conditions on a
+grant, and denying a permission a role allows are out of scope.
 
 ## See also
 

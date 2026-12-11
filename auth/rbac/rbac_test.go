@@ -197,3 +197,93 @@ func TestDeclare(t *testing.T) {
 		t.Error("an invalid name was declared")
 	}
 }
+
+func TestChains(t *testing.T) {
+	org, project := rbac.ScopeOf("org", 3), rbac.ScopeOf("project", 7)
+	c := rbac.ChainOf(org, project)
+	if c != "org:3/project:7" || c.Kind() != "project" || c.ID() != "7" || c.Last() != project {
+		t.Errorf("ChainOf = %q (%q, %q, %q)", c, c.Kind(), c.ID(), c.Last())
+	}
+	if parts := c.Parts(); len(parts) != 2 || parts[0] != org || parts[1] != project {
+		t.Errorf("Parts = %v", parts)
+	}
+	if rbac.ChainOf(c, rbac.ScopeOf("task", 1)) != "org:3/project:7/task:1" {
+		t.Error("a chain extended")
+	}
+	if rbac.Global.Parts() != nil || org.Last() != org || len(org.Parts()) != 1 {
+		t.Error("Parts and Last of single scopes")
+	}
+	odd := rbac.ScopeOf("file", "a/b%2F")
+	if odd != "file:a%2Fb%252F" || odd.ID() != "a/b%2F" || len(rbac.ChainOf(org, odd).Parts()) != 2 {
+		t.Errorf("escaped ID: %q, %q", odd, odd.ID())
+	}
+	for _, f := range []func(){
+		func() { rbac.ChainOf() },
+		func() { rbac.ChainOf(rbac.Global, org) },
+		func() { rbac.ChainOf(org, "team") },
+		func() { rbac.ScopeOf("global", 1) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("no panic")
+				}
+			}()
+			f()
+		}()
+	}
+}
+
+func TestKindsAndPlaces(t *testing.T) {
+	reg, err := rbac.NewRegistry([]rbac.Permission{view, edit},
+		rbac.Role{Name: "org-admin", Permissions: []rbac.Permission{edit}, In: []string{"org"}},
+		rbac.Role{Name: "anywhere", Permissions: []rbac.Permission{view}},
+		rbac.Role{Name: "site", Permissions: []rbac.Permission{view}, In: []string{"global"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+	}{
+		{"tenant", reg.DeclareTenant("org", view)},
+		{"resource", reg.DeclareResource("project", "org", view)},
+		{"open", reg.DeclareOpenResource("wiki", "org")},
+	} {
+		if c.err != nil {
+			t.Errorf("%s: %v", c.name, c.err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"twice", reg.DeclareTenant("org", view), "declared twice"},
+		{"global", reg.DeclareTenant("global", view), "invalid scope kind"},
+		{"undeclared permission", reg.DeclareTenant("team", "x.y"), "unknown permission"},
+		{"no tenant", reg.DeclareResource("task", "team", view), "isn't a tenant kind"},
+		{"resource as tenant", reg.DeclareResource("task", "project", view), "isn't a tenant kind"},
+		{"bad kind", reg.DeclareOpenResource("Task", "org"), "invalid scope kind"},
+	} {
+		if c.err == nil || !strings.Contains(c.err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.name, c.err, c.want)
+		}
+	}
+	org := rbac.ScopeOf("org", 1)
+	admin, _ := reg.Role("org-admin")
+	site, _ := reg.Role("site")
+	anywhere, _ := reg.Role("anywhere")
+	if !admin.AllowedIn(org) || admin.AllowedIn(rbac.ChainOf(org, rbac.ScopeOf("project", 2))) || admin.AllowedIn(rbac.Global) {
+		t.Error("org-admin's places")
+	}
+	if !site.AllowedIn(rbac.Global) || site.AllowedIn(org) || !anywhere.AllowedIn(org) || !anywhere.AllowedIn(rbac.Global) {
+		t.Error("site's and anywhere's places")
+	}
+	for _, in := range [][]string{{"Org"}, {"org", "org"}} {
+		if _, err := rbac.NewRegistry([]rbac.Permission{view}, rbac.Role{Name: "r", In: in}); !errors.Is(err, rbac.ErrInvalidRole) {
+			t.Errorf("In %v: %v", in, err)
+		}
+	}
+}

@@ -3000,8 +3000,9 @@ if err := auth.Authorize(c, policies.Post.Update, &post); err != nil { return ni
 
 Designed with Samiul on 2026-12-09 and 2026-12-11 (issue #31; the
 discussion in the project's `orgs-teams-discussion.md`, the plan in
-`orgs-plan.md`). Not implemented yet: v0.8 builds the foundations (rbac,
-the data layer, package `orgs`), v0.9 the generators (D439).
+`orgs-plan.md`). v0.8 builds the foundations (rbac, the data layer,
+package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
+(RB1, D440–D445).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3032,27 +3033,46 @@ type Task struct {
 	Title     string
 }
 
-projects, err := db.Query[Project](ctx).Get()           // this org's, the ones the user may see
-err = rbac.AuthorizeOn(ctx, &project, perms.EditProject) // grants on org:3 or project:7
+projects, err := db.Query[Project](ctx).Get()                 // this org's, the ones the user may see
+err = rbac.AuthorizeIn(ctx, project.Scope(), perms.EditProject) // org:3/project:7: grants on either
 ```
 
-**rbac** (D420–D424):
+**rbac** (D420–D424; built in RB1, D440–D445):
 
-- **Checks on a resource** walk its chain: `rbac.AuthorizeOn(ctx, res,
-  perm)`, `CanOn`, `RequireOn`; the resource gives its scopes
-  (`org:3`, `project:7`), and a grant in any of them allows. Grants stay
-  keyed `kind:id`: no parent table, no lookups; a resource that moves
-  changes its chain, not its grants. `CanIn` and `AuthorizeIn` are
-  unchanged.
+```go
+reg.DeclareTenant("org", EnterAnyOrg)              // global grants stop at an org's edge
+reg.DeclareResource("project", "org", ViewProjects) // lives in an org; listed by ViewProjects
+p7 := rbac.ChainOf(rbac.ScopeOf("org", 3), rbac.ScopeOf("project", 7)) // "org:3/project:7"
+err := rbac.Assign(ctx, carl, p7, "editor")         // stored on project:7, tenant org:3
+team, err := rbac.CreateGroup(ctx, rbac.ScopeOf("org", 3), "Auditors")
+err = rbac.AssignGroup(ctx, team.ID, p7, "auditor") // its members are auditors of p7
+all, ids, err := g.Visible(rbac.ScopeOf("org", 3), "project") // what lists show the user
+```
+
+- **Checks on a resource** use its **chain**, an ordinary `rbac.Scope`
+  (`rbac.ChainOf(org, project)`, "org:3/project:7"), so every function
+  that takes a scope (`CanIn`, `AuthorizeIn`, `RequireIn`, `Assign`,
+  `AuthorizeRole`…) takes one: a grant in any of its scopes allows.
+  Grants stay keyed `kind:id`: no parent table, no lookups; a resource
+  that moves changes its chain, not its grants (D440).
+- **Tenants and resources are declared** on the registry: the tenant's
+  kind with the global permission that lets staff in, each resource's
+  kind with its tenant's kind and its view permission (or open). A
+  resource's scope without its tenant first is refused: a grant
+  (`ErrInvalidScope`), and a check (an error, the app's bug) (D441).
 - **Groups** are generic rbac, usable without orgs (an "auditors" group
   in a single-tenant app): groups, their members, and group grants in a
-  table of their own, shaped as `rbac_grants`. A user's grants are their
-  own and their groups', read once per operation as today.
+  table of their own, shaped as `rbac_grants`; users only, no groups in
+  groups. A user's grants are their own and their groups', read once per
+  operation as today (D442).
+- **Visible resources** come from the kind's view permission, on the
+  tenant (all of them) or on each resource (D443).
 - **Roles say where they may be granted:** a role lists scope kinds
-  (`org`, `project`); none means anywhere, as before. Roles stored in the
-  database get the field by a migration.
+  (`org`, `project`, `global`); none means anywhere, as before. Roles
+  stored in the database get the field by a migration (D444).
 - **Grants and groups record their tenant** (`tenant`, "" without orgs),
-  so everything in an org is one query (members, reset, purge).
+  so everything in an org is one query (members, reset, purge:
+  `RemoveTenant`, `RemoveUserIn`) (D445).
 - **Global grants stop at an org's edge.** Inside an org's scopes, only
   the org's own grants count; site staff enter an org only with a
   declared permission (`orgs.EnterAny`), every entry audited, and then
@@ -4145,7 +4165,7 @@ unless new information arrives), **Open**, **Superseded**.
 | D417 | The upgrade guide `upgrade/v0.7.md` covers what an existing project meets: layouts made before K5, `css:use` and `make:auth` on them, generic type names in hyphenated modules, and what's new to opt into | Accepted | Every minor release with a change an existing project notices has its upgrade guide, as the roadmap's versioning rules ask |
 | D418 | `make:crud` and `make:auth` give each form field a `label` tag that is a catalog key (`<table>.labels.<field>`, `auth.labels.<field>`), with a `labels:` block of lowercase words in the catalog they write (English: the field's words, initialisms in capitals, "image URL"; the settings' `locale` is "language"); the locales module translates `auth.labels`. An API project's models have no catalog without an SPA, so their inputs get no `label` tag there; fields no form shows (tokens, device names) get none. `validate` resolves a label named by another field's rule (`after:starts_on`) the same way as the field's own | Accepted | Samiul's choice (2026-12-09, R7a) over `validation.attributes`: that block is keyed by the field's key alone, so `title` would have one word in every model; the tag names the model's own entry, and a translator finds it beside the model's other text. The words are lowercase because messages use them mid-sentence ("The title field is required.") |
 | D419 | Organizations are the tenant, one level, never nested; resources belong to one org and children follow their resource; access comes from roles granted to users and to the org's teams (groups of its users) on the org or a resource, and is their union; teams are grantees, not levels. Out: nested orgs or folders, deny rules, conditional grants, teams across orgs, resource-owned tokens (later), billing, SSO and SCIM, joining by email domain, a database per tenant | Accepted | Samiul's model (2026-12-09), after Google Cloud's IAM; the backlog's "teams" item and #31 become one feature with two parts (the tenant and groups inside it); teams owned by a user or across orgs would put control of an org's data outside it (transfer, other admins, audits) |
-| D420 | A check on a resource walks its chain (`rbac.AuthorizeOn`, `CanOn`, `RequireOn`): the resource gives its scopes (`org:3`, `project:7`), a grant in any allows; grants stay keyed `kind:id`, with no parent table or lookups; `CanIn`/`AuthorizeIn` unchanged | Accepted | Grants on an org and on a resource must both work, and generated handlers must check the resource's chain from the start, or grants on resources added later do nothing; a partial reversal of D170's "no scope hierarchy", kept to chains the caller gives |
+| D420 | A check on a resource walks its chain (`rbac.AuthorizeOn`, `CanOn`, `RequireOn`): the resource gives its scopes (`org:3`, `project:7`), a grant in any allows; grants stay keyed `kind:id`, with no parent table or lookups; `CanIn`/`AuthorizeIn` unchanged | Accepted; its names replaced by D440 | Grants on an org and on a resource must both work, and generated handlers must check the resource's chain from the start, or grants on resources added later do nothing; a partial reversal of D170's "no scope hierarchy", kept to chains the caller gives |
 | D421 | Groups are generic rbac: groups, their members and group grants (a table shaped as `rbac_grants`); a user's grants are their own and their groups', read once per operation; an org's teams are groups with the org as tenant | Accepted | Samiul's choice (2026-12-11): an app without orgs can have groups too; existing grant rows are untouched |
 | D422 | A role lists the scope kinds it may be granted in; none means anywhere (as before); stored roles get the field by a migration | Accepted | Samiul: "a single list rbac might not work for many things"; one catalog with places keeps one set of checks and leaves existing apps as they are |
 | D423 | Grants and groups record their tenant (`tenant`, "" without orgs) | Accepted | Members, the transfer's reset and the purge each need everything in an org in one query, without searching the app's tables for its resources |
@@ -4165,6 +4185,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D437 | A personal org per user by default (a setting turns it off): a generated slug (`u-` and random characters), a name from the catalog, not transferable, deleted with the user; no limit on creating orgs by default (a setting and a `BeforeCreate` hook) | Accepted | Samiul's choices (2026-12-09, 2026-12-11): apps can charge for more orgs; a generated slug never shows a username |
 | D438 | Orgs have no tokens; a user's API token can be limited to one resource, never above the user's permissions there; tokens owned by a resource (service accounts) later | Accepted | Samiul's choice (2026-12-11): the small step first; resource-owned tokens become another grantee later |
 | D439 | Two releases: v0.8 the foundations (rbac, the data-layer filters, `orgs` with invitations, transfer and deletion, resource tokens, checks, `examples/orgs`), v0.9 the generators (`make:orgs` and org-owned `make:crud` in every stack, the admin); `examples/teams` becomes `examples/rbac` | Accepted | Samiul's choice (2026-12-11): the hard parts are used before generated pages copy them into apps; v0.8's API may still change in v0.9, with an upgrade guide |
+| D440 | A chain is an ordinary `rbac.Scope` (`rbac.ChainOf(org, project)` is "org:3/project:7"; `Parts`, `Last`; `Kind` and `ID` are the last part's), so every function taking a scope works on chains, and D420's `AuthorizeOn`/`CanOn`/`RequireOn` aren't added; a check passes by a grant in any part (in a tenant's chain, in that tenant); `ScopeOf` escapes "/" and "%" in IDs, and "global" isn't a scope kind | Accepted | One way to check, everywhere: `RequireIn`, `AuthorizeRole`, `Assign` and the rest need no twin; a model gives its chain as a `Scope()` method, written by hand in v0.8 and by the generator in v0.9, without reflection |
+| D441 | The registry declares tenant kinds (`DeclareTenant(kind, enter)`) and resource kinds (`DeclareResource(kind, tenant, view)`, `DeclareOpenResource`); a scope naming a resource's kind needs its tenant's scope first, or a grant is refused (`ErrInvalidScope`, 422) and a check fails with an error (500); grants are stored by place (the tenant and the chain's last scope; unique per user, tenant, scope, kind and name, so an ID repeated in two tenants is two grants), and a grant stored with another tenant doesn't count in a chain; grants given before a kind is declared a tenant have none, and count again once the app sets it (the upgrade guide) | Accepted | A check on a bare `project:7` would skip the org's grants, and a grant there would escape `RemoveTenant`; refusing both catches the mistake where it's made |
+| D442 | Groups are rbac's (`CreateGroup(tenant, name)`, `AddToGroup`, `RemoveFromGroup`, `AssignGroup`, `GrantGroup`, `SyncGroup`, `UnassignGroup`, `RevokeGroup`, `RenameGroup`, `DeleteGroup`, `GroupsOf`, `GroupMembers`, `GivenToGroup`, `GroupAssignments`): users only, no groups in groups; a name unique in its tenant (case ignored); grants only in its tenant's scopes; a user's grants are their own and their groups' (one more indexed read per operation, two when they are in groups); a change to a group's grants, or its deletion, clears the operation's cache for every user, a change of its members for those users; `AuthorizeGroup` lets change a group's members or roles only someone who could give all it has; a group's name is unique by a lowercased key, so "Café" and "Cafe" are two names on every database | Accepted | Samiul's choice (2026-12-11): no nesting, one level of loading and no cycles; D421's generic groups, so an app without orgs can have them |
+| D443 | A resource kind names its view permission; `Grants.Visible(tenant, kind)` answers all (an open kind, or the permission on the tenant, an org-wide role or a global one for staff) or the IDs of the resources whose chain allows it, from the grants already loaded | Accepted | Samiul's choice (2026-12-11) over any grant on the chain: a billing role at org level doesn't reveal projects; the data layer's filter (DF1) uses it |
+| D444 | A role's `In` lists the scope kinds it may be given in (`global` for the global scope; none: anywhere); `Assign`, `Sync`, `AssignGroup` and `AuthorizeRole` refuse it elsewhere (`ErrRoleNotAllowed`, 422); stored roles keep it in `rbac_roles.scope_kinds` (NULL: anywhere) | Accepted | D422; an org's role given on a project by mistake would grant org-wide powers there |
+| D445 | rbac's second migration adds `rbac_grants.tenant` ("" for existing rows, which keep working), `rbac_roles.scope_kinds` and the groups' three tables; `RemoveTenant` and `RemoveUserIn` act on everything given in a tenant; `UsersWith` counts groups' members and, in a tenant, checks each user as `CanIn` does | Accepted | D423; existing apps upgrade by running their migrations |
 
 ---
 
@@ -4309,3 +4335,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-09 | R7a done: the generated inputs' labels as catalog keys (D418); after review99, the other fields' labels in rules' messages, the settings' `locale` and `time_zone` |
 | 2026-12-09 | v0.7.0 released (R7b) |
 | 2026-12-11 | O1 designed with Samiul: §15.1 organizations, teams and isolation added; D419–D439 added (D420, D424 and D425 change D170) |
+| 2026-12-11 | RB1 (rbac for organizations) designed and built: §15.1's rbac part rewritten; D440–D445 added (D440 replaces D420's `AuthorizeOn` names with chains as scopes) |

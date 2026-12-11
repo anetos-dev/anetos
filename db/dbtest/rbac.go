@@ -53,7 +53,7 @@ func testRBAC(t *testing.T, ctx context.Context) {
 	check(t, err)
 	t.Cleanup(func() {
 		ctx := context.WithoutCancel(ctx)
-		for _, table := range []string{"rbac_grants", "rbac_roles", "api_tokens", "st_rbac_migrations"} {
+		for _, table := range append(slices.Clone(rbacTables), "st_rbac_migrations") {
 			_, _ = db.Exec(ctx, "DROP TABLE IF EXISTS "+table)
 		}
 	})

@@ -58,7 +58,7 @@ func assignCommand(name, description string) cmd.Command {
 		Description: description,
 		Run: func(ctx context.Context, args *cmd.Args) error {
 			fs := flag.NewFlagSet(name, flag.ContinueOnError)
-			scope := fs.String("scope", "", "the scope (kind:id), empty for global")
+			scope := fs.String("scope", "", "the scope (kind:id, or a chain such as org:3/project:7), empty for global")
 			if err := args.Parse(fs); err != nil {
 				return err
 			}
@@ -117,6 +117,21 @@ func listRoles(ctx context.Context, w io.Writer) error {
 			return err
 		}
 	}
+	known := map[string]bool{}
+	for _, r := range roles {
+		known[r.Name] = true
+	}
+	groupRoles, err := db.Pluck(db.Query[groupGrant](ctx).Where(colKind.Eq(kindRole)).Distinct().OrderBy(colName.Asc()), colName)
+	if err != nil {
+		return err
+	}
+	for _, name := range groupRoles {
+		if !known[name] {
+			if _, err := fmt.Fprintf(w, "Warning: groups have role %q, which is neither declared nor in the database: it allows nothing. Declare it again, or take it away (rbac.UnassignGroup).\n", name); err != nil {
+				return err
+			}
+		}
+	}
 	// Roles of the database that a role declared later in code replaces.
 	stored, err := db.Pluck(db.Query[roleRow](ctx).OrderBy(colName.Asc()), colName)
 	if err != nil {
@@ -136,35 +151,48 @@ func listRoles(ctx context.Context, w io.Writer) error {
 	return nil
 }
 
-// showUser prints a user's grants by scope.
+// showUser prints a user's grants by scope, and their groups.
 func showUser(ctx context.Context, w io.Writer, userID string) error {
 	g, err := Of(ctx, userID)
 	if err != nil {
 		return err
 	}
-	ss := make([]Scope, 0, len(g.g.byScope))
-	for s := range g.g.byScope {
-		ss = append(ss, s)
+	groups, err := GroupsOf(ctx, userID)
+	if err != nil {
+		return err
 	}
-	slices.Sort(ss)
-	if len(ss) == 0 {
+	places := make([]place, 0, len(g.g.all))
+	for pl := range g.g.all {
+		places = append(places, pl)
+	}
+	slices.SortFunc(places, func(a, b place) int { return strings.Compare(string(a.chain()), string(b.chain())) })
+	if len(places) == 0 && len(groups) == 0 {
 		_, err := fmt.Fprintf(w, "User %s has no roles or permissions.\n", userID)
 		return err
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "SCOPE\tROLES\tPERMISSIONS (WITH GLOBAL ONES)")
-	for _, s := range ss {
+	fmt.Fprintln(tw, "SCOPE\tROLES (DIRECTLY OR THROUGH GROUPS)\tPERMISSIONS (WITH GLOBAL ONES)")
+	for _, pl := range places {
+		s := pl.chain()
 		perms := g.Permissions(s)
 		names := make([]string, len(perms))
 		for i, p := range perms {
 			names[i] = string(p)
 		}
-		l := g.g.byScope[s]
+		l := g.g.all[pl]
 		roles := slices.Clone(l.roles)
 		for _, name := range l.stale {
 			roles = append(roles, name+" (unknown: allows nothing)")
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", s, strings.Join(roles, ", "), strings.Join(names, ", "))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	for _, gr := range groups {
+		if _, err := fmt.Fprintf(w, "In group %d, %q (%s)\n", gr.ID, gr.Name, gr.Tenant.String()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

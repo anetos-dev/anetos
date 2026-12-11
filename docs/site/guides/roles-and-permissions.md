@@ -279,12 +279,75 @@ func (Handlers) CreateRole(c *web.Ctx, in NewRole) (rbac.Role, error) {
 `rbac.UpdateRole` changes one, `rbac.DeleteRole` deletes it and takes it
 from everyone, and `rbac.Roles` lists them all, after the code's.
 
+### 8. Group users into teams
+
+Since v0.8. A group is given roles as a user is, and its members have
+them, with their own:
+
+```go
+auditors, err := rbac.CreateGroup(ctx, rbac.Global, "Auditors")
+if err != nil {
+	return err // 409 for a name taken
+}
+err = rbac.AddToGroup(ctx, auditors.ID, ada.AuthID(), bob.AuthID())
+err = rbac.AssignGroup(ctx, auditors.ID, rbac.ScopeOf("team", 42), "viewer")
+```
+
+Ada and Bob now view team 42, and whoever joins the group later does
+too. Before letting a user change a group's members or roles, check
+that they could give everything the group has: `rbac.AuthorizeGroup(c,
+id)`. A
+group belongs to a tenant (below) or to none (`rbac.Global`).
+
+### 9. Put resources in a tenant
+
+Since v0.8. When records belong to a customer's org, declare the org's
+kind as a tenant and the kinds that live in it as resources, after
+`rbac.New`:
+
+```go
+if err := reg.DeclareTenant("org", EnterAnyOrg); err != nil { // a global permission for support staff
+	return err
+}
+if err := reg.DeclareResource("project", "org", ViewProjects); err != nil { // listed for users allowed ViewProjects
+	return err
+}
+```
+
+A project's scope is then its chain from its org, and every grant and
+check takes the chain:
+
+```go
+func (p Project) Scope() rbac.Scope {
+	return rbac.ChainOf(rbac.ScopeOf("org", p.OrgID), rbac.ScopeOf("project", p.ID))
+}
+
+err := rbac.Assign(ctx, carl.AuthID(), project.Scope(), "editor")
+if err := rbac.AuthorizeIn(c, project.Scope(), EditProjects); err != nil {
+	return nil, err // allowed by a role on the project, or on its org
+}
+```
+
+A global role doesn't reach into an org unless its user holds
+`EnterAnyOrg`. Grants given before the declaration have no tenant, so
+they stop counting in the org until you set it: see [Upgrading to
+v0.8](../upgrade/v0.8.md#grants-given-before-declaring-a-tenant). A role can say where it may be given, so an org's role
+isn't given on a project by mistake: `rbac.Role{Name: "org-admin",
+Permissions: …, In: []string{"org"}}`. Teams of an org are groups whose
+tenant is the org (`rbac.CreateGroup(ctx, org, "Auditors")`), given
+roles on the org and its projects only. Before changing a group's
+members or roles, check that the user could give everything it has
+(`rbac.AuthorizeGroup`) and the role it will get (`rbac.AuthorizeRole`). When an org is deleted, `rbac.RemoveTenant`
+takes away everything given in it, and `rbac.RemoveUserIn` everything a
+leaving member had there. `g.Visible(org, "project")` says which
+projects a user's lists should show.
+
 ## How it works
 
-A grant is a role or a permission of a user in a scope, a row of
-`rbac_grants`. A user's grants are read in one query the first time a
-request (or a job, or a tool call) checks them, and kept for the rest of
-it; changes made with the package's functions are seen at once. A
+A grant is a role or a permission of a user (or a group) in a scope, a
+row of `rbac_grants` (`rbac_group_grants`). A user's grants, with their
+groups', are read the first time a request (or a job, or a tool call)
+checks them, and kept for the rest of it; changes made with the package's functions are seen at once. A
 request logged in with an API token may use only the permissions among
 the token's abilities, so a token for reading can't delete, whatever
 its user's roles. See [Roles and permissions](../concepts/roles-and-permissions.md).
@@ -382,6 +445,9 @@ func TestTokenAbilities(t *testing.T) {
 | An API client gets 403 though its user has the role | The token lacks the permission's ability | Create the token with the permission's name among its abilities, or `"*"` |
 | A team's owner can't give a role | They don't have every permission it allows there (`AuthorizeRole`) | Give that role from an account that has them |
 | A new team has members already | Roles were given in its scope before it existed, or a deleted team's weren't removed | Check that the team exists before giving roles; call `rbac.RemoveScope` when deleting it |
+| `rbac: invalid scope "project:7": project lives in org scopes` (500, or 422 when giving a role) | A resource's scope without its org, after `DeclareResource` | Use its chain: `rbac.ChainOf(org, project)` (a `Scope()` method on the model) |
+| `rbac: the role can't be given in this scope` (422) | The role's `In` doesn't list the scope's kind | Give it where it belongs, or add the kind to its `In` |
+| A site administrator gets 403 in an org | Global grants stop at an org's edge after `DeclareTenant` | Give them the tenant's entry permission, or a role in the org |
 
 ## Next steps
 

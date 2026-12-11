@@ -853,22 +853,35 @@ pkg anetos.dev/anetos/auth/password, type Params struct, Threads uint8
 pkg anetos.dev/anetos/auth/password, type Params struct, Time uint32
 pkg anetos.dev/anetos/auth/password, var ErrTooLong error
 pkg anetos.dev/anetos/auth/rbac, const Global Scope = ""
+pkg anetos.dev/anetos/auth/rbac, func AddToGroup(context.Context, int64, ...string) error
 pkg anetos.dev/anetos/auth/rbac, func Assign(context.Context, string, Scope, ...string) error
+pkg anetos.dev/anetos/auth/rbac, func AssignGroup(context.Context, int64, Scope, ...string) error
 pkg anetos.dev/anetos/auth/rbac, func Assignments(context.Context, Scope) ([]Assignment, error)
 pkg anetos.dev/anetos/auth/rbac, func Authorize(context.Context, Permission) error
+pkg anetos.dev/anetos/auth/rbac, func AuthorizeGroup(context.Context, int64) error
 pkg anetos.dev/anetos/auth/rbac, func AuthorizeIn(context.Context, Scope, Permission) error
 pkg anetos.dev/anetos/auth/rbac, func AuthorizeOver(context.Context, string) error
 pkg anetos.dev/anetos/auth/rbac, func AuthorizeRole(context.Context, Scope, string) error
 pkg anetos.dev/anetos/auth/rbac, func AuthorizeRolesOf(context.Context, Scope, string) error
 pkg anetos.dev/anetos/auth/rbac, func Can(context.Context, Permission) bool
 pkg anetos.dev/anetos/auth/rbac, func CanIn(context.Context, Scope, Permission) bool
+pkg anetos.dev/anetos/auth/rbac, func ChainOf(...Scope) Scope
+pkg anetos.dev/anetos/auth/rbac, func CreateGroup(context.Context, Scope, string) (Group, error)
 pkg anetos.dev/anetos/auth/rbac, func CreateRole(context.Context, Role) error
 pkg anetos.dev/anetos/auth/rbac, func Current(context.Context) (*Grants, error)
+pkg anetos.dev/anetos/auth/rbac, func DeleteGroup(context.Context, int64) error
 pkg anetos.dev/anetos/auth/rbac, func DeleteRole(context.Context, string) error
+pkg anetos.dev/anetos/auth/rbac, func FindGroup(context.Context, int64) (Group, error)
 pkg anetos.dev/anetos/auth/rbac, func FindRole(context.Context, string) (Role, error)
 pkg anetos.dev/anetos/auth/rbac, func From(context.Context) (*Registry, error)
 pkg anetos.dev/anetos/auth/rbac, func GivenTo(context.Context, string) ([]Given, error)
+pkg anetos.dev/anetos/auth/rbac, func GivenToGroup(context.Context, int64) ([]Given, error)
 pkg anetos.dev/anetos/auth/rbac, func Grant(context.Context, string, Scope, ...Permission) error
+pkg anetos.dev/anetos/auth/rbac, func GrantGroup(context.Context, int64, Scope, ...Permission) error
+pkg anetos.dev/anetos/auth/rbac, func GroupAssignments(context.Context, Scope) ([]GroupAssignment, error)
+pkg anetos.dev/anetos/auth/rbac, func GroupMembers(context.Context, int64) ([]string, error)
+pkg anetos.dev/anetos/auth/rbac, func Groups(context.Context, Scope) ([]Group, error)
+pkg anetos.dev/anetos/auth/rbac, func GroupsOf(context.Context, string) ([]Group, error)
 pkg anetos.dev/anetos/auth/rbac, func HasRole(context.Context, string) bool
 pkg anetos.dev/anetos/auth/rbac, func HasRoleIn(context.Context, Scope, string) bool
 pkg anetos.dev/anetos/auth/rbac, func Holders(context.Context, string, int) ([]Holder, error)
@@ -877,16 +890,23 @@ pkg anetos.dev/anetos/auth/rbac, func New(*anetos.App, []Permission, ...Role) (*
 pkg anetos.dev/anetos/auth/rbac, func NewRegistry([]Permission, ...Role) (*Registry, error)
 pkg anetos.dev/anetos/auth/rbac, func Of(context.Context, string) (*Grants, error)
 pkg anetos.dev/anetos/auth/rbac, func PathScope(string, string) func(*http.Request) (Scope, error)
+pkg anetos.dev/anetos/auth/rbac, func RemoveFromGroup(context.Context, int64, ...string) error
 pkg anetos.dev/anetos/auth/rbac, func RemoveScope(context.Context, Scope) error
+pkg anetos.dev/anetos/auth/rbac, func RemoveTenant(context.Context, Scope) error
 pkg anetos.dev/anetos/auth/rbac, func RemoveUser(context.Context, string) error
+pkg anetos.dev/anetos/auth/rbac, func RemoveUserIn(context.Context, string, Scope) error
+pkg anetos.dev/anetos/auth/rbac, func RenameGroup(context.Context, int64, string) error
 pkg anetos.dev/anetos/auth/rbac, func Require(...Permission) web.Middleware
 pkg anetos.dev/anetos/auth/rbac, func RequireIn(func(*http.Request) (Scope, error), ...Permission) web.Middleware
 pkg anetos.dev/anetos/auth/rbac, func Revoke(context.Context, string, Scope, ...Permission) error
+pkg anetos.dev/anetos/auth/rbac, func RevokeGroup(context.Context, int64, Scope, ...Permission) error
 pkg anetos.dev/anetos/auth/rbac, func RoleCounts(context.Context) (map[string]int64, error)
 pkg anetos.dev/anetos/auth/rbac, func Roles(context.Context) ([]Role, error)
 pkg anetos.dev/anetos/auth/rbac, func ScopeOf(string, any) Scope
 pkg anetos.dev/anetos/auth/rbac, func Sync(context.Context, string, Scope, ...string) error
+pkg anetos.dev/anetos/auth/rbac, func SyncGroup(context.Context, int64, Scope, ...string) error
 pkg anetos.dev/anetos/auth/rbac, func Unassign(context.Context, string, Scope, ...string) error
+pkg anetos.dev/anetos/auth/rbac, func UnassignGroup(context.Context, int64, Scope, ...string) error
 pkg anetos.dev/anetos/auth/rbac, func UpdateRole(context.Context, Role) error
 pkg anetos.dev/anetos/auth/rbac, func UsersWith(context.Context, Scope, Permission) ([]string, error)
 pkg anetos.dev/anetos/auth/rbac, func WithRegistry(context.Context, *Registry) context.Context
@@ -897,15 +917,22 @@ pkg anetos.dev/anetos/auth/rbac, method (*Grants) HasRoleIn(Scope, string) bool
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) Permissions(Scope) []Permission
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) Roles(Scope) []string
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) Scopes(string) []Scope
+pkg anetos.dev/anetos/auth/rbac, method (*Grants) Visible(Scope, string) (bool, []string, error)
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Declare(...Permission) error
+pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareOpenResource(string, string) error
+pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareResource(string, string, Permission) error
+pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareTenant(string, Permission) error
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Declared(Permission) bool
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Permissions() []Permission
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Role(string) (Role, bool)
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Roles() []Role
+pkg anetos.dev/anetos/auth/rbac, method (Role) AllowedIn(Scope) bool
 pkg anetos.dev/anetos/auth/rbac, method (Role) Allows(Permission) bool
 pkg anetos.dev/anetos/auth/rbac, method (Role) DisplayName() string
 pkg anetos.dev/anetos/auth/rbac, method (Scope) ID() string
 pkg anetos.dev/anetos/auth/rbac, method (Scope) Kind() string
+pkg anetos.dev/anetos/auth/rbac, method (Scope) Last() Scope
+pkg anetos.dev/anetos/auth/rbac, method (Scope) Parts() []Scope
 pkg anetos.dev/anetos/auth/rbac, method (Scope) String() string
 pkg anetos.dev/anetos/auth/rbac, type Assignment struct
 pkg anetos.dev/anetos/auth/rbac, type Assignment struct, Role string
@@ -915,6 +942,13 @@ pkg anetos.dev/anetos/auth/rbac, type Given struct, Permission Permission
 pkg anetos.dev/anetos/auth/rbac, type Given struct, Role string
 pkg anetos.dev/anetos/auth/rbac, type Given struct, Scope Scope
 pkg anetos.dev/anetos/auth/rbac, type Grants struct
+pkg anetos.dev/anetos/auth/rbac, type Group struct
+pkg anetos.dev/anetos/auth/rbac, type Group struct, ID int64
+pkg anetos.dev/anetos/auth/rbac, type Group struct, Name string
+pkg anetos.dev/anetos/auth/rbac, type Group struct, Tenant Scope
+pkg anetos.dev/anetos/auth/rbac, type GroupAssignment struct
+pkg anetos.dev/anetos/auth/rbac, type GroupAssignment struct, GroupID int64
+pkg anetos.dev/anetos/auth/rbac, type GroupAssignment struct, Role string
 pkg anetos.dev/anetos/auth/rbac, type Holder struct
 pkg anetos.dev/anetos/auth/rbac, type Holder struct, Scope Scope
 pkg anetos.dev/anetos/auth/rbac, type Holder struct, UserID string
@@ -922,15 +956,20 @@ pkg anetos.dev/anetos/auth/rbac, type Permission string
 pkg anetos.dev/anetos/auth/rbac, type Registry struct
 pkg anetos.dev/anetos/auth/rbac, type Role struct
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Custom bool
+pkg anetos.dev/anetos/auth/rbac, type Role struct, In []string
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Name string
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Permissions []Permission
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Super bool
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Title string
 pkg anetos.dev/anetos/auth/rbac, type Scope string
+pkg anetos.dev/anetos/auth/rbac, var ErrGroupExists error
+pkg anetos.dev/anetos/auth/rbac, var ErrInvalidGroup error
 pkg anetos.dev/anetos/auth/rbac, var ErrInvalidRole error
 pkg anetos.dev/anetos/auth/rbac, var ErrInvalidScope error
 pkg anetos.dev/anetos/auth/rbac, var ErrNoRegistry error
 pkg anetos.dev/anetos/auth/rbac, var ErrRoleExists error
+pkg anetos.dev/anetos/auth/rbac, var ErrRoleNotAllowed error
+pkg anetos.dev/anetos/auth/rbac, var ErrUnknownGroup error
 pkg anetos.dev/anetos/auth/rbac, var ErrUnknownPermission error
 pkg anetos.dev/anetos/auth/rbac, var ErrUnknownRole error
 pkg anetos.dev/anetos/auth/social, const GitHubAPI = "https://api.github.com"

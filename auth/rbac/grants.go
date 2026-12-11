@@ -4,6 +4,7 @@ package rbac
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -13,11 +14,30 @@ import (
 
 // grants are one user's roles and permissions, as stored.
 type grants struct {
-	reg     *Registry
-	byScope map[Scope]*level
+	reg *Registry
+	all map[place]*level // the user's own and their groups'
+	own map[place]*level // the user's own: Assign, Grant
 }
 
-// level is what a user has in exactly one scope.
+// place is where grants were given: a scope (a chain's last part, as
+// stored) in a tenant ("" outside tenants; the tenant's own scope for
+// its grants). The zero place is the global scope.
+type place struct {
+	tenant Scope
+	scope  Scope
+}
+
+// chain returns the place's scope as a chain from its tenant. It doesn't
+// check them, as [ChainOf] does: a row written behind the package's back
+// mustn't make a listing panic.
+func (p place) chain() Scope {
+	if p.tenant == Global || p.tenant == p.scope {
+		return p.scope
+	}
+	return p.tenant + "/" + p.scope
+}
+
+// level is what a user has in exactly one place.
 type level struct {
 	roles []string // declared or stored roles, in name order
 	stale []string // roles neither declared nor stored: they allow nothing
@@ -29,8 +49,10 @@ type level struct {
 func (l *level) empty() bool { return len(l.roles) == 0 && len(l.perms) == 0 && !l.super }
 
 // Grants are a user's roles and permissions, read once: [Of] returns any
-// user's, [Current] the logged-in user's. A grant in [Global] applies in
-// every scope. A Grants is a snapshot, safe for concurrent use.
+// user's, [Current] the logged-in user's. They include those given to
+// the user's groups. A grant in [Global] applies in every scope, but in a
+// tenant's scopes only for a user allowed in ([Registry.DeclareTenant]).
+// A Grants is a snapshot, safe for concurrent use.
 type Grants struct {
 	g     *grants
 	token *auth.Token // limits a token-authenticated request; nil otherwise
@@ -68,24 +90,69 @@ func Current(ctx context.Context) (*Grants, error) {
 	return out, nil
 }
 
+// levels returns the levels that apply in scope: the global one (in a
+// tenant, only for a user allowed in), and those of the scope's parts in
+// its tenant. It returns [ErrInvalidScope] for a scope that misses its
+// tenant ([Registry.DeclareResource]).
+func (g *Grants) levels(scope Scope) ([]*level, error) {
+	tenant, err := g.g.reg.tenantOf(scope)
+	if err != nil {
+		return nil, err
+	}
+	var out []*level
+	if l := g.g.all[place{}]; l != nil && (tenant == Global || g.enters(tenant.Kind())) {
+		out = append(out, l)
+	}
+	for _, p := range scope.Parts() {
+		if l := g.g.all[place{tenant, p}]; l != nil {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// enters reports whether the user's global grants count in the tenants
+// of kind: they hold its permission to enter globally (a super role holds
+// it), and a token, if any, has that ability.
+func (g *Grants) enters(kind string) bool {
+	k := g.g.reg.kinds[kind]
+	l := g.g.all[place{}]
+	if k == nil || l == nil || !l.super && !l.perms[k.enter] {
+		return false
+	}
+	return g.token == nil || g.token.Can(string(k.enter))
+}
+
 // Can reports whether the grants allow p globally.
 func (g *Grants) Can(p Permission) bool { return g.CanIn(Global, p) }
 
-// CanIn reports whether the grants allow p in scope: by a grant in scope,
-// or a global one. False for a permission that isn't declared.
+// CanIn reports whether the grants allow p in scope: by a grant in scope
+// (in any of a chain's scopes), or a global one. False for a permission
+// that isn't declared, and for a resource's scope without its tenant's
+// chain ([Registry.DeclareResource]).
 func (g *Grants) CanIn(scope Scope, p Permission) bool {
+	ok, _ := g.canIn(scope, p)
+	return ok
+}
+
+// canIn is CanIn, with the error of an invalid scope.
+func (g *Grants) canIn(scope Scope, p Permission) (bool, error) {
 	if !g.g.reg.known[p] {
-		return false
+		return false, nil
+	}
+	ls, err := g.levels(scope)
+	if err != nil {
+		return false, err
 	}
 	if g.token != nil && !g.token.Can(string(p)) {
-		return false
+		return false, nil
 	}
-	for _, s := range scopes(scope) {
-		if l := g.g.byScope[s]; l != nil && (l.super || l.perms[p]) {
-			return true
+	for _, l := range ls {
+		if l.super || l.perms[p] {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // rolesHidden reports whether the grants' roles are hidden: for a request
@@ -96,30 +163,39 @@ func (g *Grants) rolesHidden() bool { return g.token != nil && !g.token.Can("*")
 // HasRole reports whether the user has the role globally.
 func (g *Grants) HasRole(role string) bool { return g.HasRoleIn(Global, role) }
 
-// HasRoleIn reports whether the user has the role in scope or globally
-// (false for a role neither declared nor in the database). For a request
-// logged in with an API token, it is false unless the token has every
-// ability ("*"): gate actions with permissions, which tokens narrow one
-// by one.
+// HasRoleIn reports whether the user has the role in scope (any of a
+// chain's scopes) or globally, directly or through a group (false for a
+// role neither declared nor in the database). For a request logged in
+// with an API token, it is false unless the token has every ability
+// ("*"): gate actions with permissions, which tokens narrow one by one.
 func (g *Grants) HasRoleIn(scope Scope, role string) bool {
 	if g.rolesHidden() {
 		return false
 	}
-	for _, s := range scopes(scope) {
-		if l := g.g.byScope[s]; l != nil && slices.Contains(l.roles, role) {
+	ls, err := g.levels(scope)
+	if err != nil {
+		return false
+	}
+	for _, l := range ls {
+		if slices.Contains(l.roles, role) {
 			return true
 		}
 	}
 	return false
 }
 
-// Roles returns the names of the roles assigned in exactly scope (not the
-// global ones, for another scope), in name order. Roles neither declared
-// nor in the database are left out, and, as for [Grants.HasRoleIn], all
-// of them for a token without every ability.
+// Roles returns the names of the roles the user has in exactly scope (a
+// chain's last scope; not the global ones, for another scope), directly
+// or through a group, in name order. Roles neither declared nor in the
+// database are left out, and, as for [Grants.HasRoleIn], all of them for
+// a token without every ability.
 func (g *Grants) Roles(scope Scope) []string {
-	l := g.g.byScope[scope]
-	if l == nil || g.rolesHidden() {
+	pl, err := g.g.reg.placeOf(scope)
+	if err != nil || g.rolesHidden() {
+		return nil
+	}
+	l := g.g.all[pl]
+	if l == nil {
 		return nil
 	}
 	return slices.Clone(l.roles)
@@ -138,26 +214,68 @@ func (g *Grants) Permissions(scope Scope) []Permission {
 }
 
 // Scopes returns the scopes of kind ("team") where the user has a role or
-// a declared permission, sorted: their teams. A global grant isn't
-// counted: list the scopes of users with global roles from the app's own
-// tables.
+// a declared permission, directly or through a group, sorted: their
+// teams. A resource's scope comes as its chain from its tenant
+// ("org:3/project:7"). A global grant isn't counted: list the scopes of
+// users with global roles from the app's own tables.
 func (g *Grants) Scopes(kind string) []Scope {
 	var out []Scope
-	for s, l := range g.g.byScope {
-		if s != Global && s.Kind() == kind && !l.empty() {
-			out = append(out, s)
+	for pl, l := range g.g.all {
+		if pl.scope != Global && pl.scope.Kind() == kind && !l.empty() {
+			out = append(out, pl.chain())
 		}
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
-// scopes returns the scopes whose grants apply in s.
-func scopes(s Scope) []Scope {
-	if s == Global {
-		return []Scope{Global}
+// Visible returns which resources of kind in tenant the user sees in
+// lists: all of them, for an open kind ([Registry.DeclareOpenResource]) or
+// a user allowed the kind's view permission on the tenant (an org-wide
+// role, or a global one for a user allowed in); otherwise the IDs (as
+// given to [ScopeOf]) of those whose chain allows it, sorted. kind must
+// be declared with [Registry.DeclareResource] in tenant's kind
+// ([ErrInvalidScope] otherwise). Being a member of the tenant is the
+// app's to check.
+func (g *Grants) Visible(tenant Scope, kind string) (all bool, ids []string, err error) {
+	k := g.g.reg.kinds[kind]
+	if k == nil || k.tenant == "" {
+		return false, nil, fmt.Errorf("%w: %q isn't declared as a resource kind (DeclareResource)", ErrInvalidScope, kind)
 	}
-	return []Scope{Global, s}
+	if len(tenant.Parts()) != 1 || tenant.Kind() != k.tenant {
+		return false, nil, fmt.Errorf("%w %q: %s resources live in %s scopes", ErrInvalidScope, string(tenant), kind, k.tenant)
+	}
+	if k.open {
+		return true, nil, nil
+	}
+	if ok, err := g.canIn(tenant, k.view); ok || err != nil {
+		return ok, nil, err
+	}
+	for pl := range g.g.all {
+		if pl.tenant != tenant || pl.scope.Kind() != kind {
+			continue
+		}
+		if ok, _ := g.canIn(pl.chain(), k.view); ok {
+			ids = append(ids, pl.scope.ID())
+		}
+	}
+	slices.Sort(ids)
+	return false, ids, nil
+}
+
+// placeOf returns where a grant in scope is stored: its last part, in its
+// tenant.
+func (r *Registry) placeOf(scope Scope) (place, error) {
+	tenant, err := r.tenantOf(scope)
+	if err != nil {
+		return place{}, err
+	}
+	return place{tenant, scope.Last()}, nil
+}
+
+// row is a stored grant, of the user or of one of their groups.
+type row struct {
+	tenant, scope, kind, name string
 }
 
 // load returns the user's grants, from the operation's cache or the database.
@@ -177,34 +295,50 @@ func load(ctx context.Context, userID string) (*grants, error) {
 		}
 		gen = cached
 	}
-	rows, err := db.Query[grant](ctx).Where(colUserID.Eq(userID)).OrderBy(colName.Asc()).Get()
+	ownRows, err := db.Query[grant](ctx).Where(colUserID.Eq(userID)).OrderBy(colName.Asc()).Get()
 	if err != nil {
 		return nil, err
 	}
-	g := &grants{reg: reg, byScope: map[Scope]*level{}}
+	var own []row
+	for _, r := range ownRows {
+		if r.UserID == userID { // not a database comparing without case or accents
+			own = append(own, row{r.Tenant, r.Scope, r.Kind, r.Name})
+		}
+	}
+	groupRows, err := groupGrantsOf(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	g := &grants{reg: reg, all: map[place]*level{}, own: map[place]*level{}}
 	assigned := map[*level][]string{}
 	var stored []string // role names to look for in the database
-	for _, row := range rows {
-		if row.UserID != userID {
-			continue // a database comparing without case or accents
-		}
-		s := Scope(row.Scope)
-		l := g.byScope[s]
+	add := func(m map[place]*level, r row) {
+		pl := place{Scope(r.tenant), Scope(r.scope)}
+		l := m[pl]
 		if l == nil {
 			l = &level{perms: map[Permission]bool{}}
-			g.byScope[s] = l
+			m[pl] = l
 		}
-		switch row.Kind {
+		switch r.kind {
 		case kindRole:
-			assigned[l] = append(assigned[l], row.Name)
-			if reg.byName[row.Name] == nil && !slices.Contains(stored, row.Name) {
-				stored = append(stored, row.Name)
+			if !slices.Contains(assigned[l], r.name) {
+				assigned[l] = append(assigned[l], r.name)
+			}
+			if reg.byName[r.name] == nil && !slices.Contains(stored, r.name) {
+				stored = append(stored, r.name)
 			}
 		case kindPermission:
-			if reg.known[Permission(row.Name)] {
-				l.perms[Permission(row.Name)] = true
+			if reg.known[Permission(r.name)] {
+				l.perms[Permission(r.name)] = true
 			}
 		}
+	}
+	for _, r := range own {
+		add(g.own, r)
+		add(g.all, r)
+	}
+	for _, r := range groupRows {
+		add(g.all, r)
 	}
 	custom := map[string]*Role{}
 	if len(stored) > 0 {
@@ -213,6 +347,7 @@ func load(ctx context.Context, userID string) (*grants, error) {
 		}
 	}
 	for l, names := range assigned {
+		slices.Sort(names)
 		for _, name := range names {
 			role := reg.byName[name]
 			if role == nil {

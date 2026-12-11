@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/db/migrate"
@@ -17,8 +18,9 @@ import (
 type grant struct {
 	db.Model
 	UserID string `db:"user_id"`
-	Scope  string `db:"scope"` // "" for Global
-	Kind   string `db:"kind"`  // kindRole or kindPermission
+	Tenant string `db:"tenant"` // "" outside tenants
+	Scope  string `db:"scope"`  // a chain's last part; "" for Global
+	Kind   string `db:"kind"`   // kindRole or kindPermission
 	Name   string `db:"name"`
 }
 
@@ -35,23 +37,26 @@ type roleRow struct {
 	Name        string       `db:"name"`
 	Title       string       `db:"title"`
 	Permissions []Permission `db:"permissions,json"`
+	In          []string     `db:"scope_kinds,json"` // NULL: anywhere
 }
 
 func (roleRow) TableName() string { return "rbac_roles" }
 
 func (r roleRow) role() Role {
-	return Role{Name: r.Name, Title: r.Title, Permissions: slices.Clone(r.Permissions), Custom: true}
+	return Role{Name: r.Name, Title: r.Title, Permissions: slices.Clone(r.Permissions), In: slices.Clone(r.In), Custom: true}
 }
 
 var (
 	colUserID = db.Col[string]("user_id")
+	colTenant = db.Col[string]("tenant")
 	colScope  = db.Col[string]("scope")
 	colKind   = db.Col[string]("kind")
 	colName   = db.Col[string]("name")
 )
 
-// Migrations returns the migrations creating the rbac_grants and
-// rbac_roles tables, for migrate.New.
+// Migrations returns the migrations creating rbac's tables (rbac_grants,
+// rbac_roles, and since v0.8 the groups' rbac_groups, rbac_group_members
+// and rbac_group_grants), for migrate.New.
 func Migrations() *migrate.Set {
 	s := migrate.NewSet("rbac")
 	s.AddFunc("2026_10_02_000300_create_rbac_tables",
@@ -89,22 +94,116 @@ func Migrations() *migrate.Set {
 		func(s *migrate.Schema) error {
 			return errors.Join(s.Drop("rbac_roles"), s.Drop("rbac_grants"))
 		})
+	s.AddFunc("2026_12_11_000100_create_rbac_groups_tables", upGroups, downGroups)
 	return s
 }
 
+// upGroups adds the tenants and the places of roles (v0.8, RB1), and the
+// groups' tables.
+func upGroups(s *migrate.Schema) error {
+	if err := s.Alter("rbac_grants", func(t *migrate.Table) {
+		t.String("tenant", 100).Default("")
+		t.Index("tenant")
+	}); err != nil {
+		return err
+	}
+	if s.Dialect() == "mysql" {
+		// Binary before it joins the key, as the first migration's columns.
+		if err := s.Exec("ALTER TABLE rbac_grants MODIFY tenant VARBINARY(400) NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
+	// One grant per tenant: the same scope's ID may repeat in two tenants.
+	if err := s.Alter("rbac_grants", func(t *migrate.Table) {
+		t.DropUnique("user_id", "scope", "kind", "name")
+		t.Unique("user_id", "tenant", "scope", "kind", "name")
+	}); err != nil {
+		return err
+	}
+	if err := s.Alter("rbac_roles", func(t *migrate.Table) {
+		t.JSON("scope_kinds").Nullable()
+	}); err != nil {
+		return err
+	}
+	if err := s.Create("rbac_groups", func(t *migrate.Table) {
+		t.ID()
+		t.String("tenant", 100)
+		t.String("name", 100)
+		t.String("name_key", 100) // the name in lowercase: unique in the tenant
+		t.Timestamps()
+		t.Unique("tenant", "name_key")
+	}); err != nil {
+		return err
+	}
+	if err := s.Create("rbac_group_members", func(t *migrate.Table) {
+		t.ID()
+		t.ForeignID("group_id").References("rbac_groups").CascadeOnDelete()
+		t.String("user_id", 100)
+		t.Timestamps()
+		t.Unique("group_id", "user_id")
+		t.Index("user_id")
+	}); err != nil {
+		return err
+	}
+	if err := s.Create("rbac_group_grants", func(t *migrate.Table) {
+		t.ID()
+		t.ForeignID("group_id").References("rbac_groups").CascadeOnDelete()
+		t.String("tenant", 100)
+		t.String("scope", 100)
+		t.String("kind", 10)
+		t.String("name", 100)
+		t.Timestamps()
+		t.Unique("group_id", "tenant", "scope", "kind", "name")
+		t.Index("scope", "kind", "name")
+		t.Index("tenant")
+	}); err != nil {
+		return err
+	}
+	if s.Dialect() == "mysql" {
+		// Compared byte for byte, as the first migration's columns.
+		for _, stmt := range []string{
+			"ALTER TABLE rbac_groups MODIFY tenant VARBINARY(400) NOT NULL, MODIFY name_key VARBINARY(400) NOT NULL",
+			"ALTER TABLE rbac_group_members MODIFY user_id VARBINARY(400) NOT NULL",
+			"ALTER TABLE rbac_group_grants MODIFY tenant VARBINARY(400) NOT NULL, MODIFY scope VARBINARY(400) NOT NULL",
+		} {
+			if err := s.Exec(stmt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func downGroups(s *migrate.Schema) error {
+	return errors.Join(
+		s.Drop("rbac_group_grants"),
+		s.Drop("rbac_group_members"),
+		s.Drop("rbac_groups"),
+		s.Alter("rbac_roles", func(t *migrate.Table) { t.DropColumn("scope_kinds") }),
+		s.Alter("rbac_grants", func(t *migrate.Table) {
+			t.DropUnique("user_id", "tenant", "scope", "kind", "name")
+			t.Unique("user_id", "scope", "kind", "name")
+			t.DropIndex("tenant")
+			t.DropColumn("tenant")
+		}),
+	)
+}
+
 // Assign gives the user with userID (an AuthID, up to 100 bytes) roles
-// in scope ([Global] for everywhere). Roles the user has stay. Each role must be declared or
-// in the database ([ErrUnknownRole]). Check that the logged-in user may
-// give them first: [AuthorizeRole].
+// in scope ([Global] for everywhere; a chain's last scope, [ChainOf]).
+// Roles the user has stay. Each role must be declared or in the database
+// ([ErrUnknownRole]) and allowed in scope ([ErrRoleNotAllowed]). A
+// declared resource's scope needs its tenant's chain ([ErrInvalidScope]).
+// Check that the logged-in user may give them first: [AuthorizeRole].
 func Assign(ctx context.Context, userID string, scope Scope, roles ...string) error {
-	if err := checkRoles(ctx, roles); err != nil {
+	if err := checkRoles(ctx, scope, roles); err != nil {
 		return err
 	}
 	return add(ctx, userID, scope, kindRole, roles)
 }
 
 // Unassign takes roles of the user away in scope (only there: not a
-// global role, for another scope).
+// global role, for another scope; a chain's last scope).
 func Unassign(ctx context.Context, userID string, scope Scope, roles ...string) error {
 	return remove(ctx, userID, scope, kindRole, roles)
 }
@@ -113,14 +212,15 @@ func Unassign(ctx context.Context, userID string, scope Scope, roles ...string) 
 // taken away (none removes them all, such as when a user leaves a team).
 // Permissions given with [Grant] stay.
 func Sync(ctx context.Context, userID string, scope Scope, roles ...string) error {
-	if err := checkRoles(ctx, roles); err != nil {
+	if err := checkRoles(ctx, scope, roles); err != nil {
 		return err
 	}
-	if err := scope.check(); err != nil {
+	pl, err := placeIn(ctx, scope)
+	if err != nil {
 		return err
 	}
-	return db.Tx(ctx, func(ctx context.Context) error {
-		q := db.Query[grant](ctx).Where(colUserID.Eq(userID), colScope.Eq(string(scope)), colKind.Eq(kindRole))
+	err = db.Tx(ctx, func(ctx context.Context) error {
+		q := db.Query[grant](ctx).Where(colUserID.Eq(userID), colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope)), colKind.Eq(kindRole))
 		if len(roles) > 0 {
 			q = q.Where(colName.NotIn(roles...))
 		}
@@ -129,6 +229,8 @@ func Sync(ctx context.Context, userID string, scope Scope, roles ...string) erro
 		}
 		return add(ctx, userID, scope, kindRole, roles)
 	})
+	forget(ctx, userID) // add doesn't, when roles is empty
+	return err
 }
 
 // Grant gives the user permissions in scope directly, without a role.
@@ -160,27 +262,122 @@ func Revoke(ctx context.Context, userID string, scope Scope, perms ...Permission
 }
 
 // RemoveUser takes every role and permission of the user away, in every
-// scope: call it when deleting a user.
+// scope, and takes them out of every group: call it when deleting a
+// user.
 func RemoveUser(ctx context.Context, userID string) error {
-	_, err := db.Query[grant](ctx).Where(colUserID.Eq(userID)).Delete()
+	err := db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := db.Query[grant](ctx).Where(colUserID.Eq(userID)).Delete(); err != nil {
+			return err
+		}
+		_, err := db.Query[memberRow](ctx).Where(colUserID.Eq(userID)).Delete()
+		return err
+	})
 	forget(ctx, userID)
 	return err
 }
 
-// RemoveScope takes every role and permission in scope away, from every
-// user: call it when deleting a team. It refuses [Global].
+// RemoveUserIn takes every role and permission of the user away in the
+// tenant (its own scope and those in it), and takes them out of the
+// tenant's groups: call it when a member leaves an org.
+func RemoveUserIn(ctx context.Context, userID string, tenant Scope) error {
+	if err := checkTenant(ctx, tenant); err != nil {
+		return err
+	}
+	err := db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := db.Query[grant](ctx).Where(colUserID.Eq(userID), colTenant.Eq(string(tenant))).Delete(); err != nil {
+			return err
+		}
+		ids, err := db.Pluck(db.Query[groupRow](ctx).Where(colTenant.Eq(string(tenant))), colID)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		_, err = db.Query[memberRow](ctx).Where(colUserID.Eq(userID), colGroupID.In(ids...)).Delete()
+		return err
+	})
+	forget(ctx, userID)
+	return err
+}
+
+// RemoveScope takes every role and permission in scope (a chain's last
+// scope) away, from every user and group: call it when deleting a team
+// or a project. It refuses [Global]. For a tenant, see [RemoveTenant].
 func RemoveScope(ctx context.Context, scope Scope) error {
 	if scope == Global {
 		return fmt.Errorf("%w: RemoveScope refuses the global scope", ErrInvalidScope)
 	}
-	_, err := db.Query[grant](ctx).Where(colScope.Eq(string(scope))).Delete()
+	pl, err := placeIn(ctx, scope)
+	if err != nil {
+		return err
+	}
+	err = db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := db.Query[grant](ctx).Where(colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope))).Delete(); err != nil {
+			return err
+		}
+		_, err := db.Query[groupGrant](ctx).Where(colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope))).Delete()
+		return err
+	})
 	forget(ctx)
 	return err
 }
 
+// RemoveTenant takes away every role and permission given in the tenant
+// (its own scope and those in it), from every user and group, and
+// deletes its groups: call it when an org is deleted, or reset.
+func RemoveTenant(ctx context.Context, tenant Scope) error {
+	if err := checkTenant(ctx, tenant); err != nil {
+		return err
+	}
+	err := db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := db.Query[grant](ctx).Where(colTenant.Eq(string(tenant))).Delete(); err != nil {
+			return err
+		}
+		if _, err := db.Query[groupGrant](ctx).Where(colTenant.Eq(string(tenant))).Delete(); err != nil {
+			return err
+		}
+		ids, err := db.Pluck(db.Query[groupRow](ctx).Where(colTenant.Eq(string(tenant))), colID)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		if _, err := db.Query[memberRow](ctx).Where(colGroupID.In(ids...)).Delete(); err != nil {
+			return err
+		}
+		_, err = db.Query[groupRow](ctx).Where(colID.In(ids...)).Delete()
+		return err
+	})
+	forget(ctx)
+	return err
+}
+
+// checkTenant returns [ErrInvalidScope] unless tenant is the scope of a
+// tenant kind ([Registry.DeclareTenant]).
+func checkTenant(ctx context.Context, tenant Scope) error {
+	reg, err := From(ctx)
+	if err != nil {
+		return err
+	}
+	if k := reg.kinds[tenant.Kind()]; k == nil || k.tenant != "" || len(tenant.Parts()) != 1 || tenant.checkOne() != nil {
+		return fmt.Errorf("%w %q: not a tenant's scope (DeclareTenant)", ErrInvalidScope, string(tenant))
+	}
+	return nil
+}
+
+// placeIn returns where a grant in scope is stored ([Registry.placeOf]),
+// with the registry of ctx; the scope must be valid for storing.
+func placeIn(ctx context.Context, scope Scope) (place, error) {
+	reg, err := From(ctx)
+	if err != nil {
+		return place{}, err
+	}
+	if err := scope.check(); err != nil {
+		return place{}, err
+	}
+	return reg.placeOf(scope)
+}
+
 // add stores grants, keeping those that exist.
 func add(ctx context.Context, userID string, scope Scope, kind string, names []string) error {
-	if err := scope.check(); err != nil {
+	pl, err := placeIn(ctx, scope)
+	if err != nil {
 		return err
 	}
 	if userID == "" || len(userID) > 100 {
@@ -190,10 +387,10 @@ func add(ctx context.Context, userID string, scope Scope, kind string, names []s
 		return nil
 	}
 	rows := make([]grant, 0, len(names))
-	for _, name := range names {
-		rows = append(rows, grant{UserID: userID, Scope: string(scope), Kind: kind, Name: name})
+	for _, name := range dedupe(names) {
+		rows = append(rows, grant{UserID: userID, Tenant: string(pl.tenant), Scope: string(pl.scope), Kind: kind, Name: name})
 	}
-	err := db.Upsert(ctx, rows, []string{"user_id", "scope", "kind", "name"})
+	err = db.Upsert(ctx, rows, []string{"user_id", "tenant", "scope", "kind", "name"})
 	forget(ctx, userID)
 	return err
 }
@@ -202,22 +399,28 @@ func remove(ctx context.Context, userID string, scope Scope, kind string, names 
 	if len(names) == 0 {
 		return nil
 	}
-	_, err := db.Query[grant](ctx).Where(colUserID.Eq(userID), colScope.Eq(string(scope)), colKind.Eq(kind), colName.In(names...)).Delete()
+	pl, err := placeIn(ctx, scope)
+	if err != nil {
+		return err
+	}
+	_, err = db.Query[grant](ctx).Where(colUserID.Eq(userID), colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope)), colKind.Eq(kind), colName.In(names...)).Delete()
 	forget(ctx, userID)
 	return err
 }
 
 // checkRoles returns [ErrUnknownRole] unless every role is declared or in
-// the database.
-func checkRoles(ctx context.Context, roles []string) error {
+// the database, and [ErrRoleNotAllowed] unless each may be given in scope.
+func checkRoles(ctx context.Context, scope Scope, roles []string) error {
 	reg, err := From(ctx)
 	if err != nil {
 		return err
 	}
 	var stored []string
 	for _, name := range roles {
-		if reg.byName[name] == nil {
+		if role := reg.byName[name]; role == nil {
 			stored = append(stored, name)
+		} else if !role.AllowedIn(scope) {
+			return fmt.Errorf("%w: %q may be given in %s scopes", ErrRoleNotAllowed, name, strings.Join(role.In, ", "))
 		}
 	}
 	if len(stored) == 0 {
@@ -231,13 +434,18 @@ func checkRoles(ctx context.Context, roles []string) error {
 		if found[name] == nil {
 			return fmt.Errorf("%w %q", ErrUnknownRole, name)
 		}
+		if !found[name].AllowedIn(scope) {
+			return fmt.Errorf("%w: %q may be given in %s scopes", ErrRoleNotAllowed, name, strings.Join(found[name].In, ", "))
+		}
 	}
 	return nil
 }
 
-// Given is a role or a permission given to a user in a scope.
+// Given is a role or a permission given to a user, or a group, in a
+// scope.
 type Given struct {
-	// Scope is where it applies; Global for everywhere.
+	// Scope is where it applies: Global for everywhere; a resource's chain
+	// from its tenant ("org:3/project:7").
 	Scope Scope `json:"scope"`
 	// Role is the role's name, "" for a permission.
 	Role string `json:"role,omitempty"`
@@ -246,11 +454,12 @@ type Given struct {
 }
 
 // GivenTo returns the roles and permissions given to a user (Assign,
-// Grant), by scope (global first) and name, as stored: roles no longer
-// declared or stored, and permissions no longer declared, included.
+// Grant; not through groups: [GroupsOf], [GivenToGroup]), the global
+// ones first, then by tenant, scope and name, as stored: roles no longer declared or
+// stored, and permissions no longer declared, included.
 func GivenTo(ctx context.Context, userID string) ([]Given, error) {
 	rows, err := db.Query[grant](ctx).Where(colUserID.Eq(userID)).
-		OrderBy(colScope.Asc(), colKind.Desc(), colName.Asc()).Get()
+		OrderBy(colTenant.Asc(), colScope.Asc(), colKind.Desc(), colName.Asc()).Get()
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +468,7 @@ func GivenTo(ctx context.Context, userID string) ([]Given, error) {
 		if row.UserID != userID {
 			continue // a database comparing without case or accents
 		}
-		g := Given{Scope: Scope(row.Scope)}
+		g := Given{Scope: place{Scope(row.Tenant), Scope(row.Scope)}.chain()}
 		if row.Kind == kindRole {
 			g.Role = row.Name
 		} else {
@@ -270,7 +479,8 @@ func GivenTo(ctx context.Context, userID string) ([]Given, error) {
 	return out, nil
 }
 
-// RoleCounts returns how many users have each role, in any scope.
+// RoleCounts returns how many users have each role, in any scope, given
+// to them directly (not through groups).
 func RoleCounts(ctx context.Context) (map[string]int64, error) {
 	type count struct {
 		Name  string `db:"name"`
@@ -292,12 +502,13 @@ func RoleCounts(ctx context.Context) (map[string]int64, error) {
 type Holder struct {
 	// UserID is the user's AuthID.
 	UserID string `json:"user_id"`
-	// Scope is where they have it; Global for everywhere.
+	// Scope is where they have it: Global for everywhere; a resource's
+	// chain from its tenant.
 	Scope Scope `json:"scope"`
 }
 
-// Holders returns who has a role, and where: at most limit of them, by
-// user and scope.
+// Holders returns who has a role, given to them directly, and where: at
+// most limit of them, by user and scope.
 func Holders(ctx context.Context, role string, limit int) ([]Holder, error) {
 	rows, err := db.Query[grant](ctx).Where(colKind.Eq(kindRole), colName.Eq(role)).
 		OrderBy(colUserID.Asc(), colScope.Asc()).Limit(limit).Get()
@@ -306,7 +517,7 @@ func Holders(ctx context.Context, role string, limit int) ([]Holder, error) {
 	}
 	out := make([]Holder, len(rows))
 	for i, row := range rows {
-		out[i] = Holder{UserID: row.UserID, Scope: Scope(row.Scope)}
+		out[i] = Holder{UserID: row.UserID, Scope: place{Scope(row.Tenant), Scope(row.Scope)}.chain()}
 	}
 	return out, nil
 }
@@ -319,11 +530,16 @@ type Assignment struct {
 	Role string `json:"role"`
 }
 
-// Assignments returns the roles assigned in exactly scope, by user then
-// role: a team's members. Global roles aren't included for another
-// scope.
+// Assignments returns the roles assigned in exactly scope (a chain's last
+// scope) to users directly, by user then role: a team's members. Global
+// roles aren't included for another scope, nor roles given to groups
+// ([GroupAssignments]).
 func Assignments(ctx context.Context, scope Scope) ([]Assignment, error) {
-	rows, err := db.Query[grant](ctx).Where(colScope.Eq(string(scope)), colKind.Eq(kindRole)).
+	pl, err := placeIn(ctx, scope)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query[grant](ctx).Where(colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope)), colKind.Eq(kindRole)).
 		OrderBy(colUserID.Asc(), colName.Asc()).Get()
 	if err != nil {
 		return nil, err
@@ -335,9 +551,10 @@ func Assignments(ctx context.Context, scope Scope) ([]Assignment, error) {
 	return out, nil
 }
 
-// UsersWith returns the IDs of the users allowed p in scope, by a grant in
-// scope or a global one, sorted: whom to notify about a request to
-// approve. API tokens play no part.
+// UsersWith returns the IDs of the users allowed p in scope ([Grants.CanIn]:
+// by a grant in scope, any of a chain's, or a global one), directly or
+// through a group, sorted: whom to notify about a request to approve.
+// API tokens play no part.
 func UsersWith(ctx context.Context, scope Scope, p Permission) ([]string, error) {
 	reg, err := From(ctx)
 	if err != nil {
@@ -345,6 +562,10 @@ func UsersWith(ctx context.Context, scope Scope, p Permission) ([]string, error)
 	}
 	if !reg.known[p] {
 		return nil, undeclared(p)
+	}
+	tenant, err := reg.tenantOf(scope)
+	if err != nil {
+		return nil, err
 	}
 	var roles []string
 	for _, role := range reg.roles {
@@ -365,16 +586,45 @@ func UsersWith(ctx context.Context, scope Scope, p Permission) ([]string, error)
 	if len(roles) > 0 {
 		match = db.Or(match, db.And(colKind.Eq(kindRole), colName.In(roles...)))
 	}
-	q := db.Query[grant](ctx).Where(colScope.In(scopeStrings(scope)...), match).Distinct().OrderBy(colUserID.Asc())
-	return db.Pluck(q, colUserID)
-}
-
-func scopeStrings(s Scope) []string {
-	out := []string{}
-	for _, s := range scopes(s) {
-		out = append(out, string(s))
+	// The places whose grants count in scope: the global one, and each
+	// part of the scope in its tenant.
+	in := db.And(colTenant.Eq(""), colScope.Eq(""))
+	for _, part := range scope.Parts() {
+		in = db.Or(in, db.And(colTenant.Eq(string(tenant)), colScope.Eq(string(part))))
 	}
-	return out
+	users, err := db.Pluck(db.Query[grant](ctx).Where(in, match).Distinct(), colUserID)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := db.Pluck(db.Query[groupGrant](ctx).Where(in, match).Distinct(), colGroupID)
+	if err != nil {
+		return nil, err
+	}
+	if len(groups) > 0 {
+		members, err := db.Pluck(db.Query[memberRow](ctx).Where(colGroupID.In(groups...)).Distinct(), colUserID)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, members...)
+	}
+	slices.Sort(users)
+	users = slices.Compact(users)
+	if tenant == Global {
+		return users, nil
+	}
+	// In a tenant, a global grant counts only for users allowed in: check
+	// each, as [Grants.CanIn] does.
+	out := users[:0]
+	for _, id := range users {
+		g, err := Of(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if g.CanIn(scope, p) {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 // Roles returns every role: those declared in code, in their order, then
@@ -444,8 +694,11 @@ func CreateRole(ctx context.Context, role Role) error {
 		if _, err := db.Query[grant](ctx).Where(colKind.Eq(kindRole), colName.Eq(role.Name)).Delete(); err != nil {
 			return err
 		}
+		if _, err := db.Query[groupGrant](ctx).Where(colKind.Eq(kindRole), colName.Eq(role.Name)).Delete(); err != nil {
+			return err
+		}
 		// Two creations at once: the unique index refuses the second.
-		row := roleRow{Name: role.Name, Title: role.Title, Permissions: nonNil(role.Permissions)}
+		row := roleRow{Name: role.Name, Title: role.Title, Permissions: nonNil(role.Permissions), In: inOrNil(role.In)}
 		return db.Create(ctx, &row)
 	})
 	forget(ctx)
@@ -464,7 +717,8 @@ func UpdateRole(ctx context.Context, role Role) error {
 		return fmt.Errorf("%w: %q is declared in code: change it there", ErrInvalidRole, role.Name)
 	}
 	n, err := db.Query[roleRow](ctx).Where(colName.Eq(role.Name)).
-		Update(db.Col[string]("title").Set(role.Title), db.JSONCol[[]Permission]("permissions").Set(nonNil(role.Permissions)))
+		Update(db.Col[string]("title").Set(role.Title), db.JSONCol[[]Permission]("permissions").Set(nonNil(role.Permissions)),
+			db.JSONCol[[]string]("scope_kinds").Set(inOrNil(role.In)))
 	if err != nil {
 		return err
 	}
@@ -476,7 +730,7 @@ func UpdateRole(ctx context.Context, role Role) error {
 }
 
 // DeleteRole deletes a role of the database and takes it away from every
-// user: [ErrUnknownRole] if there is none, [ErrInvalidRole] for a role
+// user and group: [ErrUnknownRole] if there is none, [ErrInvalidRole] for a role
 // declared in code.
 func DeleteRole(ctx context.Context, name string) error {
 	reg, err := From(ctx)
@@ -497,6 +751,9 @@ func DeleteRole(ctx context.Context, name string) error {
 		if _, err := db.Query[grant](ctx).Where(colKind.Eq(kindRole), colName.Eq(name)).Delete(); err != nil {
 			return err
 		}
+		if _, err := db.Query[groupGrant](ctx).Where(colKind.Eq(kindRole), colName.Eq(name)).Delete(); err != nil {
+			return err
+		}
 		forget(ctx)
 		return nil
 	})
@@ -515,6 +772,25 @@ func checkCustom(ctx context.Context, role Role) (*Registry, error) {
 		return nil, err
 	}
 	return reg, nil
+}
+
+// dedupe returns names without repeats, in their order.
+func dedupe(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// inOrNil returns a role's In for storing: nil (NULL) for anywhere.
+func inOrNil(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	return slices.Clone(in)
 }
 
 func nonNil(ps []Permission) []Permission {
