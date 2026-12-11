@@ -6,9 +6,9 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) next, discussed first |
+| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design) done, RB1 next |
 | **Owner** | Samiul Hoque |
-| **Last updated** | 2026-10-26 |
+| **Last updated** | 2026-12-11 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
 
 ---
@@ -120,6 +120,8 @@ gracefully.
 | **v0.5** | Design kits & public release | **Public release** | Bootstrap, Bulma, Pico and Tailwind as kits a developer picks or switches to; API stability pass, release plumbing, versioned docs, launch |
 | **v0.6** | Frontends | Public | Vue, React and Svelte two ways: separate frontends on the API (login, types, serving them), and stacks tied to the Go app on Inertia |
 | **v0.7** | Frontend scaffolds & CSS kits | Public | An API project with a React, Vue or Svelte SPA scaffolded (`--frontend=`); the six CSS kits for every frontend stack |
+| **v0.8** | Organizations: the foundations | Public | Organizations as tenants, teams as groups, grants on resources, isolation enforced by the data layer, invitations, transfer and deletion, used from Go (`examples/orgs`) |
+| **v0.9** | Organizations: the generators | Public | `make:orgs` and org-owned `make:crud` in every stack and SPA; the admin |
 | **v1.0** | Stable | Public | API stability promise |
 
 The plan changed on 2026-10-07 (design D243): the public release moved from
@@ -749,12 +751,78 @@ Svelte SPA are the least predictable.
 
 ---
 
-### Backlog (after v0.7, unordered)
+### v0.8 — Organizations: the foundations
+
+Goal: organizations as tenants (#31), designed in O1 with Samiul
+(design §15.1, D419–D439; `docs/planning/orgs-plan.md`): the org is the
+tenant; resources belong to it; access through roles granted to users
+and the org's teams, on the org or a resource; isolation between orgs and
+within one enforced by the data layer, failing closed. v0.8 builds what
+everything rests on, used from Go; v0.9 generates it.
+
+| WP | Work package | Notes |
+|---|---|---|
+| O1 | Design | ✅ Done 2026-12-11 (design §15.1, D419–D439) |
+| RB1 | rbac | Checks on a resource's chain (`AuthorizeOn`, `CanOn`, `RequireOn`); generic groups and group grants; roles listing where they may be granted; grants recording their tenant; global grants stopping at an org's edge; the user's visible resources for the filters; migrations and the upgrade guide |
+| DF1 | Data-layer filters | The generic, fail-closed model filter in `db` on every entry point (queries, `Find`, writes by row, inserts, `Upsert`, relations, pivots, search, vector chunks); "not found" for invisible rows; explicit escape hatches; the org and user carried into jobs; every database; allocation budgets on Go 1.26 and 1.27 |
+| OR1 | Package `orgs` | Orgs and slugs, members, teams, personal orgs, the current org (path or subdomain), `orgs.Owned` and the declarations, org roles and the last-owner rule, staff entry, events, audit, settings, commands |
+| TK1 | Resource tokens | A user's API token limited to one resource |
+| OR2 | Invitations | Three targets, acceptance at the org's edge, hashed tokens, queued localized mail, sign-up and social log-in, the endpoints an SPA uses, rate limits, pruning |
+| OR3 | Transfer and deletion | The transfer's steps, approvals, waiting period and reset; deletion's grace period, restore and purge; the last owner's account |
+| SC1 | Checks | `security:check` (raw SQL on owned tables, escape hatches), `doctor` (members against grants) |
+| E8 | Docs and exit check | `examples/orgs`, `examples/teams` renamed `examples/rbac`, the concept page, a guide, reference, glossary, `upgrade/v0.8.md`; docs-only readers and an audit |
+| R8 | Release | Dependabot's proposals, bugs reported since v0.7, v0.8.0 |
+
+**Order:** O1, RB1, DF1, OR1, TK1, OR2, OR3, SC1, E8, R8 (RB1 before DF1:
+the filter within an org reads rbac's visible resources). Sizes are
+relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
+
+**Exit criteria**
+
+- `examples/orgs` (two orgs, teams, projects with tasks): a test per entry
+  point shows no row crosses orgs or reaches a user without a grant, on
+  SQLite, PostgreSQL and MySQL.
+- A query on an org-owned model without a current org fails; every escape
+  hatch is reported by `security:check`.
+- Invitations, transfer (each step, and cancelling at each) and deletion
+  (restore, purge) tested end to end.
+- Apps using rbac today upgrade by the guide; `examples/rbac` behaves as
+  `examples/teams` did.
+- No known P0/P1 bugs; every public API documented.
+
+**Progress**
+
+| WP | Status |
+|---|---|
+| O1 Design | ✅ Done 2026-12-11 (design §15.1, D419–D439): the structure, isolation, `orgs`' rules and the two releases, decided with Samiul over 2026-12-09 and 2026-12-11 |
+
+### v0.9 — Organizations: the generators
+
+Goal: v0.8's organizations generated in every stack, as `make:auth` is.
+
+| WP | Work package | Notes |
+|---|---|---|
+| G1 | web and api | `make:orgs` (pages or endpoints, OpenAPI, mail, `orgs.yaml`, tests); `make:crud` for org-owned resources and children; `make:auth` creating the personal org |
+| G2 | Inertia stacks | The same for react, vue and svelte |
+| G3 | SPAs | The same for the three SPAs |
+| AD2 | Admin | Orgs, members, teams, invitations and transfers in the admin |
+| E9 | Docs and exit check | A guide per stack, translations (bn, es, fr), the coding-agent skill and `AGENTS.md`; a docs-only reader per stack and database, an audit |
+| R9 | Release | v0.9.0 |
+
+**Exit criteria**
+
+- `anetos new` in each stack and SPA, `make:auth`, `make:orgs`,
+  `make:crud Project … --org` and a child resource give a tested app with
+  orgs, teams, invitations, transfer and deletion, on the three databases.
+- A docs-only reader per stack builds it from the guides.
+
+---
+
+### Backlog (after v0.9, unordered)
 
 a Content-Security-Policy helper (`web.CSP`, with nonces for inline scripts; `anetos new` setting a policy per stack; SD1 documents one by hand) · OpenAPI client code generation for languages other than TypeScript · WebSockets/broadcasting · debug dashboard (requests, queries, jobs and mail of a running app) · notifications (mail, SMS, Slack channels) · multi-tenancy · feature
 flags · search engine drivers behind `Search` (Meilisearch, Typesense, OpenSearch) · Inertia SSR, infinite scroll and Precognition · read/write DB splitting ·
-roles and permissions: scope hierarchies, roles a team defines for itself, `make:auth` with roles ·
-teams (a teams module extending auth, managed in the admin) · content review workflow (drafts, reviewers, a review queue in the admin) · soft deletes that cascade to related rows · audit log: tamper evidence (hash chain), database triggers for raw SQL on PostgreSQL, pivot writes ·
+roles and permissions: roles an org defines for itself, `make:auth` with roles · organizations: tokens owned by a resource (service accounts), joining by email domain, SSO and SCIM · content review workflow (drafts, reviewers, a review queue in the admin) · soft deletes that cascade to related rows · audit log: tamper evidence (hash chain), database triggers for raw SQL on PostgreSQL, pivot writes ·
 AI: MCP server (the app's tools to MCP clients) and client (remote tools for agents), provider failover, images and files as model inputs, speech and transcription, providers' own tools (web search, code execution), more providers (as plugins), Vertex AI, Bedrock and Azure OpenAI authentication for the drivers ·
 pub/sub ordering keys (Google) · more drivers (NATS, Kafka, SQS, RabbitMQ, GCS, Azure Blob), mostly as plugins ·
 `make:crud`: money (decimal) fields, a confirmation before deleting · binding errors as sentences with the field's name, shown with the form's other errors.
@@ -941,3 +1009,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-09 | E7 done: v0.7's exit criteria met (design D413–D417); next R7 |
 | 2026-12-09 | R7 split: R7a, the generated inputs' labels as catalog keys (design D418), then R7b, v0.7.0 directly (Samiul's choices) |
 | 2026-12-09 | R7a done (design D418); v0.7.0 released (R7b); organizations (#31) next, discussed first |
+| 2026-12-11 | Organizations (#31) discussed and designed with Samiul (O1, design §15.1, D419–D439): v0.8 the foundations, v0.9 the generators; the backlog's teams item folded in |

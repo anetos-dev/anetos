@@ -12,7 +12,7 @@
 |---|---|
 | **Status** | Living document: the decisions up to v0.7.0, and the next version's as they are made |
 | **Owner** | Samiul Hoque |
-| **Last updated** | 2026-10-26 |
+| **Last updated** | 2026-12-11 |
 | **Related** | [Roadmap](../planning/roadmap.md) · [Documentation guide](../contributing/documentation-guide.md) · [ADRs](adr/) |
 
 ## Contents
@@ -2996,6 +2996,168 @@ if err := auth.Authorize(c, policies.Post.Update, &post); err != nil { return ni
   layout's header shows `AccountMenu`, and `sessions.Use(a.Middleware)`
   makes every page with a session know its user.
 
+### 15.1 Organizations, teams and isolation (designed in O1; v0.8–v0.9)
+
+Designed with Samiul on 2026-12-09 and 2026-12-11 (issue #31; the
+discussion in the project's `orgs-teams-discussion.md`, the plan in
+`orgs-plan.md`). Not implemented yet: v0.8 builds the foundations (rbac,
+the data layer, package `orgs`), v0.9 the generators (D439).
+
+**The model** (D419). An **organization** is the tenant: one level,
+never nested; whose data a row is. **Resources** (an app's projects,
+say) belong to one org, and **children** of a resource (a project's
+tasks) follow it. Access inside an org comes from grants of roles to
+**users** and to the org's **teams** (groups of the org's users), on the
+org or on a resource; a user's permissions are the union of all of them.
+Teams are grantees, not levels: a team receives roles on several
+resources, a user is in several teams. The precedent is Google Cloud's
+IAM (bindings of a principal, a role and a resource, inherited downward,
+only adding; its groups are teams). Not in the model: nested orgs or
+folders, deny rules, conditional grants, teams across orgs, tokens owned
+by a resource (later), billing, SSO and SCIM, joining by email domain,
+a database per tenant (the backlog's "multi-tenancy").
+
+```go
+type Project struct {
+	db.Model
+	orgs.Owned          // org_id, set from the current org
+	Name string
+}
+func (Project) ScopeKind() string { return "project" } // a resource
+
+type Task struct {
+	db.Model
+	orgs.Owned
+	ProjectID int64 `db:"project_id" orgs:"resource"` // a child of a project
+	Title     string
+}
+
+projects, err := db.Query[Project](ctx).Get()           // this org's, the ones the user may see
+err = rbac.AuthorizeOn(ctx, &project, perms.EditProject) // grants on org:3 or project:7
+```
+
+**rbac** (D420–D424):
+
+- **Checks on a resource** walk its chain: `rbac.AuthorizeOn(ctx, res,
+  perm)`, `CanOn`, `RequireOn`; the resource gives its scopes
+  (`org:3`, `project:7`), and a grant in any of them allows. Grants stay
+  keyed `kind:id`: no parent table, no lookups; a resource that moves
+  changes its chain, not its grants. `CanIn` and `AuthorizeIn` are
+  unchanged.
+- **Groups** are generic rbac, usable without orgs (an "auditors" group
+  in a single-tenant app): groups, their members, and group grants in a
+  table of their own, shaped as `rbac_grants`. A user's grants are their
+  own and their groups', read once per operation as today.
+- **Roles say where they may be granted:** a role lists scope kinds
+  (`org`, `project`); none means anywhere, as before. Roles stored in the
+  database get the field by a migration.
+- **Grants and groups record their tenant** (`tenant`, "" without orgs),
+  so everything in an org is one query (members, reset, purge).
+- **Global grants stop at an org's edge.** Inside an org's scopes, only
+  the org's own grants count; site staff enter an org only with a
+  declared permission (`orgs.EnterAny`), every entry audited, and then
+  have their global roles' permissions there.
+
+**Isolation** (D426–D430) is automatic and fails closed, in `db`:
+
+- `db` gets a generic **model filter** hook (`db` can't import `orgs`):
+  a filter registered for a model adds conditions from the context to
+  every query, write and load. `orgs` registers two layers. **Between
+  orgs:** `org_id` is the current org. **Within an org:** a resource is
+  visible with a grant on it (own or a team's) or an org-wide role; a
+  child follows its resource (`project_id IN (…)`, a subquery on the
+  grants for users with many). A resource kind can be marked **open**:
+  every member sees it, grants still needed to change it.
+- **Fail closed:** a query on an org-owned model with no current org, or
+  a resource with no user, is an error, not every row. A row that exists
+  but isn't visible is "not found". Inserts set `org_id` from the
+  current org and refuse another; a child can't be written under a
+  resource the user can't see; `Upsert`'s conflict keys and unique keys
+  on owned tables include `org_id`; pivots keep both sides in one org;
+  search and vector chunks are filtered. Generated migrations use
+  composite foreign keys `(org_id, x_id)`, so the database refuses links
+  across orgs.
+- **Declarations:** `orgs.Owned` adds `org_id`; a resource names its kind
+  (`ScopeKind`); a child tags the column naming its resource. Children
+  at any depth carry the resource's ID directly, as every owned row
+  carries `org_id`: the filter is one subquery, never a walk.
+- **Outside a request:** jobs carry the org and the user (an
+  `anetos.Carrier`, as the audit actor), and the user's grants are read
+  again when the job runs; scheduled tasks and commands say which orgs
+  they act on (`orgs.Each(ctx, fn)`: each org, no visibility limit
+  inside). Escape hatches are explicit and listed by `security:check`.
+- **Raw SQL** (`Raw`, `Exec`, `Join`) on an org-owned table fails
+  `security:check` unless the line says why (`//anetos:unfiltered
+  <reason>`).
+
+**Package `orgs`** (D425, D431–D438):
+
+- **The current org is in the URL:** `ORGS_STRATEGY=path` (default,
+  `/orgs/{slug}/…`, the prefix configurable; with the locale prefix
+  `/{locale}/orgs/{slug}/…`) or `subdomain` (`{slug}.example.com`;
+  refused with the locale's subdomain strategy). The session only
+  remembers the last org, to land there after logging in. Links work,
+  and two tabs can be in two orgs.
+- **The slug** is permanent and unique across the site, like a Google
+  Cloud project ID: lowercase letters, digits and hyphens, 3–40, a letter
+  first, reserved words refused (`admin`, `api`, `www`, `new`,
+  `settings`, …). It's held while the org exists, grace period included,
+  and released when the org is purged. The display name is editable.
+- **Members:** anyone with any access in the org (an org role, a team, a
+  resource) has a row in `org_members` (`joined_at`, `invited_by`), their
+  seat: created on the first access, removed with the last. Only `orgs`
+  writes members and grants, in one transaction; `doctor` reports any
+  that disagree.
+- **Org roles:** `org-owner` and `org-admin`, granted only on an org (the
+  app names them in its pages); at least one owner always (the last can't
+  leave, be removed or be demoted); owners and admins manage teams; a
+  team can't hold the owner role.
+- **Invitations** have one of three targets: an org role, a team, a role
+  on a resource. Acceptance is needed only at the org's edge: someone not
+  yet in the org gets an emailed link; a member is added to teams and
+  resources directly. The token is 32 random bytes stored as its SHA-256,
+  single-use, expiring (7 days); lookups are rate-limited; the page sends
+  `Referrer-Policy: no-referrer`. The link opens the app's page (an
+  SPA's route), which shows a short summary and accepts through the API
+  once the visitor has logged in; signing up with the invited email
+  verifies it. Social log-in accepts when the provider's verified email
+  is the invited one; otherwise the invitation is refused (a setting
+  allows any logged-in user). The inviter must be allowed to grant that
+  role there (D173), checked again at acceptance. Creating orgs and
+  inviting need a verified email.
+- **Ownership transfer** resets the org's access: every grant, team,
+  member, pending invitation and resource token goes; the new owner is
+  the only owner; the data stays. Steps: the owner starts it (seeing what
+  will be removed, typing the slug); any one other owner approves, when
+  there is one (a setting); the recipient accepts (a verified email; two-factor if the
+  app requires it); the owner confirms again; after a waiting period (24
+  hours, a setting), during which either side or any owner can cancel, a
+  queued job resets. Each step asks for the password again (and the
+  two-factor code when on), is audited and emailed to both sides and to
+  every owner and admin; the offer expires after 7 days;
+  `BeforeTransfer` can refuse.
+- **Deletion:** started like a transfer (an owner, the password, the
+  slug; one other owner's approval when there is one); the org is soft
+  deleted for a grace period (30 days, a setting), "not found" to
+  everyone, restorable by its owners; invitations, a pending transfer and
+  resource tokens end at once and members are emailed. Then a scheduled
+  job purges the org's rows in every owned table, its grants, teams and
+  members (a hook for the app's files and outside services); the audit
+  log stays. A user who is the last owner of an org with other members
+  can't delete their account until they transfer or delete it.
+- **Personal org:** created for each user by default (a setting turns it
+  off); a generated slug (`u-` and random characters, so no username
+  shows), a name from the catalog, renamable; not transferable, deleted
+  with the user. No limit on creating more orgs by default; a setting
+  and a `BeforeCreate` hook for apps that limit or charge.
+- **Tokens:** an org has none. A user's API token can be limited to one
+  resource, never above the user's permissions there; tokens owned by a
+  resource (as Google Cloud's service accounts) come later.
+
+**Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
+"team" now means a group in an org); `examples/orgs` shows orgs, teams,
+projects and tasks.
+
 ---
 
 ## 16. Plugin system
@@ -3982,6 +4144,27 @@ unless new information arrives), **Open**, **Superseded**.
 | D416 | `anetos-dev/locales` translates the SPAs' catalogs (`spa.yaml`, `spa-auth.yaml`) into every locale it has; `locale:add` copies each when the app has its English file, and the module's test checks each folder against the scaffold's English | Accepted | Samiul's choice (2026-12-09) over the SPA-only keys: an app that adds a language gets its whole SPA translated, as `make:auth`'s pages are (D197) |
 | D417 | The upgrade guide `upgrade/v0.7.md` covers what an existing project meets: layouts made before K5, `css:use` and `make:auth` on them, generic type names in hyphenated modules, and what's new to opt into | Accepted | Every minor release with a change an existing project notices has its upgrade guide, as the roadmap's versioning rules ask |
 | D418 | `make:crud` and `make:auth` give each form field a `label` tag that is a catalog key (`<table>.labels.<field>`, `auth.labels.<field>`), with a `labels:` block of lowercase words in the catalog they write (English: the field's words, initialisms in capitals, "image URL"; the settings' `locale` is "language"); the locales module translates `auth.labels`. An API project's models have no catalog without an SPA, so their inputs get no `label` tag there; fields no form shows (tokens, device names) get none. `validate` resolves a label named by another field's rule (`after:starts_on`) the same way as the field's own | Accepted | Samiul's choice (2026-12-09, R7a) over `validation.attributes`: that block is keyed by the field's key alone, so `title` would have one word in every model; the tag names the model's own entry, and a translator finds it beside the model's other text. The words are lowercase because messages use them mid-sentence ("The title field is required.") |
+| D419 | Organizations are the tenant, one level, never nested; resources belong to one org and children follow their resource; access comes from roles granted to users and to the org's teams (groups of its users) on the org or a resource, and is their union; teams are grantees, not levels. Out: nested orgs or folders, deny rules, conditional grants, teams across orgs, resource-owned tokens (later), billing, SSO and SCIM, joining by email domain, a database per tenant | Accepted | Samiul's model (2026-12-09), after Google Cloud's IAM; the backlog's "teams" item and #31 become one feature with two parts (the tenant and groups inside it); teams owned by a user or across orgs would put control of an org's data outside it (transfer, other admins, audits) |
+| D420 | A check on a resource walks its chain (`rbac.AuthorizeOn`, `CanOn`, `RequireOn`): the resource gives its scopes (`org:3`, `project:7`), a grant in any allows; grants stay keyed `kind:id`, with no parent table or lookups; `CanIn`/`AuthorizeIn` unchanged | Accepted | Grants on an org and on a resource must both work, and generated handlers must check the resource's chain from the start, or grants on resources added later do nothing; a partial reversal of D170's "no scope hierarchy", kept to chains the caller gives |
+| D421 | Groups are generic rbac: groups, their members and group grants (a table shaped as `rbac_grants`); a user's grants are their own and their groups', read once per operation; an org's teams are groups with the org as tenant | Accepted | Samiul's choice (2026-12-11): an app without orgs can have groups too; existing grant rows are untouched |
+| D422 | A role lists the scope kinds it may be granted in; none means anywhere (as before); stored roles get the field by a migration | Accepted | Samiul: "a single list rbac might not work for many things"; one catalog with places keeps one set of checks and leaves existing apps as they are |
+| D423 | Grants and groups record their tenant (`tenant`, "" without orgs) | Accepted | Members, the transfer's reset and the purge each need everything in an org in one query, without searching the app's tables for its resources |
+| D424 | Global grants stop at an org's edge: inside an org's scopes only its own grants count; site staff enter an org only with a declared permission (`orgs.EnterAny`), each entry audited, and then have their global roles' permissions there | Accepted | Samiul's choice (2026-12-11): otherwise every global administrator sees every customer's data; changes D170's "a global grant applies in every scope" for scopes inside an org |
+| D425 | `org_members` (`joined_at`, `invited_by`) is a member's seat: anyone with any access in the org (an org role, a team, a resource) has one, created on the first access and removed with the last; only `orgs` writes members and grants, in one transaction; `doctor` reports disagreements | Accepted | Samiul's choices (2026-12-09): seats, joined dates and an audit row need a table; an exception to D170's "no membership table", for an org's lifecycle (invited, joined, left) |
+| D426 | Isolation is automatic and fails closed: a generic model-filter hook in `db` (filters from the context on every query, write and load), with two layers from `orgs`: between orgs (`org_id`) and within an org (a resource visible with a grant on it, own or a team's, or an org-wide role; a child follows its resource); no current org or user is an error; an invisible row is "not found"; inserts take `org_id` from the current org; `Upsert` and unique keys include `org_id`; pivots stay in one org; search and vector chunks are filtered; generated migrations use composite foreign keys `(org_id, x_id)` | Accepted | Samiul's choice (2026-12-09): "better to solve it correctly than to take shortcut"; one missed filter would show one customer's data to another, and helpers or static checks can't prove none is missed; soft deletes already filter this way |
+| D427 | `orgs.Owned` adds `org_id`; a resource names its kind (`ScopeKind`); a child tags the column naming its resource (`orgs:"resource"`); children at any depth carry the resource's ID directly | Accepted | The filter stays one condition and one subquery, never a walk up a chain, as `org_id` is carried on every owned row |
+| D428 | Inside an org a resource is visible only with a grant on it (own, a team's, or an org-wide role); a resource kind can be marked open: every member sees it, grants still needed to change it | Accepted | Samiul's choice (2026-12-11): strict by default, with an opt-in for resources the whole org should see |
+| D429 | Raw SQL (`Raw`, `Exec`, `Join`) on an org-owned table fails `security:check` unless the line gives a reason (`//anetos:unfiltered <reason>`) | Accepted | Samiul's choice (2026-12-11): raw SQL is the one path the filters can't cover; CI catches unmarked uses |
+| D430 | Jobs carry the org and the user (an `anetos.Carrier`), the user's grants read again when the job runs; scheduled tasks and commands name the orgs they act on (`orgs.Each`, no visibility limit inside each); every escape hatch is listed by `security:check` | Accepted | Work outside a request has no URL to take the org from; failing closed there makes each exception explicit and reviewable |
+| D431 | The current org is in the URL: `ORGS_STRATEGY=path` (default, `/orgs/{slug}/…`, prefix configurable, after the locale prefix) or `subdomain`; the locale's and the org's subdomain strategies together are refused at boot; the session only remembers the last org | Accepted | Samiul's choices (2026-12-09, 2026-12-11): as Google Cloud, configurable by the developer; links and bookmarks work, two tabs can be in two orgs, and the filters never depend on hidden state |
+| D432 | An org's slug is permanent and unique across the site (lowercase letters, digits, hyphens, 3–40, a letter first, reserved words refused), held while the org exists (grace period included) and released when it is purged; the display name is editable; only orgs have slugs | Accepted | Samiul's choice (2026-12-11), as a Google Cloud project ID: URLs never break while the org exists |
+| D433 | `orgs` declares `org-owner` and `org-admin` (granted only on an org); at least one owner always; owners and admins manage teams; a team can't hold the owner role | Accepted | Samiul's choice (2026-12-09) for teams; ownership stays with named people |
+| D434 | Invitations have one target (an org role, a team, a role on a resource); acceptance only at the org's edge (members are added directly); a 32-byte token stored as its SHA-256, single-use, 7 days, rate-limited lookups, `no-referrer`; the app's page (an SPA's route) accepts through the API after log-in; signing up with the invited email verifies it; social log-in needs the provider's verified email to match (a setting allows any user); D173's check at invite and acceptance; creating orgs and inviting need a verified email | Accepted | Samiul accepted Claude's proposals (2026-12-11): acceptance at the edge stops anyone putting anyone into their org; inside it, asking again is friction |
+| D435 | Ownership transfer resets the org's access (grants, teams, members, invitations, resource tokens; the data stays): the owner starts it (typing the slug), one other owner approves when there is one, the recipient accepts (verified email; two-factor if the app requires it), the owner confirms again, and after a 24-hour waiting period (settings) a queued job resets; each step re-asks the password, is audited and emailed; the offer expires in 7 days; `BeforeTransfer` can refuse | Accepted | Samiul's choices (2026-12-09): the new owner starts clean; approvals on both sides and a waiting period guard against mistakes and hijacked accounts |
+| D436 | Deletion: started like a transfer; a soft delete for a grace period (30 days, a setting), restorable by owners, the org "not found" meanwhile; then a scheduled purge of its rows in every owned table, grants, teams and members, with a hook for the app's cleanup; the audit log stays; the last owner of an org with other members can't delete their account | Accepted | Samiul accepted Claude's proposal (2026-12-11); the owned tables are known from the models' declarations |
+| D437 | A personal org per user by default (a setting turns it off): a generated slug (`u-` and random characters), a name from the catalog, not transferable, deleted with the user; no limit on creating orgs by default (a setting and a `BeforeCreate` hook) | Accepted | Samiul's choices (2026-12-09, 2026-12-11): apps can charge for more orgs; a generated slug never shows a username |
+| D438 | Orgs have no tokens; a user's API token can be limited to one resource, never above the user's permissions there; tokens owned by a resource (service accounts) later | Accepted | Samiul's choice (2026-12-11): the small step first; resource-owned tokens become another grantee later |
+| D439 | Two releases: v0.8 the foundations (rbac, the data-layer filters, `orgs` with invitations, transfer and deletion, resource tokens, checks, `examples/orgs`), v0.9 the generators (`make:orgs` and org-owned `make:crud` in every stack, the admin); `examples/teams` becomes `examples/rbac` | Accepted | Samiul's choice (2026-12-11): the hard parts are used before generated pages copy them into apps; v0.8's API may still change in v0.9, with an upgrade guide |
 
 ---
 
@@ -4125,3 +4308,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-09 | E7 done: the guides, translations, CI test, readers and audit as designed; D417 names `make:auth` on an older frontend |
 | 2026-12-09 | R7a done: the generated inputs' labels as catalog keys (D418); after review99, the other fields' labels in rules' messages, the settings' `locale` and `time_zone` |
 | 2026-12-09 | v0.7.0 released (R7b) |
+| 2026-12-11 | O1 designed with Samiul: §15.1 organizations, teams and isolation added; D419–D439 added (D420, D424 and D425 change D170) |
