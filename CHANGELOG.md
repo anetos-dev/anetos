@@ -32,6 +32,15 @@ All notable changes to this project are documented here. The format follows
 - `plugins/postmark` works with Anetos v0.8 too (`Requires`:
   `>= v0.2.0, < v0.9.0`) (after v0.7.0).
 
+### Security
+- `golang.org/x/net` v0.64.0 in the driver and example modules
+  (GO-2026-7051: CPU use in IDNA processing; GO-2026-7052: in HTTP/2
+  trailers), where v0.7.0 had v0.63.0 (DEP2). Apps decide the version
+  they build with: run
+  `go get golang.org/x/net@v0.64.0` if `go.mod` lists an older one. The
+  standard library's fixes come with Go 1.27.5 and 1.26.12: build with
+  those or later.
+
 ## [0.7.0] - 2026-12-09
 
 Single-page apps and CSS frameworks for every frontend. An API project

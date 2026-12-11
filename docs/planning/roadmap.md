@@ -763,7 +763,7 @@ everything rests on, used from Go; v0.9 generates it.
 | WP | Work package | Notes |
 |---|---|---|
 | O1 | Design | ✅ Done 2026-12-11 (design §15.1, D419–D439) |
-| RB1 | rbac | Checks on a resource's chain (`AuthorizeOn`, `CanOn`, `RequireOn`); generic groups and group grants; roles listing where they may be granted; grants recording their tenant; global grants stopping at an org's edge; the user's visible resources for the filters; migrations and the upgrade guide |
+| RB1 | rbac | Checks on a resource's chain (chains as scopes, `rbac.ChainOf`); generic groups and group grants; roles listing where they may be granted; grants recording their tenant; global grants stopping at an org's edge; the user's visible resources for the filters; migrations and the upgrade guide |
 | DF1 | Data-layer filters | The generic, fail-closed model filter in `db` on every entry point (queries, `Find`, writes by row, inserts, `Upsert`, relations, pivots, search, vector chunks); "not found" for invisible rows; explicit escape hatches; the org and user carried into jobs; every database; allocation budgets on Go 1.26 and 1.27 |
 | OR1 | Package `orgs` | Orgs and slugs, members, teams, personal orgs, the current org (path or subdomain), `orgs.Owned` and the declarations, org roles and the last-owner rule, staff entry, events, audit, settings, commands |
 | TK1 | Resource tokens | A user's API token limited to one resource |
@@ -796,6 +796,7 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 |---|---|
 | O1 Design | ✅ Done 2026-12-11 (design §15.1, D419–D439): the structure, isolation, `orgs`' rules and the two releases, decided with Samiul over 2026-12-09 and 2026-12-11 |
 | RB1 rbac | ✅ Done 2026-12-11 (design D440–D445; Samiul's choices: visibility by a view permission per kind, no groups in groups): chains as scopes (`rbac.ChainOf(org, project)`, so every function taking a scope works on resources), tenant and resource kinds (`DeclareTenant`, `DeclareResource`, `DeclareOpenResource`) with global grants stopping at a tenant's edge and resources' bare scopes refused, groups (`CreateGroup`, `AddToGroup`, `AssignGroup`, `AuthorizeGroup`…), `Role.In`, `Grants.Visible`, `RemoveTenant`, `RemoveUserIn`, a second migration; the guide's steps 8 and 9, the concept page, the reference, `upgrade/v0.8.md`. Review100's findings fixed (a deleted role revived for groups, a grant in one tenant overwriting another's on the same ID, group roles changed without a check, a narrowed role that couldn't be taken away, a stale cache after `Sync` with no roles, group names' case, the docs) |
+| DEP2 Dependencies | ✅ Done 2026-12-12: `golang.org/x/net` v0.64.0 in the 14 modules that had v0.63.0 (GO-2026-7051, GO-2026-7052, published after v0.7.0, failed both `vuln` jobs from O1 on); `govulncheck` clean on Go 1.27.5 and 1.26.12 |
 
 ### v0.9 — Organizations: the generators
 
@@ -1012,3 +1013,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-09 | R7a done (design D418); v0.7.0 released (R7b); organizations (#31) next, discussed first |
 | 2026-12-11 | Organizations (#31) discussed and designed with Samiul (O1, design §15.1, D419–D439): v0.8 the foundations, v0.9 the generators; the backlog's teams item folded in |
 | 2026-12-11 | RB1 (rbac: chains, tenants, groups) done (design D440–D445) |
+| 2026-12-12 | DEP2 (`golang.org/x/net` v0.64.0 for two new advisories) done, before DF1 |
