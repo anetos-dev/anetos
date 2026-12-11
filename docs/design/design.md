@@ -3002,7 +3002,8 @@ Designed with Samiul on 2026-12-09 and 2026-12-11 (issue #31; the
 discussion in the project's `orgs-teams-discussion.md`, the plan in
 `orgs-plan.md`). v0.8 builds the foundations (rbac, the data layer,
 package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
-(RB1, D440–D445).
+(RB1, D440–D445) and the data layer's filter mechanism (DF1,
+D446–D451).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3109,6 +3110,30 @@ all, ids, err := g.Visible(rbac.ScopeOf("org", 3), "project") // what lists show
 - **Raw SQL** (`Raw`, `Exec`, `Join`) on an org-owned table fails
   `security:check` unless the line says why (`//anetos:unfiltered
   <reason>`).
+
+**The filter mechanism** (DF1, D446–D451), which `orgs` plugs into:
+
+- The hook is internal (`internal/rowfilter`; apps can't register
+  filters). A resolver installed on a `*db.DB` gives each model's
+  filter, once per model. A filter gives a statement's conditions (a
+  column's values, or a subquery for long lists), checks a row about to
+  be inserted or updated and sets the columns it owns, and names those
+  columns; it refuses with an error when the context lacks what it
+  needs. `rowfilter.Unfiltered(ctx)` turns filters off; apps will reach
+  it only through `orgs.Unfiltered(ctx, reason)`, which logs the reason
+  and which `security:check` reports (OR1, SC1) (D446).
+- Filtered: queries, `Find`, counts, `Exists`, aggregates, `Pluck`,
+  `Select`, both paginations, search, `Similar` and `Hybrid` (their
+  candidates chosen among visible rows), bulk updates, deletes and
+  restores, writes by row (a hidden row is `ErrNotFound`), inserts,
+  eager loads and `WhereHas` (the related model's filter, in the running
+  query's context), pivot writes (both rows visible; links to hidden
+  rows left alone) (D447); `Upsert` (D448); the `unique` and `exists`
+  rules (D449); vector chunks (D450). Not filtered: `Raw`, `Exec`, a
+  `Join`'s SQL, and the framework's upkeep of every tenant's rows
+  (`PruneAllTrashed`, `PruneChunks`) (D450).
+- With no resolver, a statement costs a context lookup and an atomic
+  load more, and no allocation (D451).
 
 **Package `orgs`** (D425, D431–D438):
 
@@ -4191,6 +4216,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D443 | A resource kind names its view permission; `Grants.Visible(tenant, kind)` answers all (an open kind, or the permission on the tenant, an org-wide role or a global one for staff) or the IDs of the resources whose chain allows it, from the grants already loaded | Accepted | Samiul's choice (2026-12-11) over any grant on the chain: a billing role at org level doesn't reveal projects; the data layer's filter (DF1) uses it |
 | D444 | A role's `In` lists the scope kinds it may be given in (`global` for the global scope; none: anywhere); `Assign`, `Sync`, `AssignGroup` and `AuthorizeRole` refuse it elsewhere (`ErrRoleNotAllowed`, 422); stored roles keep it in `rbac_roles.scope_kinds` (NULL: anywhere) | Accepted | D422; an org's role given on a project by mistake would grant org-wide powers there |
 | D445 | rbac's second migration adds `rbac_grants.tenant` ("" for existing rows, which keep working), `rbac_roles.scope_kinds` and the groups' three tables; `RemoveTenant` and `RemoveUserIn` act on everything given in a tenant; `UsersWith` counts groups' members and, in a tenant, checks each user as `CanIn` does | Accepted | D423; existing apps upgrade by running their migrations |
+| D446 | Row filters are an internal hook, `internal/rowfilter`: a resolver installed on a `*db.DB` gives a model's filter (by type, or by table alone for the validation rules), resolved once and cached with the resolver (replacing it drops the cache); a filter gives conditions (`Cond`: a column's values, or a subquery with arguments), checks and fills rows on insert and update, and names the columns it owns; any error refuses the statement (fail closed); `rowfilter.Unfiltered(ctx)` turns filters off, and apps will get it only as `orgs.Unfiltered(ctx, reason)` (OR1), which logs the reason and `security:check` lists (SC1) | Accepted (Samiul's choices: internal hook, escape hatch with a logged reason) | `db` can't import `orgs`; a public hook is a commitment no app has asked for yet; a missing org must never mean every row |
+| D447 | Every statement on a filtered model goes through its filter: reads (queries, `Find`, counts, `Exists`, aggregates, `Pluck`, `Select`, pagination, search, `Similar` and `Hybrid`, whose candidate chunks and keyword matches are chosen among visible rows), bulk updates, deletes and restores (which can't assign the filter's columns, whatever their case), writes by row (the filter's conditions join the primary key, so a hidden row is `ErrNotFound`; the filter checks the row first), inserts (the filter checks and fills each row, converting only numbers that fit and between string and bytes), eager loads and `WhereHas` (the related model's filter, applied in the context the query runs in), and pivot writes (the row and every related row to link must be visible, soft-deleted ones included; `Detach`, `DetachAll` and `Sync` only touch links to visible related rows); `Raw`, `Exec` and a `Join`'s own SQL are not (SC1 reports them) | Accepted | Every path that reaches rows must be filtered, or one forgotten path leaks another org's data; SQL written by hand can't be parsed reliably, so it is flagged instead |
+| D448 | `Upsert` on a filtered model needs the filter's columns among the conflict columns and refuses to update them; with update columns, it counts the rows that would conflict (on the conflict columns, or on a primary key the row sets) with and without the filter, 100 rows at a time, and refuses (`ErrNotFound`) if any is hidden; every unique key of a filtered table must include the filter's columns (the generated migrations do) | Accepted | `ON CONFLICT` and `ON DUPLICATE KEY UPDATE` update the conflicting row without a WHERE, and MySQL's fires on any unique key, the primary key included; the count keeps a hidden row from being overwritten. A hidden row another transaction inserts between the count and the upsert isn't seen: a race within one tenant, not across tenants |
+| D449 | The `unique` and `exists` rules apply the filter of the table they name (the resolver gets the table, no type); `exists` applies all its conditions, `unique` skips those marked `Visibility` (the ones narrowing a tenant's rows to those the user sees) | Accepted | A rule names a table, not a model; a value must be unique among all the tenant's rows (its unique keys include the tenant), but a reference must point at a row the user may see |
+| D450 | Vector chunks follow their records: `Chunks` and `NearestChunks` return only visible records' chunks; `ReplaceChunks` on a record hidden from the context is `ErrNotFound` (it used to treat a missing record as deleted and clear its chunks); `PruneChunks` and `PruneAllTrashed` (`db:prune-trashed`) act on every tenant's rows, unfiltered | Accepted | Chunks hold the records' text; pruning is upkeep that runs with no org (a scheduled task) and removes what is gone or expired everywhere, which a filtered view can't tell |
+| D451 | With no resolver installed, a statement costs a context lookup and an atomic load, and no allocation; the allocation budgets stay as they were, on Go 1.26 and 1.27 | Accepted | Apps without organizations pay nothing for them |
 
 ---
 
@@ -4336,3 +4367,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-09 | v0.7.0 released (R7b) |
 | 2026-12-11 | O1 designed with Samiul: §15.1 organizations, teams and isolation added; D419–D439 added (D420, D424 and D425 change D170) |
 | 2026-12-11 | RB1 (rbac for organizations) designed and built: §15.1's rbac part rewritten; D440–D445 added (D440 replaces D420's `AuthorizeOn` names with chains as scopes) |
+| 2026-12-12 | DF1 (the data layer's filter mechanism) designed and built: §15.1's filter paragraph and D446–D451 added; after review101, `Similar`'s candidates, `WhereHas` in the running query's context, pivot links to hidden rows, `Upsert` on any filter and on primary keys, and pruning unfiltered |

@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design) and RB1 (rbac) done, DF1 next |
+| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters) done, OR1 next |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-12-11 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
@@ -797,6 +797,7 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 | O1 Design | ✅ Done 2026-12-11 (design §15.1, D419–D439): the structure, isolation, `orgs`' rules and the two releases, decided with Samiul over 2026-12-09 and 2026-12-11 |
 | RB1 rbac | ✅ Done 2026-12-11 (design D440–D445; Samiul's choices: visibility by a view permission per kind, no groups in groups): chains as scopes (`rbac.ChainOf(org, project)`, so every function taking a scope works on resources), tenant and resource kinds (`DeclareTenant`, `DeclareResource`, `DeclareOpenResource`) with global grants stopping at a tenant's edge and resources' bare scopes refused, groups (`CreateGroup`, `AddToGroup`, `AssignGroup`, `AuthorizeGroup`…), `Role.In`, `Grants.Visible`, `RemoveTenant`, `RemoveUserIn`, a second migration; the guide's steps 8 and 9, the concept page, the reference, `upgrade/v0.8.md`. Review100's findings fixed (a deleted role revived for groups, a grant in one tenant overwriting another's on the same ID, group roles changed without a check, a narrowed role that couldn't be taken away, a stale cache after `Sync` with no roles, group names' case, the docs) |
 | DEP2 Dependencies | ✅ Done 2026-12-12: `golang.org/x/net` v0.64.0 in the 14 modules that had v0.63.0 (GO-2026-7051, GO-2026-7052, published after v0.7.0, failed both `vuln` jobs from O1 on); `govulncheck` clean on Go 1.27.5 and 1.26.12 |
+| DF1 Data-layer filters | ✅ Done 2026-12-12 (design D446–D451; Samiul's choices: the hook internal, the escape hatch taking a logged reason): `internal/rowfilter` and its use in `db` on every entry point (reads, aggregates, pagination, search, bulk and row writes, inserts, `Upsert`, eager loads, `WhereHas`, pivots, the `unique` and `exists` rules, vector chunks), failing closed; tested with stand-in filters (a tenant column, visibility lists as values and as a subquery) on every database. OR1 plugs in the org filters and carries the org and user into jobs (`anetos.Carrier`) |
 
 ### v0.9 — Organizations: the generators
 
@@ -1014,3 +1015,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-11 | Organizations (#31) discussed and designed with Samiul (O1, design §15.1, D419–D439): v0.8 the foundations, v0.9 the generators; the backlog's teams item folded in |
 | 2026-12-11 | RB1 (rbac: chains, tenants, groups) done (design D440–D445) |
 | 2026-12-12 | DEP2 (`golang.org/x/net` v0.64.0 for two new advisories) done, before DF1 |
+| 2026-12-12 | DF1 (data-layer filters: the internal hook and every entry point of `db`) done (design D446–D451) |

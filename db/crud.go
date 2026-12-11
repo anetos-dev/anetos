@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"anetos.dev/anetos/internal/rowfilter"
 )
 
 // Model hooks: implement any of these on a model's pointer type to run
@@ -167,6 +169,9 @@ func Create[T any](ctx context.Context, row *T) error {
 		t := now(ctx)
 		setTime(v, m, m.createdAt, t, true)
 		setTime(v, m, m.updatedAt, t, true)
+		if err := d.filterWrite(ctx, m, v, true); err != nil {
+			return err
+		}
 		if err := insert(ctx, d, c, m, []reflect.Value{v}, nil, nil); err != nil {
 			return err
 		}
@@ -213,6 +218,9 @@ func CreateMany[T any](ctx context.Context, rows []T) error {
 			vs[i] = reflect.ValueOf(&rows[i]).Elem()
 			setTime(vs[i], m, m.createdAt, t, true)
 			setTime(vs[i], m, m.updatedAt, t, true)
+			if err := d.filterWrite(ctx, m, vs[i], true); err != nil {
+				return err
+			}
 		}
 		if ws != nil && m.autoPK && !d.dialect.Returning() {
 			// The watchers need every row's key, which a multi-row insert
@@ -279,6 +287,20 @@ func Upsert[T any](ctx context.Context, rows []T, conflict []string, update ...s
 			return fmt.Errorf("db: Upsert: %s has no column %q", m.typ, col)
 		}
 	}
+	f, err := d.modelFilter(ctx, m)
+	if err != nil {
+		return err
+	}
+	if f != nil {
+		for _, col := range f.Columns() {
+			if !owns(conflict, col) {
+				return fmt.Errorf("db: Upsert on %s needs %s among the conflict columns (its filter sets it), and a unique index with it", m.table, col)
+			}
+			if owns(update, col) {
+				return fmt.Errorf("db: Upsert can't update %s.%s: its filter sets it", m.table, col)
+			}
+		}
+	}
 	if len(update) > 0 && m.updatedAt >= 0 && !slices.Contains(update, m.cols[m.updatedAt].name) {
 		update = append(slices.Clip(update), m.cols[m.updatedAt].name)
 	}
@@ -288,6 +310,14 @@ func Upsert[T any](ctx context.Context, rows []T, conflict []string, update ...s
 		vs[i] = reflect.ValueOf(&rows[i]).Elem()
 		setTime(vs[i], m, m.createdAt, t, true)
 		setTime(vs[i], m, m.updatedAt, t, true)
+		if err := d.filterWrite(ctx, m, vs[i], true); err != nil {
+			return err
+		}
+	}
+	if f != nil && len(update) > 0 {
+		if err := hiddenConflicts[T](ctx, m, vs, conflict); err != nil {
+			return err
+		}
 	}
 	if d.watchersOf(m.table) == nil {
 		return insert(ctx, d, c, m, vs, conflict, update)
@@ -295,6 +325,51 @@ func Upsert[T any](ctx context.Context, rows []T, conflict []string, update ...s
 	return d.watched(ctx, m, func(ctx context.Context, ws []watch) error {
 		return upsertWatched[T](ctx, ws, m, vs, conflict, update)
 	})
+}
+
+// hiddenConflicts refuses an upsert that would update a row its filter
+// hides from ctx: ON CONFLICT updates without a WHERE. A row conflicts on
+// the conflict columns or, on MySQL, whose ON DUPLICATE KEY UPDATE fires
+// on any unique key, on its primary key when the row sets one; the
+// filter's columns among the conflict columns keep other tenants' rows
+// out, and every other unique key of a filtered table must include them
+// too. A row hidden from ctx that another transaction inserts between
+// this check and the upsert isn't seen.
+func hiddenConflicts[T any](ctx context.Context, m *meta, vs []reflect.Value, conflict []string) error {
+	for chunk := range slices.Chunk(vs, 100) { // an OR per row: SQLite limits an expression's depth
+		match := make([]Expr, 0, len(chunk))
+		for _, v := range chunk {
+			eqs := make([]Expr, len(conflict))
+			for j, name := range conflict {
+				a, err := fieldArg(v, m.cols[m.byName[name]])
+				if err != nil {
+					return err
+				}
+				eqs[j] = cmpExpr{m.table + "." + name, "=", a}
+			}
+			match = append(match, And(eqs...))
+			if m.pk >= 0 && !isZeroField(v, m.cols[m.pk].index) {
+				a, err := fieldArg(v, m.cols[m.pk])
+				if err != nil {
+					return err
+				}
+				match = append(match, cmpExpr{m.table + "." + m.cols[m.pk].name, "=", a})
+			}
+		}
+		cond := Or(match...)
+		all, err := Query[T](rowfilter.Unfiltered(ctx)).WithTrashed().Where(cond).Count()
+		if err != nil {
+			return err
+		}
+		seen, err := Query[T](ctx).WithTrashed().Where(cond).Count()
+		if err != nil {
+			return err
+		}
+		if all != seen {
+			return fmt.Errorf("db: Upsert would update rows of %s that aren't visible here: %w", m.table, ErrNotFound)
+		}
+	}
+	return nil
 }
 
 // upsertWatched upserts rows on a watched table: it reads the rows that
@@ -551,6 +626,20 @@ func pkCond(v reflect.Value, m *meta) (Expr, error) {
 	return cmpExpr{m.cols[m.pk].name, "=", f.Interface()}, nil
 }
 
+// rowCond is pkCond with the row filter's conditions (filter.go): a row
+// the context may not see is not found.
+func rowCond(ctx context.Context, d *DB, v reflect.Value, m *meta) (Expr, error) {
+	cond, err := pkCond(v, m)
+	if err != nil {
+		return nil, err
+	}
+	conds, err := d.filterConds(ctx, m, "")
+	if err != nil || len(conds) == 0 {
+		return cond, err
+	}
+	return And(append([]Expr{cond}, conds...)...), nil
+}
+
 // Update writes every column of row (except the primary key, created_at
 // and deleted_at) to its database row, found by primary key, and returns
 // [ErrNotFound] if there is no such row. Models with [Timestamps] get
@@ -572,11 +661,14 @@ func update[T any](ctx context.Context, ws []watch, d *DB, m *meta, row *T) erro
 		return err
 	}
 	v := reflect.ValueOf(row).Elem()
-	cond, err := pkCond(v, m)
+	cond, err := rowCond(ctx, d, v, m)
 	if err != nil {
 		return err
 	}
 	if err := runHooks(ctx, row, "beforeUpdate"); err != nil {
+		return err
+	}
+	if err := d.filterWrite(ctx, m, v, false); err != nil {
 		return err
 	}
 	var before Values
@@ -680,7 +772,7 @@ func deleteWatched[T any](ctx context.Context, ws []watch, d *DB, m *meta, row *
 		return err
 	}
 	v := reflect.ValueOf(row).Elem()
-	cond, err := pkCond(v, m)
+	cond, err := rowCond(ctx, d, v, m)
 	if err != nil {
 		return err
 	}
@@ -763,9 +855,25 @@ func restore[T any](ctx context.Context, ws []watch, d *DB, m *meta, row *T) err
 		return err
 	}
 	v := reflect.ValueOf(row).Elem()
-	cond, err := pkCond(v, m)
+	cond, err := rowCond(ctx, d, v, m)
 	if err != nil {
 		return err
+	}
+	if f, err := d.modelFilter(ctx, m); err != nil {
+		return err
+	} else if f != nil {
+		// Restoring a live row does nothing, a hidden one is not found.
+		k, err := rowKey(v, m)
+		if err != nil {
+			return err
+		}
+		ok, err := Query[T](ctx).WithTrashed().WhereKeys(k).Exists()
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("db: Restore: %s: %w", m.typ, ErrNotFound)
+		}
 	}
 	t := now(ctx)
 	b := &sqlBuilder{d: d.dialect}

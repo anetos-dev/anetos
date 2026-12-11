@@ -44,6 +44,8 @@ type Q[T any] struct {
 	with     []relSpec    // relations to load
 	search   *searchSpec  // Search
 	similar  *similarSpec // Similar, Hybrid
+
+	filterDone bool // the row filter's conditions are in wheres (filter.go)
 }
 
 type trashed int
@@ -223,6 +225,9 @@ func (q *Q[T]) qualified(col string) string {
 
 // where writes the WHERE clause, including the soft-delete scope.
 func (q *Q[T]) where(b *sqlBuilder) {
+	if b.ctx == nil {
+		b.ctx = q.ctx
+	}
 	conds := q.wheres
 	if q.search != nil && b.d.Name() != "sqlite" { // SQLite's is a join
 		conds = append(slices.Clip(conds), searchCond{q.search})
@@ -383,6 +388,7 @@ func (q *Q[T]) prepare() (*DB, conn, error) {
 }
 
 func (q *Q[T]) rows(cols []string) (*DB, *sql.Rows, error) {
+	q = q.filtered()
 	d, c, err := q.prepare()
 	if err != nil {
 		return nil, nil, err
@@ -508,6 +514,7 @@ func TableOf[T any]() (string, error) {
 
 // Count returns the number of matching rows.
 func (q *Q[T]) Count() (int64, error) {
+	q = q.filtered()
 	d, c, err := q.prepare()
 	if err != nil {
 		return 0, err
@@ -522,6 +529,7 @@ func (q *Q[T]) Count() (int64, error) {
 
 // Exists reports whether any row matches.
 func (q *Q[T]) Exists() (bool, error) {
+	q = q.filtered()
 	d, c, err := q.prepare()
 	if err != nil {
 		return false, err
@@ -576,6 +584,7 @@ func (q *Q[T]) update(op Op, assignments []Assignment) (int64, error) {
 	if len(assignments) == 0 {
 		return 0, errors.New("db: Update needs at least one assignment")
 	}
+	q = q.filtered()
 	if q.err != nil {
 		return 0, q.err
 	}
@@ -590,6 +599,9 @@ func (q *Q[T]) update(op Op, assignments []Assignment) (int64, error) {
 			col = a.col
 		}
 		cols[i] = col
+	}
+	if err := q.checkAssignments(cols); err != nil {
+		return 0, err
 	}
 	if q.m.updatedAt >= 0 {
 		name := q.m.cols[q.m.updatedAt].name
@@ -651,6 +663,7 @@ func (q *Q[T]) Delete() (int64, error) {
 // [SoftDeletes]. Soft-deleted rows only match with WithTrashed or
 // OnlyTrashed.
 func (q *Q[T]) ForceDelete() (int64, error) {
+	q = q.filtered()
 	head := func(b *sqlBuilder) {
 		b.write("DELETE")
 		q.from(b)

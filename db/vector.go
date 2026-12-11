@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"anetos.dev/anetos/internal/dbutil"
+	"anetos.dev/anetos/internal/rowfilter"
 )
 
 // Vector is an embedding: a column of the vector type migrations make
@@ -304,6 +305,7 @@ type similarSpec struct {
 	model     string
 	vector    Vector
 	keyword   *searchSpec // Hybrid
+	filter    []Expr      // the row filter's conditions (Q.filtered): candidates are visible rows
 }
 
 // Similar keeps the rows that have embeddings (in the table
@@ -426,13 +428,26 @@ func (s *similarSpec) chunks(b *sqlBuilder) {
 		table := quoteName(b.d, s.table)
 		conds = append(conds, "EXISTS (SELECT 1 FROM "+table+" WHERE "+table+"."+b.d.QuoteIdent(s.pk)+" = "+emb+".record_id)")
 	}
-	if len(conds) > 0 {
+	if len(conds) > 0 || len(s.filter) > 0 {
 		b.write(" WHERE ")
 		var args []any
 		if s.model != "" {
 			args = append(args, s.model)
 		}
 		b.raw(strings.Join(conds, " AND "), args)
+		if len(s.filter) > 0 {
+			if len(conds) > 0 {
+				b.write(" AND ")
+			}
+			// Only visible records' chunks are candidates.
+			b.write("record_id IN (SELECT ")
+			b.name(s.table + "." + s.pk)
+			b.write(" FROM ")
+			b.name(s.table)
+			b.write(" WHERE ")
+			And(s.filter...).build(b)
+			b.write(")")
+		}
 	}
 	b.write(" ORDER BY ")
 	s.distance(b) // the expression, not the alias: what a vector index serves
@@ -456,9 +471,13 @@ func (s *similarSpec) join(b *sqlBuilder) {
 		if b.d.Name() == "sqlite" {
 			b.write(" ")
 			searchJoin{s.keyword}.build(b)
+			if len(s.filter) > 0 {
+				b.write(" WHERE ")
+				And(s.filter...).build(b)
+			}
 		} else {
 			b.write(" WHERE ")
-			searchCond{s.keyword}.build(b)
+			And(append([]Expr{searchCond{s.keyword}}, s.filter...)...).build(b)
 		}
 		b.write(" ORDER BY anetos_rank LIMIT " + strconv.Itoa(SimilarCandidates) + ") AS anetos_keyword UNION ALL SELECT anetos_id, anetos_rank FROM (")
 		s.chunks(b)
@@ -527,12 +546,23 @@ func Chunks[T any](ctx context.Context, recordIDs ...int64) ([]Chunk, error) {
 	if err != nil {
 		return nil, err
 	}
+	vis, err := visibleRecords(ctx, d, m)
+	if err != nil {
+		return nil, err
+	}
 	b := &sqlBuilder{d: d.dialect}
 	b.write("SELECT record_id, chunk, content, content_hash, model, embedding FROM ")
 	b.name(EmbeddingsTable(m.table))
-	if len(recordIDs) > 0 {
+	switch {
+	case len(recordIDs) > 0 && vis != nil:
+		b.write(" WHERE ")
+		And(Col[int64]("record_id").In(recordIDs...), vis).build(b)
+	case len(recordIDs) > 0:
 		b.write(" WHERE ")
 		Col[int64]("record_id").In(recordIDs...).build(b)
+	case vis != nil:
+		b.write(" WHERE ")
+		vis.build(b)
 	}
 	b.write(" ORDER BY record_id, chunk")
 	return rawRows[Chunk](ctx, b)
@@ -569,7 +599,15 @@ func replaceChunks(ctx context.Context, d *DB, m *meta, recordID int64, chunks [
 		lock.write(" AS anetos_id FROM ")
 		lock.name(m.table)
 		lock.write(" WHERE ")
-		Col[int64](m.cols[m.pk].name).Eq(recordID).build(lock)
+		cond := Col[int64](m.cols[m.pk].name).Eq(recordID)
+		fconds, err := d.filterConds(ctx, m, m.table)
+		if err != nil {
+			return err
+		}
+		if len(fconds) > 0 {
+			cond = And(append([]Expr{cond}, fconds...)...)
+		}
+		cond.build(lock)
 		if clause := d.dialect.LockClause(false); clause != "" {
 			lock.write(" " + clause)
 		}
@@ -584,6 +622,16 @@ func replaceChunks(ctx context.Context, d *DB, m *meta, recordID int64, chunks [
 		found := rows.Next()
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
+		}
+		if !found && len(fconds) > 0 {
+			// Hidden from ctx, or deleted?
+			there, err := rowExists(rowfilter.Unfiltered(ctx), m.table, []Expr{Col[int64](m.cols[m.pk].name).Eq(recordID)}, false)
+			if err != nil {
+				return err
+			}
+			if there {
+				return fmt.Errorf("db: ReplaceChunks: %s %d: %w", m.typ, recordID, ErrNotFound)
+			}
 		}
 		if !found {
 			chunks = nil // deleted: remove what's left
@@ -627,7 +675,8 @@ func replaceChunks(ctx context.Context, d *DB, m *meta, recordID int64, chunks [
 // PruneChunks deletes the chunks of T's records that no longer exist,
 // and returns how many: those a cascading delete left on MariaDB, where
 // the embeddings table has no foreign key (see
-// migrate.Schema.CreateEmbeddings).
+// migrate.Schema.CreateEmbeddings). It looks at every record, whatever
+// rows the context may see.
 func PruneChunks[T any](ctx context.Context) (int64, error) {
 	d, c, m, err := target[T](ctx)
 	if err != nil {
@@ -670,9 +719,38 @@ func NearestChunks[T any](ctx context.Context, embeddingModel string, v Vector, 
 	if embeddingModel != "" {
 		conds = append(conds, Col[string]("model").Eq(embeddingModel))
 	}
+	vis, err := visibleRecords(ctx, d, m)
+	if err != nil {
+		return nil, err
+	}
+	if vis != nil {
+		conds = append(conds, vis)
+	}
 	And(conds...).build(b)
 	b.write(" ORDER BY distance, record_id, chunk")
 	return rawRows[ChunkMatch](ctx, b)
+}
+
+// visibleRecords is the condition keeping the chunks of the records of m
+// that m's row filter lets ctx see; nil without a filter.
+func visibleRecords(ctx context.Context, d *DB, m *meta) (Expr, error) {
+	conds, err := d.filterConds(ctx, m, m.table)
+	if err != nil || len(conds) == 0 {
+		return nil, err
+	}
+	if m.pk < 0 {
+		return nil, fmt.Errorf("db: %s has no primary key", m.typ)
+	}
+	return funcExpr(func(b *sqlBuilder) {
+		b.name("record_id")
+		b.write(" IN (SELECT ")
+		b.name(m.table + "." + m.cols[m.pk].name)
+		b.write(" FROM ")
+		b.name(m.table)
+		b.write(" WHERE ")
+		And(conds...).build(b)
+		b.write(")")
+	}), nil
 }
 
 // rawRows runs a built query and scans its rows.

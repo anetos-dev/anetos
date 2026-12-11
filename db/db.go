@@ -357,6 +357,8 @@ type DB struct {
 	watchMu  sync.RWMutex
 	watches  map[string][]watch // Watch: table → watchers
 	watching atomic.Bool        // any watcher at all
+
+	filter atomic.Pointer[filterState] // row filters (filter.go)
 }
 
 // Option configures a [DB] created with [Open] or [New].

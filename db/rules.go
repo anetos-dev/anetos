@@ -6,9 +6,11 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
+	"anetos.dev/anetos/internal/rowfilter"
 	"anetos.dev/anetos/validate"
 )
 
@@ -65,7 +67,7 @@ func unique(ctx context.Context, f validate.Field, rule string, live bool) (bool
 			conds = append(conds, cmpExpr{idCol, "<>", except})
 		}
 	}
-	found, err := rowExists(ctx, table, conds)
+	found, err := rowExists(ctx, table, conds, true)
 	return !found, err
 }
 
@@ -73,7 +75,7 @@ func existsRule(ctx context.Context, f validate.Field) (bool, error) {
 	if len(f.Params) < 1 || len(f.Params) > 2 {
 		return false, fmt.Errorf("db: exists needs table[,column]")
 	}
-	return rowExists(ctx, f.Params[0], []Expr{cmpExpr{ruleColumn(f), "=", f.Value}})
+	return rowExists(ctx, f.Params[0], []Expr{cmpExpr{ruleColumn(f), "=", f.Value}}, false)
 }
 
 func ruleColumn(f validate.Field) string {
@@ -87,13 +89,30 @@ func ruleColumn(f validate.Field) string {
 	return key
 }
 
-func rowExists(ctx context.Context, table string, conds []Expr) (bool, error) {
+// rowExists reports whether a row of table meets conds and its row
+// filter's conditions (only the tenant's for unique: among all the
+// tenant's rows, seen or not).
+func rowExists(ctx context.Context, table string, conds []Expr, unique bool) (bool, error) {
 	// A rule on a slice's elements runs once per element, before the
 	// handler: not something the app can batch.
 	ctx = AllowRepeatedQueries(ctx)
 	d, c, err := handle(ctx)
 	if err != nil {
 		return false, err
+	}
+	if d.filtering() && !rowfilter.Off(ctx) {
+		// The table's row filter, found by name: rules know no model.
+		f, err := d.filterOf(nil, table)
+		if err != nil {
+			return false, err
+		}
+		if f != nil {
+			more, err := whereOf(ctx, f, "", unique)
+			if err != nil {
+				return false, err
+			}
+			conds = append(slices.Clip(conds), more...)
+		}
 	}
 	b := &sqlBuilder{d: d.dialect}
 	b.write("SELECT 1 FROM ")

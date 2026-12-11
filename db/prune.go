@@ -13,6 +13,7 @@ import (
 
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/cmd"
+	"anetos.dev/anetos/internal/rowfilter"
 )
 
 // pruneBatch is how many rows one transaction of PruneAllTrashed deletes.
@@ -81,6 +82,8 @@ func Prunable[T any](app *anetos.App, after time.Duration) error {
 // pruneModel deletes T's rows soft-deleted before cutoff, a batch per
 // transaction, and returns how many.
 func pruneModel[T any](ctx context.Context, cutoff time.Time, dryRun bool) (int64, error) {
+	// Pruning is upkeep of every tenant's rows: no row filter applies.
+	ctx = rowfilter.Unfiltered(ctx)
 	m, err := metaOf(reflect.TypeFor[T]())
 	if err != nil {
 		return 0, err

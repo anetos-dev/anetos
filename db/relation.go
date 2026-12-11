@@ -536,13 +536,13 @@ func loadWhereIn(ctx context.Context, rm *meta, col int, s relSpec, keys []any) 
 
 // relatedQuery is the query for a relation's rows: the spec's conditions
 // and order (primary key order by default), and the default soft-delete
-// scope unless WithTrashed.
+// scope unless WithTrashed, and the related model's row filter.
 func relatedQuery(ctx context.Context, rm *meta, s relSpec) *Q[struct{}] {
 	q := &Q[struct{}]{ctx: ctx, m: rm, wheres: slices.Clone(s.wheres), orders: s.orders, trashed: s.trashed}
 	if len(q.orders) == 0 && rm.pk >= 0 {
 		q.orders = []Order{C(q.qualified(rm.cols[rm.pk].name)).Asc()}
 	}
-	return q
+	return q.filtered()
 }
 
 // pivotKeyColumn is the pivot's parent key in the result of loadPivoted.
@@ -561,6 +561,9 @@ func loadPivoted(ctx context.Context, r *relMeta, s relSpec, keys []any) (reflec
 	}
 	for chunk := range slices.Chunk(keys, loadChunk) {
 		q := relatedQuery(ctx, r.rm, s)
+		if q.err != nil {
+			return out, nil, q.err
+		}
 		pk := r.rm.table + "." + r.rm.cols[r.relatedKey].name
 		q.joins = []Expr{funcExpr(func(b *sqlBuilder) {
 			b.write("JOIN ")
@@ -767,6 +770,22 @@ func (e hasExpr) build(b *sqlBuilder) {
 	if rm.deletedAt >= 0 && e.s.trashed == withoutTrashed {
 		all = append(all, C(rcol(rm.deletedAt)).IsNull())
 	}
+	// The related model's row filter, in the running query's context.
+	if b.ctx == nil {
+		b.fail(fmt.Errorf("db: WhereHas(%s) outside a query", e.s.field))
+		return
+	}
+	d, err := From(b.ctx)
+	if err != nil {
+		b.fail(err)
+		return
+	}
+	conds, err := d.filterConds(b.ctx, rm, alias)
+	if err != nil {
+		b.fail(err)
+		return
+	}
+	all = append(all, conds...)
 	And(all...).build(b)
 	b.write(")")
 }
@@ -845,16 +864,80 @@ func pivotWrite[T any](ctx context.Context, row *T, s relSpec, op string, ids []
 		}
 	}
 	fk, relFK := r.pivot+"."+r.pivotFK, r.pivot+"."+r.pivotRelFK
+	scope, err := pivotVisible[T](ctx, owner, r, parent, op, want, relFK)
+	if err != nil {
+		return err
+	}
 	if !InTx(ctx) {
 		// A concurrent write of the same links can fail the transaction
 		// for serialization (MariaDB 11.6+): run it again.
-		return dbutil.Retry(ctx, func() error { return pivotTx(ctx, r, op, parent, fk, relFK, want, seen) })
+		return dbutil.Retry(ctx, func() error { return pivotTx(ctx, r, op, parent, fk, relFK, want, seen, scope) })
 	}
-	return pivotTx(ctx, r, op, parent, fk, relFK, want, seen)
+	return pivotTx(ctx, r, op, parent, fk, relFK, want, seen, scope)
 }
 
-// pivotTx writes a pivot table's links, in a transaction.
-func pivotTx(ctx context.Context, r *relMeta, op string, parent any, fk, relFK string, want []any, seen map[any]bool) error {
+// pivotVisible checks, when either model has a row filter, that the row
+// and the related rows to link are visible in ctx (soft-deleted rows
+// count), and returns the condition keeping the links to related rows
+// the context may see (nil: all of them): Detach, DetachAll and Sync
+// touch only those, and unlinking a hidden row is a no-op.
+func pivotVisible[T any](ctx context.Context, owner *meta, r *relMeta, parent any, op string, want []any, relFK string) (Expr, error) {
+	d, err := From(ctx)
+	if err != nil || !d.filtering() {
+		return nil, nil //nolint:nilerr // the write reports a missing database
+	}
+	of, err := d.modelFilter(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	rconds, err := d.filterConds(ctx, r.rm, r.rm.table)
+	if err != nil {
+		return nil, err
+	}
+	if of != nil {
+		ok, err := Query[T](ctx).WithTrashed().Where(cmpExpr{owner.table + "." + owner.cols[r.parentKey].name, "=", parent}).Exists()
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fmt.Errorf("db: %s: %s: %w", op, owner.typ, ErrNotFound)
+		}
+	}
+	if len(rconds) == 0 {
+		return nil, nil
+	}
+	if op != "detach" && len(want) > 0 {
+		q := &Q[struct{}]{ctx: ctx, m: r.rm, trashed: withTrashed}
+		q.wheres = []Expr{inExpr{r.rm.table + "." + r.rm.cols[r.relatedKey].name, want, false}}
+		n, err := q.Count()
+		if err != nil {
+			return nil, err
+		}
+		if n != int64(len(want)) {
+			return nil, fmt.Errorf("db: %s: %s: %w", op, r.rm.typ, ErrNotFound)
+		}
+	}
+	return funcExpr(func(b *sqlBuilder) {
+		b.name(relFK)
+		b.write(" IN (SELECT ")
+		b.name(r.rm.table + "." + r.rm.cols[r.relatedKey].name)
+		b.write(" FROM ")
+		b.name(r.rm.table)
+		b.write(" WHERE ")
+		And(rconds...).build(b)
+		b.write(")")
+	}), nil
+}
+
+// pivotTx writes a pivot table's links, in a transaction; scope, when not
+// nil, limits the links read and removed (pivotVisible).
+func pivotTx(ctx context.Context, r *relMeta, op string, parent any, fk, relFK string, want []any, seen map[any]bool, scope Expr) error {
+	only := func(conds ...Expr) Expr {
+		if scope != nil {
+			conds = append(conds, scope)
+		}
+		return And(conds...)
+	}
 	return Tx(ctx, func(ctx context.Context) error {
 		d, c, err := handle(ctx)
 		if err != nil {
@@ -878,7 +961,7 @@ func pivotTx(ctx context.Context, r *relMeta, op string, parent any, fk, relFK s
 				if len(want) > 0 {
 					conds = append(conds, inExpr{relFK, want, false})
 				}
-				And(conds...).build(b)
+				only(conds...).build(b)
 			})
 		}
 		// The links there are now.
@@ -888,7 +971,7 @@ func pivotTx(ctx context.Context, r *relMeta, op string, parent any, fk, relFK s
 		b.write(" FROM ")
 		b.name(r.pivot)
 		b.write(" WHERE ")
-		cmpExpr{fk, "=", parent}.build(b)
+		only(cmpExpr{fk, "=", parent}).build(b)
 		rows, err := d.query(ctx, c, b.String(), b.args)
 		if err != nil {
 			return err
@@ -922,7 +1005,7 @@ func pivotTx(ctx context.Context, r *relMeta, op string, parent any, fk, relFK s
 					b.write("DELETE FROM ")
 					b.name(r.pivot)
 					b.write(" WHERE ")
-					And(cmpExpr{fk, "=", parent}, inExpr{relFK, drop, false}).build(b)
+					only(cmpExpr{fk, "=", parent}, inExpr{relFK, drop, false}).build(b)
 				}); err != nil {
 					return err
 				}

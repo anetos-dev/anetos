@@ -29,6 +29,7 @@ func Max[V, T any](q *Q[T], col Column[V]) (V, error) { return aggregate[V](q, "
 
 func aggregate[V, T any](q *Q[T], fn, col string) (V, error) {
 	var zero V
+	q = q.filtered()
 	d, c, err := q.prepare()
 	if err != nil {
 		return zero, err
@@ -64,6 +65,7 @@ func aggregate[V, T any](q *Q[T], fn, col string) (V, error) {
 //
 //	emails, err := db.Pluck(db.Query[User](ctx).Where(active), db.Col[string]("email"))
 func Pluck[V, T any](q *Q[T], col Column[V]) ([]V, error) {
+	q = q.filtered()
 	d, c, err := q.prepare()
 	if err != nil {
 		return nil, err
@@ -113,6 +115,7 @@ func collectJSON[V any](rows *sql.Rows, err error) ([]V, error) {
 //		db.Query[Post](ctx).GroupBy("author_id"),
 //		"author_id", "COUNT(*) AS posts")
 func Select[R, T any](q *Q[T], terms ...string) ([]R, error) {
+	q = q.filtered()
 	d, c, err := q.prepare()
 	if err != nil {
 		return nil, err

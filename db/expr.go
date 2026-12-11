@@ -3,6 +3,7 @@
 package db
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -16,6 +17,7 @@ type sqlBuilder struct {
 	sb   strings.Builder
 	args []any
 	err  error
+	ctx  context.Context // the running query's (Q.where), for WhereHas's row filter
 }
 
 func (b *sqlBuilder) write(s string) { b.sb.WriteString(s) }
