@@ -123,6 +123,49 @@ orgs:
     action: "Accept the invitation"
     expires: "The invitation expires on {date}."
     ignore: "If you didn't expect it, you can ignore this email."
+  notice:
+    someone: "Someone"
+    open: "Open the app"
+    transfer_started:
+      subject: "{by} started transferring {org}"
+      body: "{by} started transferring {org} to {to}. You'll be told at each step; any owner can cancel it until it happens."
+    transfer_offer:
+      subject: "{by} wants to transfer {org} to you"
+      body: "{by} wants to make you the owner of {org}. Accept the transfer in the app before {date}, or let it lapse."
+    transfer_approved:
+      subject: "{by} approved the transfer of {org}"
+      body: "{by} approved the transfer of {org} to {to}. It now waits for {to} to accept it."
+    transfer_accepted:
+      subject: "{to} accepted the transfer of {org}"
+      body: "{to} accepted the transfer of {org}. It happens once the owner who started it confirms it."
+    transfer_confirmed:
+      subject: "{org} will be transferred on {date}"
+      body: "The transfer of {org} to {to} is confirmed. On {date}, {to} becomes its only owner, and every other member's access ends. It can be canceled until then."
+    transfer_canceled:
+      subject: "The transfer of {org} was canceled"
+      body: "The transfer of {org} to {to} won't happen."
+    transfer_completed:
+      subject: "{org} was transferred"
+      body: "{org} now belongs to {to}. The access of its former members has ended."
+    deletion_started:
+      subject: "{by} wants to delete {org}"
+      body: "{by} started deleting {org}. Another owner must approve it in the app before {date}, or it lapses."
+    deletion_canceled:
+      subject: "The deletion of {org} was canceled"
+      body: "{org} won't be deleted."
+    org_deleted:
+      subject: "{org} was deleted"
+      body: "{by} deleted {org}. Its owners can restore it until {date}; then its data is deleted for good."
+      body_now: "{org} was deleted with its owner's account. Its data is deleted for good."
+    org_restored:
+      subject: "{org} was restored"
+      body: "{by} restored {org}."
+    owner_added:
+      subject: "{to} is now an owner of {org}"
+      body: "{by} made {to} an owner of {org}. If you didn't expect it, check the org's members in the app."
+    owner_removed:
+      subject: "{to} is no longer an owner of {org}"
+      body: "{by} took away {to}'s owner role in {org}. If you didn't expect it, check the org's members in the app."
 
 # Formats (CLDR): names and patterns for i18n.Date, Time, DateTime,
 # Format and Currency. A language's catalog brings its own.

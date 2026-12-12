@@ -17,9 +17,9 @@ import (
 )
 
 // addCommands adds orgs:list, orgs:show, orgs:assign, orgs:unassign,
-// orgs:personal and orgs:invitations:prune.
+// orgs:personal, orgs:invitations:prune, orgs:run-due and orgs:restore.
 func (o *Orgs) addCommands() error {
-	for _, c := range []cmd.Command{
+	for _, c := range append([]cmd.Command{
 		{
 			Name:        "orgs:list",
 			Description: "List the orgs, with their members' numbers",
@@ -68,7 +68,7 @@ func (o *Orgs) addCommands() error {
 				return err
 			},
 		},
-	} {
+	}, o.dueCommands()...) {
 		if err := o.app.AddCommand(c); err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func listOrgs(ctx context.Context, args *cmd.Args) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(args.Stdout, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "SLUG\tNAME\tMEMBERS\tPERSONAL")
+	fmt.Fprintln(tw, "SLUG\tNAME\tMEMBERS\tPERSONAL\tDELETED")
 	for _, org := range all {
 		n, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID)).Count()
 		if err != nil {
@@ -92,7 +92,11 @@ func listOrgs(ctx context.Context, args *cmd.Args) error {
 		if org.IsPersonal() {
 			personal = *org.PersonalFor
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\n", org.Slug, org.Name, n, personal)
+		deleted := ""
+		if org.DeletedAt != nil && org.PurgeAt != nil {
+			deleted = "purged after " + org.PurgeAt.UTC().Format("2006-01-02 15:04") + " UTC"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", org.Slug, org.Name, n, personal, deleted)
 	}
 	return tw.Flush()
 }

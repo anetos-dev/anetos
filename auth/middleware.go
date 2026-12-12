@@ -48,6 +48,7 @@ type state struct {
 	token   *Token        // the API token the request authenticated with
 	acting  bool          // made by WithUser: no session to log in or out
 	bearer  bool          // went through TokenMiddleware: a 401 asks for a Bearer token
+	reauth  string        // the user who proved who they are in this request (Reauthenticate)
 }
 
 type stateKey struct{}

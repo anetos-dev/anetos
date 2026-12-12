@@ -4,6 +4,7 @@ package admin
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -168,8 +169,9 @@ func TestOrgOwnedResource(t *testing.T) {
 	app.Get(rocketURL).AssertOK().AssertSee("Rocket")
 	app.Get("/admin/activity").AssertOK().AssertSee("orgs.created")
 
-	// Deleting a user goes through orgs, which refuses one with a
-	// personal org.
+	// Deleting a user goes through orgs, which refuses the last owner of
+	// an org with others, and deletes their personal org and the orgs
+	// they're alone in.
 	kim := &User{Name: "Kim"}
 	if err := db.Create(ctx, kim); err != nil {
 		t.Fatal(err)
@@ -177,9 +179,29 @@ func TestOrgOwnedResource(t *testing.T) {
 	if _, err := orgs.CreatePersonal(ctx, kim.AuthID(), "Personal"); err != nil {
 		t.Fatal(err)
 	}
+	kimco, err := orgs.Create(orgs.As(ctx, nil, kim.AuthID()), "kimco", "Kimco")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := orgs.Assign(orgs.As(ctx, nil, kim.AuthID()), kimco, "lee", kimco.Scope(), orgs.AdminRole); err != nil {
+		t.Fatal(err)
+	}
 	login(t, app, "Ada", "admin")
-	app.PostForm("/admin/users/"+kim.AuthID()+"/delete", nil).Follow().AssertSee("personal org")
+	app.PostForm("/admin/users/"+kim.AuthID()+"/delete", nil).Follow().AssertSee("last owner")
 	if _, err := db.Find[User](ctx, kim.ID); err != nil {
 		t.Errorf("Kim was deleted: %v", err)
+	}
+	if err := orgs.RemoveMember(orgs.As(ctx, nil, kim.AuthID()), kimco, "lee"); err != nil {
+		t.Fatal(err)
+	}
+	app.PostForm("/admin/users/"+kim.AuthID()+"/delete", nil).Follow()
+	if _, err := db.Find[User](ctx, kim.ID); !errors.Is(err, db.ErrNotFound) {
+		t.Errorf("Kim wasn't deleted: %v", err)
+	}
+	if _, err := orgs.Personal(ctx, kim.AuthID()); !errors.Is(err, db.ErrNotFound) {
+		t.Errorf("Kim's personal org: %v", err)
+	}
+	if _, err := orgs.Find(ctx, "kimco"); !errors.Is(err, db.ErrNotFound) {
+		t.Errorf("the org Kim was alone in: %v", err)
 	}
 }

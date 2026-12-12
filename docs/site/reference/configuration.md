@@ -444,6 +444,10 @@ Read by `orgs.New` into `orgs.Config`. Since v0.8.
 | `ORGS_PERSONAL` | bool | `true` | Whether users have a personal org: `orgs.CreatePersonal`, which the app calls when a user registers, does nothing when it's `false` |
 | `ORGS_INVITE_TTL` | duration | `168h` | How long an invitation into an org can be accepted (`orgs.Invite`): 1h to 720h |
 | `ORGS_INVITE_URL` | string | `/invitations#{token}` | The app's page an invitation's email links to, with `{token}` once: a path on `APP_URL`, or an absolute URL for an SPA on another origin. Keep the token after `#`, which browsers don't send: in the path or the query it reaches the access log and referrers |
+| `ORGS_CHANGE_APPROVAL` | bool | `true` | Whether an org's transfer or deletion started by an owner waits for another owner's approval, when the org has another |
+| `ORGS_CHANGE_TTL` | duration | `168h` | How long a transfer or a deletion waits for its next step before it lapses: 1h to 720h. With `ORGS_CHANGE_APPROVAL` on, also how long a new owner waits before starting or approving one, and how long none can start after someone takes another user's owner role away |
+| `ORGS_TRANSFER_WAIT` | duration | `24h` | How long a confirmed transfer waits before it happens, while it can still be canceled: 0 to 720h |
+| `ORGS_DELETE_GRACE` | duration | `720h` | How long a deleted org can be restored before its data is purged: 0 to 8760h |
 | `ORGS_INVITE_ANY_EMAIL` | bool | `false` | Whether any logged-in user may accept an invitation with its link, not only one whose verified email address is the invited one |
 
 ## Admin

@@ -404,8 +404,9 @@ func (u *userAdmin[T, U, F]) labels(ctx context.Context, ids []string) (map[stri
 func (u *userAdmin[T, U, F]) removed(ctx context.Context, row T) error {
 	id := U(&row).AuthID()
 	if _, ok := lookupOrgs(u.res.p.app); ok {
-		// Their seats and grants in orgs too; refused for an org's last
-		// owner, or a user with a personal org.
+		// Their seats and grants in orgs too, their personal org and the
+		// orgs they're alone in; refused for the last owner of an org with
+		// others.
 		if err := orgs.RemoveUser(ctx, id); err != nil {
 			return err
 		}

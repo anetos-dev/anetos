@@ -92,6 +92,27 @@ All notable changes to this project are documented here. The format follows
   `InvitationResent`, `InvitationAccepted`, `InvitationDeclined`,
   `InvitationRevoked`, and
   audit entries. rbac: `g.AuthorizeRole`, `g.AuthorizeGroup`.
+- Transferring and deleting orgs (OR3): `orgs.StartTransfer` (an owner,
+  typing the slug), `ApproveChange` (another owner, when there is one:
+  `ORGS_CHANGE_APPROVAL`), `AcceptTransfer` (the recipient, a verified
+  address), `ConfirmTransfer`, then after `ORGS_TRANSFER_WAIT` the org's
+  access reset to the recipient alone (`RunDue`); `CancelChange`,
+  `PendingChange`, `TransfersFor`, `o.BeforeTransfer`,
+  `ORGS_CHANGE_TTL`. `orgs.StartDeletion`, `DeletedOrgs`, `Restore`
+  within `ORGS_DELETE_GRACE`, then the purge of the org's rows in every
+  org-owned table, its grants, teams and members (`o.BeforePurge`).
+  Every step but canceling and restoring needs the user's password (and
+  two-factor code) in its own request: `auth.Reauthenticate`,
+  `auth.Reauthenticated`, `auth.ErrNotReauthenticated`. Emails for
+  every step (`orgs.Notice`, translated), replaceable with
+  `o.SetNoticeMail`; events and audit entries. `orgs:run-due` (hourly
+  in the app's schedule) and `orgs:restore`. `orgs.RemoveUser` deletes
+  the user's personal org and the orgs where they are the only member.
+  Making another user an owner or taking their owner role away needs
+  the acting user's proof and emails every owner and the user; a new
+  owner can't start or approve a transfer or deletion, and after an
+  owner's removal none can start, for `ORGS_CHANGE_TTL`
+  (`orgs.ErrOwnersChanged`; not with `ORGS_CHANGE_APPROVAL=false`).
 
 ### Changed
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind

@@ -50,6 +50,9 @@ func LimitTo(ctx context.Context, org *Org, userID string, resource rbac.Scope) 
 	if tenant, ok := o.reg.ResourceTenant(kind); !ok || tenant != Kind || len(resource.Parts()) != 2 {
 		return nil, fmt.Errorf("%w: a token is limited to a resource of an org, rbac.ChainOf(org.Scope(), resource.Scope()), not %s", rbac.ErrInvalidScope, resource.String())
 	}
+	if _, err := lockLive(ctx, org); err != nil { // not deleted; kept as the seat is
+		return nil, err
+	}
 	if err := resourceIn(ctx, org, resource); err != nil {
 		return nil, err
 	}

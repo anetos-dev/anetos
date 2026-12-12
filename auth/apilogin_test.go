@@ -3,6 +3,7 @@
 package auth_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -268,5 +269,60 @@ func TestRequireBearerChallenge(t *testing.T) {
 		if res.StatusCode != http.StatusUnauthorized || res.Header.Get("WWW-Authenticate") != want {
 			t.Errorf("%s: %d %q", path, res.StatusCode, res.Header.Get("WWW-Authenticate"))
 		}
+	}
+}
+
+func TestReauthenticate(t *testing.T) {
+	s := newStore(t)
+	a, b, app := newAppWith(t, s)
+	now := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	auth.SetNow(a, clock)
+	app.SetClock(clock)
+	ctx := app.Context(context.Background())
+	try := func(pw, code string) (bool, error) {
+		c := a.WithUser(ctx, "1")
+		err := a.Reauthenticate(c, pw, code)
+		return auth.Reauthenticated(c), err
+	}
+	if ok, err := try("wrong", ""); ok || !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("a wrong password: %v %v", ok, err)
+	}
+	if ok, err := try("secret", ""); !ok || err != nil {
+		t.Errorf("the password, no two-factor: %v %v", ok, err)
+	}
+	if err := a.Reauthenticate(ctx, "secret", ""); err == nil {
+		t.Error("Reauthenticate outside a request passed")
+	}
+	if auth.Reauthenticated(a.WithUser(ctx, "1")) {
+		t.Error("a request that proved nothing")
+	}
+	// A user without a password: only a recent login counts, which a
+	// request without a session doesn't have.
+	if err := a.Reauthenticate(a.WithUser(ctx, "4"), "", ""); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("a password-less user without a recent login: %v", err)
+	}
+	// With two-factor authentication on: the code too, once.
+	login(b, "ada@example.com", "secret", false)
+	secret, codes := setUp(t, b, now)
+	now = now.Add(time.Minute)
+	if ok, err := try("secret", ""); ok || !errors.Is(err, auth.ErrTwoFactorRequired) {
+		t.Errorf("no code: %v %v", ok, err)
+	}
+	if ok, err := try("secret", "000000"); ok || !errors.Is(err, auth.ErrInvalidCode) {
+		t.Errorf("a wrong code: %v %v", ok, err)
+	}
+	code := auth.TOTP(secret, now)
+	if ok, err := try("wrong", code); ok || !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("the code with a wrong password: %v %v", ok, err)
+	}
+	if ok, err := try("secret", code); !ok || err != nil {
+		t.Errorf("the password and the code: %v %v", ok, err)
+	}
+	if ok, err := try("secret", code); ok || !errors.Is(err, auth.ErrInvalidCode) {
+		t.Errorf("the same code again: %v %v", ok, err)
+	}
+	if ok, err := try("secret", codes[0]); !ok || err != nil {
+		t.Errorf("a recovery code: %v %v", ok, err)
 	}
 }

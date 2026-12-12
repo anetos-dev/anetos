@@ -26,6 +26,19 @@ type Org struct {
 	// PersonalFor is the ID of the user whose personal org it is
 	// ([CreatePersonal]); nil for other orgs.
 	PersonalFor *string `db:"personal_for" json:"-"`
+	// DeletedAt is when the org was deleted ([StartDeletion]); nil for
+	// an org in use. A deleted org is "not found" until it is restored
+	// or purged.
+	DeletedAt *time.Time `db:"deleted_at" json:"-"`
+	// DeletedBy is who deleted it, "" for an org in use.
+	DeletedBy string `db:"deleted_by" json:"-"`
+	// PurgeAt is when a deleted org's data goes for good
+	// (ORGS_DELETE_GRACE); nil for an org in use.
+	PurgeAt *time.Time `db:"purge_at" json:"-"`
+	// OwnerRemovedAt is when someone last took another user's owner role
+	// away; for ORGS_CHANGE_TTL after it, no transfer or deletion starts
+	// ([ErrOwnersChanged]).
+	OwnerRemovedAt *time.Time `db:"owner_removed_at" json:"-"`
 	db.Timestamps
 }
 
@@ -60,6 +73,9 @@ type memberRow struct {
 	UserID    string    `db:"user_id"`
 	JoinedAt  time.Time `db:"joined_at"`
 	InvitedBy string    `db:"invited_by"`
+	// OwnerSince is when they became an owner of an org that had another
+	// one; nil for its first owner and for non-owners.
+	OwnerSince *time.Time `db:"owner_since"`
 }
 
 func (memberRow) TableName() string { return "org_members" }
@@ -71,12 +87,17 @@ var (
 	colName   = db.Col[string]("name")
 	colUserID = db.Col[string]("user_id")
 
-	colPersonalFor = db.Col[string]("personal_for")
+	colPersonalFor  = db.Col[string]("personal_for")
+	colDeletedAt    = db.Col[*time.Time]("deleted_at")
+	colDeletedBy    = db.Col[string]("deleted_by")
+	colPurgeAt      = db.Col[*time.Time]("purge_at")
+	colOwnerRemoved = db.Col[*time.Time]("owner_removed_at")
+	colOwnerSince   = db.Col[*time.Time]("owner_since")
 )
 
 // Migrations returns the migrations creating the package's tables (orgs,
-// org_members, org_invitations), for migrate.New. They need rbac's
-// ([rbac.Migrations]).
+// org_members, org_invitations, org_changes), for migrate.New. They need
+// rbac's ([rbac.Migrations]).
 func Migrations() *migrate.Set {
 	s := migrate.NewSet("orgs")
 	s.AddFunc("2026_12_12_000100_create_orgs_tables",
@@ -152,6 +173,51 @@ func Migrations() *migrate.Set {
 		}
 		return nil
 	}, func(s *migrate.Schema) error { return s.Drop("org_invitations") })
+	s.AddFunc("2026_12_12_000400_add_orgs_transfers_and_deletion", func(s *migrate.Schema) error {
+		if err := s.Alter("orgs", func(t *migrate.Table) {
+			t.Timestamp("deleted_at").Nullable()
+			t.String("deleted_by", 100).Default("")
+			t.Timestamp("purge_at").Nullable()
+			t.Timestamp("owner_removed_at").Nullable()
+			t.Index("purge_at")
+		}); err != nil {
+			return err
+		}
+		if err := s.Alter("org_members", func(t *migrate.Table) {
+			t.Timestamp("owner_since").Nullable()
+		}); err != nil {
+			return err
+		}
+		if err := s.Create("org_changes", func(t *migrate.Table) {
+			t.ID()
+			t.ForeignID("org_id").Unique().References("orgs").CascadeOnDelete()
+			t.String("kind", 20)
+			t.String("state", 30)
+			t.String("started_by", 100)
+			t.String("to_user", 100).Default("")
+			t.String("approved_by", 100).Default("")
+			t.Timestamp("due_at").Nullable()
+			t.Timestamp("expires_at")
+			t.Timestamps()
+			t.Index("to_user")
+			t.Index("started_by")
+		}); err != nil {
+			return err
+		}
+		if s.Dialect() == "mysql" {
+			return errors.Join(
+				s.Exec("ALTER TABLE orgs MODIFY deleted_by VARBINARY(400) NOT NULL DEFAULT ''"),
+				s.Exec("ALTER TABLE org_changes MODIFY started_by VARBINARY(400) NOT NULL, MODIFY to_user VARBINARY(400) NOT NULL DEFAULT '', MODIFY approved_by VARBINARY(400) NOT NULL DEFAULT ''"))
+		}
+		return nil
+	}, func(s *migrate.Schema) error {
+		return errors.Join(s.Drop("org_changes"),
+			s.Alter("org_members", func(t *migrate.Table) { t.DropColumn("owner_since") }),
+			s.Alter("orgs", func(t *migrate.Table) {
+				t.DropIndex("purge_at")
+				t.DropColumn("deleted_at", "deleted_by", "purge_at", "owner_removed_at")
+			}))
+	})
 	return s
 }
 
@@ -205,9 +271,10 @@ var (
 	// ErrTeamOwner is returned when giving a team the owner role: owners
 	// are people (422).
 	ErrTeamOwner error = &statusError{"orgs: a team can't be an org's owner", http.StatusUnprocessableEntity}
-	// ErrPersonalOrg is returned by [RemoveUser] for a user who has a
-	// personal org, which is deleted with its data first (409).
-	ErrPersonalOrg error = &statusError{"orgs: the user has a personal org", http.StatusConflict}
+	// ErrPersonalOrg is returned for what a personal org refuses: being
+	// transferred, deleted by itself (it goes with its user, [RemoveUser]),
+	// restored, or losing its user as owner (409).
+	ErrPersonalOrg error = &statusError{"orgs: not for a personal org", http.StatusConflict}
 	// ErrInvitationInvalid is returned for an invitation that doesn't
 	// exist, has expired, was used or revoked, or whose inviter can no
 	// longer give what it gives (404).
@@ -222,6 +289,20 @@ var (
 	// ErrInvalidEmail is returned for an invitation to something that
 	// isn't an email address (422).
 	ErrInvalidEmail error = &statusError{"orgs: invalid email address", http.StatusUnprocessableEntity}
+	// ErrSlugMismatch is returned when the slug typed to confirm a
+	// transfer or a deletion isn't the org's (422).
+	ErrSlugMismatch error = &statusError{"orgs: the slug typed isn't the org's", http.StatusUnprocessableEntity}
+	// ErrOwnersChanged is returned for a transfer or a deletion started
+	// within ORGS_CHANGE_TTL of an owner's removal by someone else, or
+	// approved by an owner of less than ORGS_CHANGE_TTL: owners are told
+	// of each change and have that long to act (409).
+	ErrOwnersChanged error = &statusError{"orgs: the org's owners changed recently", http.StatusConflict}
+	// ErrChangePending is returned when an org already has a transfer or
+	// a deletion pending (409).
+	ErrChangePending error = &statusError{"orgs: the org has a transfer or a deletion pending", http.StatusConflict}
+	// ErrNoChange is returned for a step of a transfer or a deletion the
+	// org doesn't have pending, or not at that step (404).
+	ErrNoChange error = &statusError{"orgs: no such transfer or deletion pending", http.StatusNotFound}
 )
 
 type statusError struct {

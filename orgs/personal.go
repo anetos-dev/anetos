@@ -56,7 +56,7 @@ func CreatePersonal(ctx context.Context, userID, name string) (*Org, error) {
 
 // Personal returns the user's personal org, or db.ErrNotFound (404).
 func Personal(ctx context.Context, userID string) (*Org, error) {
-	rows, err := db.Query[Org](ctx).Where(colPersonalFor.Eq(userID)).Get()
+	rows, err := db.Query[Org](ctx).Where(colPersonalFor.Eq(userID), colDeletedAt.IsNull()).Get()
 	if err != nil {
 		return nil, err
 	}

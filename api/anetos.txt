@@ -710,6 +710,7 @@ pkg anetos.dev/anetos/auth, func LoadConfig(config.Source) (Config, error)
 pkg anetos.dev/anetos/auth, func Migrations() *migrate.Set
 pkg anetos.dev/anetos/auth, func NewWithConfig[U Authenticatable](Config, Users[U], *encryption.Encrypter, ...Option) (*Auth[U], error)
 pkg anetos.dev/anetos/auth, func New[U Authenticatable](*anetos.App, Users[U], ...Option) (*Auth[U], error)
+pkg anetos.dev/anetos/auth, func Reauthenticated(context.Context) bool
 pkg anetos.dev/anetos/auth, func RequireAbilities(...string) web.Middleware
 pkg anetos.dev/anetos/auth, func RevokeTokensIn(context.Context, string, ...string) error
 pkg anetos.dev/anetos/auth, func TokenCan(context.Context, string) bool
@@ -750,6 +751,7 @@ pkg anetos.dev/anetos/auth, method (*Auth[U]) Middleware(http.Handler) http.Hand
 pkg anetos.dev/anetos/auth, method (*Auth[U]) NewRecoveryCodes(context.Context, U) ([]string, error)
 pkg anetos.dev/anetos/auth, method (*Auth[U]) PasswordConfirmed(context.Context) bool
 pkg anetos.dev/anetos/auth, method (*Auth[U]) PasswordResetToken(U) string
+pkg anetos.dev/anetos/auth, method (*Auth[U]) Reauthenticate(context.Context, string, string) error
 pkg anetos.dev/anetos/auth, method (*Auth[U]) RememberCookie() string
 pkg anetos.dev/anetos/auth, method (*Auth[U]) Require(http.Handler) http.Handler
 pkg anetos.dev/anetos/auth, method (*Auth[U]) RequireConfirmed(http.Handler) http.Handler
@@ -836,6 +838,7 @@ pkg anetos.dev/anetos/auth, var ErrInvalidCredentials error
 pkg anetos.dev/anetos/auth, var ErrInvalidToken error
 pkg anetos.dev/anetos/auth, var ErrNoPendingLogin error
 pkg anetos.dev/anetos/auth, var ErrNotImpersonating error
+pkg anetos.dev/anetos/auth, var ErrNotReauthenticated error
 pkg anetos.dev/anetos/auth, var ErrPasswordNotConfirmed error
 pkg anetos.dev/anetos/auth, var ErrTokenScope error
 pkg anetos.dev/anetos/auth, var ErrTwoFactorOff error
@@ -1897,6 +1900,11 @@ pkg anetos.dev/anetos/mailer, type Transport interface
 pkg anetos.dev/anetos/mailer, type Transport interface, Send(context.Context, *Outgoing) error
 pkg anetos.dev/anetos/mailer, var ErrNoMailer error
 pkg anetos.dev/anetos/orgs, const AdminRole = "org-admin"
+pkg anetos.dev/anetos/orgs, const AwaitingAcceptance = "awaiting_acceptance"
+pkg anetos.dev/anetos/orgs, const AwaitingApproval = "awaiting_approval"
+pkg anetos.dev/anetos/orgs, const AwaitingConfirmation = "awaiting_confirmation"
+pkg anetos.dev/anetos/orgs, const ChangeDeletion = "deletion"
+pkg anetos.dev/anetos/orgs, const ChangeTransfer = "transfer"
 pkg anetos.dev/anetos/orgs, const Delete rbac.Permission = "orgs.delete"
 pkg anetos.dev/anetos/orgs, const EnterAny rbac.Permission = "orgs.enter-any"
 pkg anetos.dev/anetos/orgs, const InviteMembers rbac.Permission = "orgs.invite"
@@ -1904,16 +1912,34 @@ pkg anetos.dev/anetos/orgs, const Kind = "org"
 pkg anetos.dev/anetos/orgs, const Manage rbac.Permission = "orgs.manage"
 pkg anetos.dev/anetos/orgs, const ManageMembers rbac.Permission = "orgs.members"
 pkg anetos.dev/anetos/orgs, const ManageTeams rbac.Permission = "orgs.teams"
+pkg anetos.dev/anetos/orgs, const NoticeDeletionCanceled = "deletion_canceled"
+pkg anetos.dev/anetos/orgs, const NoticeDeletionStarted = "deletion_started"
+pkg anetos.dev/anetos/orgs, const NoticeOrgDeleted = "org_deleted"
+pkg anetos.dev/anetos/orgs, const NoticeOrgRestored = "org_restored"
+pkg anetos.dev/anetos/orgs, const NoticeOwnerAdded = "owner_added"
+pkg anetos.dev/anetos/orgs, const NoticeOwnerRemoved = "owner_removed"
+pkg anetos.dev/anetos/orgs, const NoticeTransferAccepted = "transfer_accepted"
+pkg anetos.dev/anetos/orgs, const NoticeTransferApproved = "transfer_approved"
+pkg anetos.dev/anetos/orgs, const NoticeTransferCanceled = "transfer_canceled"
+pkg anetos.dev/anetos/orgs, const NoticeTransferCompleted = "transfer_completed"
+pkg anetos.dev/anetos/orgs, const NoticeTransferConfirmed = "transfer_confirmed"
+pkg anetos.dev/anetos/orgs, const NoticeTransferOffer = "transfer_offer"
+pkg anetos.dev/anetos/orgs, const NoticeTransferStarted = "transfer_started"
 pkg anetos.dev/anetos/orgs, const OwnerRole = "org-owner"
 pkg anetos.dev/anetos/orgs, const StrategyPath = "path"
 pkg anetos.dev/anetos/orgs, const StrategySubdomain = "subdomain"
 pkg anetos.dev/anetos/orgs, const Transfer rbac.Permission = "orgs.transfer"
+pkg anetos.dev/anetos/orgs, const Waiting = "waiting"
 pkg anetos.dev/anetos/orgs, func AcceptInvitation(context.Context, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func AcceptInvitationByID(context.Context, int64) (*Org, error)
+pkg anetos.dev/anetos/orgs, func AcceptTransfer(context.Context, *Org) (*Change, error)
 pkg anetos.dev/anetos/orgs, func AddToTeam(context.Context, *Org, int64, ...string) error
+pkg anetos.dev/anetos/orgs, func ApproveChange(context.Context, *Org) (*Change, error)
 pkg anetos.dev/anetos/orgs, func As(context.Context, *Org, string) context.Context
 pkg anetos.dev/anetos/orgs, func Assign(context.Context, *Org, string, rbac.Scope, ...string) error
 pkg anetos.dev/anetos/orgs, func AssignTeam(context.Context, *Org, int64, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func CancelChange(context.Context, *Org) error
+pkg anetos.dev/anetos/orgs, func ConfirmTransfer(context.Context, *Org) (*Change, error)
 pkg anetos.dev/anetos/orgs, func Create(context.Context, string, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func CreatePersonal(context.Context, string, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func CreateTeam(context.Context, *Org, string) (*Team, error)
@@ -1921,6 +1947,7 @@ pkg anetos.dev/anetos/orgs, func Current(context.Context) (*Org, bool)
 pkg anetos.dev/anetos/orgs, func DeclineInvitation(context.Context, string) error
 pkg anetos.dev/anetos/orgs, func DeclineInvitationByID(context.Context, int64) error
 pkg anetos.dev/anetos/orgs, func DeleteTeam(context.Context, *Org, int64) error
+pkg anetos.dev/anetos/orgs, func DeletedOrgs(context.Context, string) ([]Org, error)
 pkg anetos.dev/anetos/orgs, func Each(context.Context, func(context.Context, *Org) error) error
 pkg anetos.dev/anetos/orgs, func Find(context.Context, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func FindByID(context.Context, int64) (*Org, error)
@@ -1939,6 +1966,7 @@ pkg anetos.dev/anetos/orgs, func Migrations() *migrate.Set
 pkg anetos.dev/anetos/orgs, func New(*anetos.App) (*Orgs, error)
 pkg anetos.dev/anetos/orgs, func Of(context.Context, string) ([]Org, error)
 pkg anetos.dev/anetos/orgs, func OwnedColumns(*migrate.Table)
+pkg anetos.dev/anetos/orgs, func PendingChange(context.Context, *Org) (*Change, error)
 pkg anetos.dev/anetos/orgs, func Personal(context.Context, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func PruneInvitations(context.Context) (int64, error)
 pkg anetos.dev/anetos/orgs, func References(*migrate.Table, string, string) *migrate.Foreign
@@ -1949,12 +1977,17 @@ pkg anetos.dev/anetos/orgs, func RemoveUser(context.Context, string) error
 pkg anetos.dev/anetos/orgs, func Rename(context.Context, *Org, string) error
 pkg anetos.dev/anetos/orgs, func RenameTeam(context.Context, *Org, int64, string) error
 pkg anetos.dev/anetos/orgs, func ResendInvitation(context.Context, *Org, int64) (*Invitation, error)
+pkg anetos.dev/anetos/orgs, func Restore(context.Context, *Org) error
 pkg anetos.dev/anetos/orgs, func RevokeInvitation(context.Context, *Org, int64) error
+pkg anetos.dev/anetos/orgs, func RunDue(context.Context) (Due, error)
+pkg anetos.dev/anetos/orgs, func StartDeletion(context.Context, *Org, string) (*Change, error)
+pkg anetos.dev/anetos/orgs, func StartTransfer(context.Context, *Org, string, string) (*Change, error)
 pkg anetos.dev/anetos/orgs, func Sync(context.Context, *Org, string, rbac.Scope, ...string) error
 pkg anetos.dev/anetos/orgs, func SyncTeam(context.Context, *Org, int64, rbac.Scope, ...string) error
 pkg anetos.dev/anetos/orgs, func TeamMembers(context.Context, *Org, int64) ([]string, error)
 pkg anetos.dev/anetos/orgs, func Teams(context.Context, *Org) ([]Team, error)
 pkg anetos.dev/anetos/orgs, func TeamsOf(context.Context, *Org, string) ([]Team, error)
+pkg anetos.dev/anetos/orgs, func TransfersFor(context.Context, string) ([]Offer, error)
 pkg anetos.dev/anetos/orgs, func URL(context.Context, *Org, string, ...any) (string, error)
 pkg anetos.dev/anetos/orgs, func Unassign(context.Context, *Org, string, rbac.Scope, ...string) error
 pkg anetos.dev/anetos/orgs, func UnassignTeam(context.Context, *Org, int64, rbac.Scope, ...string) error
@@ -1962,6 +1995,8 @@ pkg anetos.dev/anetos/orgs, func Unfiltered(context.Context, string) context.Con
 pkg anetos.dev/anetos/orgs, method (*Invitation) Target() Target
 pkg anetos.dev/anetos/orgs, method (*Org) IsPersonal() bool
 pkg anetos.dev/anetos/orgs, method (*Org) Scope() rbac.Scope
+pkg anetos.dev/anetos/orgs, method (*Orgs) BeforePurge(func(context.Context, *Org) error)
+pkg anetos.dev/anetos/orgs, method (*Orgs) BeforeTransfer(func(context.Context, *Org, string, string) error)
 pkg anetos.dev/anetos/orgs, method (*Orgs) Config() Config
 pkg anetos.dev/anetos/orgs, method (*Orgs) Group(*web.Router) *web.Router
 pkg anetos.dev/anetos/orgs, method (*Orgs) InvitationRoutes(*web.Router)
@@ -1970,12 +2005,34 @@ pkg anetos.dev/anetos/orgs, method (*Orgs) OwnedTables() []string
 pkg anetos.dev/anetos/orgs, method (*Orgs) Owns(any) bool
 pkg anetos.dev/anetos/orgs, method (*Orgs) SetContacts(Contacts)
 pkg anetos.dev/anetos/orgs, method (*Orgs) SetInvitationMail(func(context.Context, InvitationMail) (mailer.Mailable, error))
+pkg anetos.dev/anetos/orgs, method (*Orgs) SetNoticeMail(func(context.Context, Notice) (mailer.Mailable, error))
 pkg anetos.dev/anetos/orgs, method (*Orgs) SetUsers(Users)
+pkg anetos.dev/anetos/orgs, method (Change) TableName() string
 pkg anetos.dev/anetos/orgs, method (Config) Validate() error
 pkg anetos.dev/anetos/orgs, method (Invitation) TableName() string
 pkg anetos.dev/anetos/orgs, method (InvitationMail) Build(context.Context) (*mailer.Message, error)
+pkg anetos.dev/anetos/orgs, method (Notice) Build(context.Context) (*mailer.Message, error)
 pkg anetos.dev/anetos/orgs, method (Org) TableName() string
+pkg anetos.dev/anetos/orgs, type Change struct
+pkg anetos.dev/anetos/orgs, type Change struct, ApprovedBy string
+pkg anetos.dev/anetos/orgs, type Change struct, DueAt *time.Time
+pkg anetos.dev/anetos/orgs, type Change struct, ExpiresAt time.Time
+pkg anetos.dev/anetos/orgs, type Change struct, ID int64
+pkg anetos.dev/anetos/orgs, type Change struct, Kind string
+pkg anetos.dev/anetos/orgs, type Change struct, OrgID int64
+pkg anetos.dev/anetos/orgs, type Change struct, StartedBy string
+pkg anetos.dev/anetos/orgs, type Change struct, State string
+pkg anetos.dev/anetos/orgs, type Change struct, To string
+pkg anetos.dev/anetos/orgs, type Change struct, embedded db.Timestamps
+pkg anetos.dev/anetos/orgs, type ChangeCanceled struct
+pkg anetos.dev/anetos/orgs, type ChangeCanceled struct, By string
+pkg anetos.dev/anetos/orgs, type ChangeCanceled struct, Change Change
+pkg anetos.dev/anetos/orgs, type ChangeCanceled struct, Org Org
+pkg anetos.dev/anetos/orgs, type ChangeCanceled struct, Reason string
 pkg anetos.dev/anetos/orgs, type Config struct
+pkg anetos.dev/anetos/orgs, type Config struct, ChangeApproval bool
+pkg anetos.dev/anetos/orgs, type Config struct, ChangeTTL time.Duration
+pkg anetos.dev/anetos/orgs, type Config struct, DeleteGrace time.Duration
 pkg anetos.dev/anetos/orgs, type Config struct, InviteAnyEmail bool
 pkg anetos.dev/anetos/orgs, type Config struct, InviteTTL time.Duration
 pkg anetos.dev/anetos/orgs, type Config struct, InviteURL string
@@ -1983,11 +2040,19 @@ pkg anetos.dev/anetos/orgs, type Config struct, PathPrefix string
 pkg anetos.dev/anetos/orgs, type Config struct, Personal bool
 pkg anetos.dev/anetos/orgs, type Config struct, ReservedSlugs string
 pkg anetos.dev/anetos/orgs, type Config struct, Strategy string
+pkg anetos.dev/anetos/orgs, type Config struct, TransferWait time.Duration
 pkg anetos.dev/anetos/orgs, type Contact struct
 pkg anetos.dev/anetos/orgs, type Contact struct, Email string
 pkg anetos.dev/anetos/orgs, type Contact struct, Name string
 pkg anetos.dev/anetos/orgs, type Contact struct, Verified bool
 pkg anetos.dev/anetos/orgs, type Contacts func(context.Context, string) (Contact, error)
+pkg anetos.dev/anetos/orgs, type DeletionStarted struct
+pkg anetos.dev/anetos/orgs, type DeletionStarted struct, Change Change
+pkg anetos.dev/anetos/orgs, type DeletionStarted struct, Org Org
+pkg anetos.dev/anetos/orgs, type Due struct
+pkg anetos.dev/anetos/orgs, type Due struct, Lapsed int
+pkg anetos.dev/anetos/orgs, type Due struct, Purged int
+pkg anetos.dev/anetos/orgs, type Due struct, Transferred int
 pkg anetos.dev/anetos/orgs, type Invitation struct
 pkg anetos.dev/anetos/orgs, type Invitation struct, Email string
 pkg anetos.dev/anetos/orgs, type Invitation struct, EmailKey string
@@ -2055,22 +2120,47 @@ pkg anetos.dev/anetos/orgs, type MemberAdded struct, UserID string
 pkg anetos.dev/anetos/orgs, type MemberRemoved struct
 pkg anetos.dev/anetos/orgs, type MemberRemoved struct, Org Org
 pkg anetos.dev/anetos/orgs, type MemberRemoved struct, UserID string
+pkg anetos.dev/anetos/orgs, type Notice struct
+pkg anetos.dev/anetos/orgs, type Notice struct, By string
+pkg anetos.dev/anetos/orgs, type Notice struct, Change *Change
+pkg anetos.dev/anetos/orgs, type Notice struct, Date time.Time
+pkg anetos.dev/anetos/orgs, type Notice struct, Kind string
+pkg anetos.dev/anetos/orgs, type Notice struct, Org Org
+pkg anetos.dev/anetos/orgs, type Notice struct, Recipient string
+pkg anetos.dev/anetos/orgs, type Notice struct, To Contact
+pkg anetos.dev/anetos/orgs, type Notice struct, URL string
+pkg anetos.dev/anetos/orgs, type Offer struct
+pkg anetos.dev/anetos/orgs, type Offer struct, Change Change
+pkg anetos.dev/anetos/orgs, type Offer struct, Org Org
 pkg anetos.dev/anetos/orgs, type Org struct
 pkg anetos.dev/anetos/orgs, type Org struct, CreatedBy string
+pkg anetos.dev/anetos/orgs, type Org struct, DeletedAt *time.Time
+pkg anetos.dev/anetos/orgs, type Org struct, DeletedBy string
 pkg anetos.dev/anetos/orgs, type Org struct, ID int64
 pkg anetos.dev/anetos/orgs, type Org struct, Name string
+pkg anetos.dev/anetos/orgs, type Org struct, OwnerRemovedAt *time.Time
 pkg anetos.dev/anetos/orgs, type Org struct, PersonalFor *string
+pkg anetos.dev/anetos/orgs, type Org struct, PurgeAt *time.Time
 pkg anetos.dev/anetos/orgs, type Org struct, Slug string
 pkg anetos.dev/anetos/orgs, type Org struct, embedded db.Timestamps
 pkg anetos.dev/anetos/orgs, type OrgCreated struct
 pkg anetos.dev/anetos/orgs, type OrgCreated struct, Org Org
 pkg anetos.dev/anetos/orgs, type OrgCreated struct, Personal bool
+pkg anetos.dev/anetos/orgs, type OrgDeleted struct
+pkg anetos.dev/anetos/orgs, type OrgDeleted struct, ApprovedBy string
+pkg anetos.dev/anetos/orgs, type OrgDeleted struct, By string
+pkg anetos.dev/anetos/orgs, type OrgDeleted struct, Org Org
+pkg anetos.dev/anetos/orgs, type OrgPurged struct
+pkg anetos.dev/anetos/orgs, type OrgPurged struct, Org Org
 pkg anetos.dev/anetos/orgs, type OrgRef struct
 pkg anetos.dev/anetos/orgs, type OrgRef struct, Name string
 pkg anetos.dev/anetos/orgs, type OrgRef struct, Slug string
 pkg anetos.dev/anetos/orgs, type OrgRenamed struct
 pkg anetos.dev/anetos/orgs, type OrgRenamed struct, From string
 pkg anetos.dev/anetos/orgs, type OrgRenamed struct, Org Org
+pkg anetos.dev/anetos/orgs, type OrgRestored struct
+pkg anetos.dev/anetos/orgs, type OrgRestored struct, By string
+pkg anetos.dev/anetos/orgs, type OrgRestored struct, Org Org
 pkg anetos.dev/anetos/orgs, type Orgs struct
 pkg anetos.dev/anetos/orgs, type Owned struct
 pkg anetos.dev/anetos/orgs, type Owned struct, OrgID int64
@@ -2107,17 +2197,36 @@ pkg anetos.dev/anetos/orgs, type TeamRenamed struct
 pkg anetos.dev/anetos/orgs, type TeamRenamed struct, From string
 pkg anetos.dev/anetos/orgs, type TeamRenamed struct, Org Org
 pkg anetos.dev/anetos/orgs, type TeamRenamed struct, Team Team
+pkg anetos.dev/anetos/orgs, type TransferAccepted struct
+pkg anetos.dev/anetos/orgs, type TransferAccepted struct, Change Change
+pkg anetos.dev/anetos/orgs, type TransferAccepted struct, Org Org
+pkg anetos.dev/anetos/orgs, type TransferApproved struct
+pkg anetos.dev/anetos/orgs, type TransferApproved struct, Change Change
+pkg anetos.dev/anetos/orgs, type TransferApproved struct, Org Org
+pkg anetos.dev/anetos/orgs, type TransferCompleted struct
+pkg anetos.dev/anetos/orgs, type TransferCompleted struct, Change Change
+pkg anetos.dev/anetos/orgs, type TransferCompleted struct, Org Org
+pkg anetos.dev/anetos/orgs, type TransferConfirmed struct
+pkg anetos.dev/anetos/orgs, type TransferConfirmed struct, Change Change
+pkg anetos.dev/anetos/orgs, type TransferConfirmed struct, Org Org
+pkg anetos.dev/anetos/orgs, type TransferStarted struct
+pkg anetos.dev/anetos/orgs, type TransferStarted struct, Change Change
+pkg anetos.dev/anetos/orgs, type TransferStarted struct, Org Org
 pkg anetos.dev/anetos/orgs, type Users func(context.Context, func(string, string) error) error
+pkg anetos.dev/anetos/orgs, var ErrChangePending error
 pkg anetos.dev/anetos/orgs, var ErrEmailNotVerified error
 pkg anetos.dev/anetos/orgs, var ErrInvalidEmail error
 pkg anetos.dev/anetos/orgs, var ErrInvalidName error
 pkg anetos.dev/anetos/orgs, var ErrInvalidSlug error
 pkg anetos.dev/anetos/orgs, var ErrInvitationInvalid error
 pkg anetos.dev/anetos/orgs, var ErrLastOwner error
+pkg anetos.dev/anetos/orgs, var ErrNoChange error
 pkg anetos.dev/anetos/orgs, var ErrNoOrg error
 pkg anetos.dev/anetos/orgs, var ErrNoUser error
 pkg anetos.dev/anetos/orgs, var ErrNotMember error
+pkg anetos.dev/anetos/orgs, var ErrOwnersChanged error
 pkg anetos.dev/anetos/orgs, var ErrPersonalOrg error
+pkg anetos.dev/anetos/orgs, var ErrSlugMismatch error
 pkg anetos.dev/anetos/orgs, var ErrSlugTaken error
 pkg anetos.dev/anetos/orgs, var ErrTeamOwner error
 pkg anetos.dev/anetos/orgs, var ErrWrongEmail error

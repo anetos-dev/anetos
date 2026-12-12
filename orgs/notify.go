@@ -170,6 +170,100 @@ type InvitationRevoked struct {
 	Invitation Invitation
 }
 
+// TransferStarted is emitted when an owner starts a transfer
+// (orgs.transfer_started).
+type TransferStarted struct {
+	// Org is the org.
+	Org Org
+	// Change is the transfer.
+	Change Change
+}
+
+// TransferApproved is emitted when another owner approves a transfer
+// (orgs.transfer_approved).
+type TransferApproved struct {
+	// Org is the org.
+	Org Org
+	// Change is the transfer.
+	Change Change
+}
+
+// TransferAccepted is emitted when the recipient accepts a transfer
+// (orgs.transfer_accepted).
+type TransferAccepted struct {
+	// Org is the org.
+	Org Org
+	// Change is the transfer.
+	Change Change
+}
+
+// TransferConfirmed is emitted when the owner confirms a transfer, which
+// happens at Change.DueAt (orgs.transfer_confirmed).
+type TransferConfirmed struct {
+	// Org is the org.
+	Org Org
+	// Change is the transfer.
+	Change Change
+}
+
+// TransferCompleted is emitted when a transfer happens: the recipient is
+// the org's only owner (orgs.transfer_completed).
+type TransferCompleted struct {
+	// Org is the org.
+	Org Org
+	// Change is the transfer, now done.
+	Change Change
+}
+
+// DeletionStarted is emitted when an owner starts deleting an org, which
+// waits for another owner's approval (orgs.deletion_started).
+type DeletionStarted struct {
+	// Org is the org.
+	Org Org
+	// Change is the deletion waiting for approval.
+	Change Change
+}
+
+// ChangeCanceled is emitted when a transfer or a deletion waiting for
+// approval won't happen (orgs.transfer_canceled, orgs.deletion_canceled).
+type ChangeCanceled struct {
+	// Org is the org.
+	Org Org
+	// Change is the transfer or deletion.
+	Change Change
+	// Reason is why: "canceled", "expired", or "invalid" (its owner lost
+	// the org, its recipient their address, or BeforeTransfer refused).
+	Reason string
+	// By is who canceled it, "" if no one did.
+	By string
+}
+
+// OrgDeleted is emitted when an org is deleted, restorable until
+// Org.PurgeAt (orgs.deleted).
+type OrgDeleted struct {
+	// Org is the org, as deleted.
+	Org Org
+	// By is the owner who deleted it ("" for one deleted with its user).
+	By string
+	// ApprovedBy is the owner who approved it, "" if none did.
+	ApprovedBy string
+}
+
+// OrgRestored is emitted when a deleted org is restored (orgs.restored).
+type OrgRestored struct {
+	// Org is the org, as restored.
+	Org Org
+	// By is who restored it.
+	By string
+}
+
+// OrgPurged is emitted when a deleted org's data is purged, just before
+// the org itself goes (orgs.purged).
+type OrgPurged struct {
+	// Org is the org.
+	Org Org
+}
+
 // notify writes what happened to the audit log, if the app has one, and
 // emits e, if the app has an event bus.
 func (o *Orgs) notify(ctx context.Context, org *Org, action string, props map[string]any, e any) error {

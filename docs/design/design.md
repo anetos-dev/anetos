@@ -3004,8 +3004,8 @@ discussion in the project's `orgs-teams-discussion.md`, the plan in
 package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
 (RB1, D440–D445), the data layer's filter mechanism (DF1,
 D446–D451), package `orgs` (OR1a, D452–D460; OR1b, D461–D464) and
-tokens limited to a resource (TK1, D465–D468) and invitations (OR2,
-D469–D474).
+tokens limited to a resource (TK1, D465–D468), invitations (OR2,
+D469–D474) and transfer and deletion (OR3, D475–D482).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3301,9 +3301,8 @@ err = db.Create(orgs.In(ctx, org), &Project{Name: "Seeded"})  // seeders, comman
   is generated (`u-` and ten random letters and digits; other orgs can't
   take a `u-` slug). Its user always stays its owner: others may join
   it, even as owners, but can't remove or demote them. A personal org
-  is deleted with its user in OR3, with the purge; until then
-  `orgs.RemoveUser` refuses a user who has one, so the admin can't delete
-  such users (D461).
+  is deleted with its user (`orgs.RemoveUser`) and purged at the next
+  `orgs:run-due` (D461, D481).
 - **Teams** are rbac groups whose tenant is the org, managed only
   through `orgs` (`CreateTeam`, `RenameTeam`, `DeleteTeam`, `AddToTeam`,
   `RemoveFromTeam`, `AssignTeam`, `UnassignTeam`, `SyncTeam`, `Teams`,
@@ -3420,6 +3419,81 @@ o.InvitationRoutes(api) // POST /invitations/lookup, accept, decline; GET /invit
   it is sent), `orgs:invitations:prune`, invitations deleted with their
   resource or team, refused to a token limited to a resource; OR3 ends an
   org's pending invitations at transfer and deletion (D474).
+
+**Transfer and deletion** (OR3, D475–D482; Samiul's choices):
+
+```go
+if err := a.Reauthenticate(c, in.Password, in.Code); err != nil { // in this request
+	return err
+}
+change, err := orgs.StartTransfer(c, org, in.To, in.Slug) // then ApproveChange, AcceptTransfer, ConfirmTransfer
+change, err = orgs.StartDeletion(c, org, in.Slug)         // nil change: deleted at once
+```
+
+- **Proof in the step's request:** every step but canceling needs the
+  user to have proven who they are in that same request
+  (`auth.Reauthenticate`: the password, and the two-factor or a recovery
+  code when on; `auth.Reauthenticated`), never a confirmation from
+  earlier; `orgs.As` can't take a step (Samiul's choice) (D475).
+- **A transfer** (`org_changes`, one pending change per org): an owner
+  starts it, typing the slug, to a user with a verified address (by ID;
+  no token in a link: they accept while logged in, `TransfersFor` lists
+  their offers); another owner approves when there is one
+  (`ORGS_CHANGE_APPROVAL`; refused once the starter no longer owns
+  it); the recipient accepts; the owner confirms;
+  after `ORGS_TRANSFER_WAIT` (24 hours) `RunDue` carries it out. Unless
+  confirmed, it lapses after `ORGS_CHANGE_TTL` (7 days); the starter,
+  the recipient or any owner cancels it until it happens.
+  `BeforeTransfer` runs at the start and at the end; a personal org isn't
+  transferred (D476).
+- **Carrying it out** checks again that the starter still owns the org,
+  the recipient's address is verified and the hook agrees, else the
+  transfer ends (another error, the contacts unreachable, is tried at
+  the next run); then every grant, team, seat, invitation and limited
+  token of the org goes, and the recipient is its only owner. The data
+  stays (D477).
+- **Deletion** waits for approval as a transfer does; then the org is
+  soft-deleted (`deleted_at`, `purge_at`): "not found" to `Find`, `Of`,
+  `Each`, the org's routes and carried work; its invitations, pending
+  change and limited tokens end; its members are emailed. Its owners
+  list it (`DeletedOrgs`) and restore it (`Restore`) until
+  `ORGS_DELETE_GRACE` (30 days), never after (the purge may have begun)
+  nor a personal org; its grants wait meanwhile (D478).
+- **The purge** (`RunDue`, past the grace): `BeforePurge` first (an
+  error retries at the next run), then the org's rows in every table
+  listed with `Own` (children, the rest, resources; a table others still
+  point at is tried again after them, each try in a savepoint), its grants, teams,
+  seats, invitations, change and tokens, and the org, whose slug is free
+  again; the audit log stays. `orgs:run-due` runs hourly in the app's
+  schedule when it has a scheduler, on one server and without overlap
+  when the app has a cache (D479).
+- **Emails:** `orgs.Notice` for each step (thirteen kinds, the framework's
+  catalog `orgs.notice.*`), to the owners and admins and the recipient
+  where they take part, every member for a deletion; replaceable with
+  `SetNoticeMail`; sent once the step's transaction (the caller's)
+  commits, as an invitation is; a failure is logged, the step stands
+  (Samiul's choice) (D480).
+- **Deleting a user** (`RemoveUser`) deletes their personal org (purged
+  at the next run) and the orgs where they are the only member,
+  restorable by staff during the grace (`orgs:restore --owner=…`;
+  Samiul's choice), and ends the transfers they take part in; the last
+  owner of an org with others is still refused. It locks every org the
+  user is in, owns or takes part in a change of, by ID, and tries again
+  if that set grew meanwhile (D481).
+- **Owners can't skip the approval** by demoting the others or adding
+  an accomplice first: making someone else an owner (`Assign`, `Sync`,
+  an invitation) or taking their owner role away (`Unassign`, `Sync`,
+  `RemoveMember`) needs the acting user's proof in the request (not
+  through `orgs.As`; leaving needs none), and emails every owner and the
+  user (`owner_added`, `owner_removed`; not a new org's creator); a new
+  owner of an org that had one can neither start nor approve a change for
+  `ORGS_CHANGE_TTL` (`org_members.owner_since`; an approval also needs
+  its starter settled); after someone takes another's owner role away,
+  no transfer or deletion starts for as long, or until the removed owner
+  would have been settled if they were new (`orgs.owner_removed_at`;
+  `ErrOwnersChanged`, 409). None of this applies with
+  `ORGS_CHANGE_APPROVAL=false`, which has no approval to bypass. Code
+  without an acting user (seeders, commands) is unchanged (D482).
 
 **Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
 "team" now means a group in an org); `examples/orgs` shows orgs, teams,
@@ -4453,7 +4527,7 @@ unless new information arrives), **Open**, **Superseded**.
 | D458 | Outside requests: `orgs.As` (an org and a user), `orgs.Each` (each org, no user, no visibility limit), `orgs.Unfiltered(ctx, reason)` (logged with the caller); jobs and async listeners carry the org and the user, who must still have a seat (or hold `orgs.EnterAny`) when they run, and whose grants are read again (an API token's abilities aren't carried) | Accepted | Seeders, tests, commands and scheduled tasks say which org they act in; the escape hatch leaves a trace (D446) |
 | D459 | `orgs.OwnedColumns(t)` and `orgs.References(t, column, table)` write `org_id` with its foreign key, index and a unique `(org_id, id)`, and composite foreign keys `(org_id, column)` | Accepted | The database refuses links across orgs, under the filters (D429); written by hand in v0.8, by the generators in v0.9 |
 | D460 | Until AD2, the admin shows staff holding `orgs.EnterAny` every org's rows of an org-owned model, with an org column, unfiltered and logged; others are refused (OR1b) | Accepted (Samiul's choice) | Staff need the admin before it learns orgs; the permission that lets them into an org gates it |
-| D461 | Personal orgs are created by the app at sign-up (`orgs.CreatePersonal`) and by `orgs:personal` for users from before (the app gives its users with `o.SetUsers`), with generated slugs (`u-`, reserved); their user always stays their owner; deleting one with its user waits for OR3's purge, and `orgs.RemoveUser` refuses a user who has one until then | Accepted (Samiul's choices: created by the app at sign-up; deletion in OR3) | One explicit place, tested like the rest of registration; one purge for every deletion rather than two versions of it |
+| D461 | Personal orgs are created by the app at sign-up (`orgs.CreatePersonal`) and by `orgs:personal` for users from before (the app gives its users with `o.SetUsers`), with generated slugs (`u-`, reserved); their user always stays their owner; deleting one with its user waits for OR3's purge, and `orgs.RemoveUser` refuses a user who has one until then (OR3: deleted with its user, D481) | Accepted (Samiul's choices: created by the app at sign-up; deletion in OR3) | One explicit place, tested like the rest of registration; one purge for every deletion rather than two versions of it |
 | D462 | Teams are the org's rbac groups, managed through `orgs` by holders of `orgs.ManageTeams` on the org; only members join directly; a team can't be an owner; seats follow team membership | Accepted (Samiul's choice: the permission only, no team maintainers) | One place decides who manages teams; owners stay people; team maintainers can come later |
 | D463 | `orgs` emits an event for every change when the app has an event bus, and writes an audit entry (`orgs.<what>`) in the change's transaction when it has an audit log | Accepted (Samiul's choice: audit entries written by `orgs`) | Staff entries were to be audited (O1); apps get the rest without wiring it themselves |
 | D464 | The framework's own code with filters on: `ai:embed` unfiltered (upkeep), `search:reindex` untouched, `orgs.In` for seeders and commands, the admin's owned resources for staff only (D460), its user deletion through `orgs.RemoveUser`, roles in an org's scope refused in its user pages until AD2; `orgs:*` commands | Accepted | Upkeep acts on every org; everything else works in an org or fails closed with a message |
@@ -4467,6 +4541,14 @@ unless new information arrives), **Open**, **Superseded**.
 | D472 | `orgs` sends the invitation's email (`InvitationMail`, the framework's catalog in the inviter's language), queued when the app has a queue, linking to `ORGS_INVITE_URL`; `SetInvitationMail` replaces it (nil sends none); the email goes once the invitation is stored, and a failure returns the invitation with the error | Accepted (Samiul's choice: orgs sends it, replaceable) | v0.8 works without the app writing a mailable; v0.9's generators can write their own |
 | D473 | `o.InvitationRoutes`: `POST /invitations/lookup`, `accept`, `decline` with the token in the body, 10 a minute and 100 an hour per client IP, `no-referrer` and `no-store`, marked public for `security:check`; `GET /invitations` for the logged-in user; managing an org's invitations stays Go functions until v0.9 | Accepted (Samiul's choice: the invitee's side only) | The security-sensitive endpoints are the same in every app; the management pages are each app's |
 | D474 | Invitations emit events and audit entries (`orgs.invitation_created`, `_resent`, `_accepted`, `_declined`, `_revoked`, never the token); `orgs:invitations:prune` deletes expired ones; deleted with their resource (`RemoveResource`) or team; refused to a token limited to a resource; OR3 ends an org's pending invitations | Accepted | The org's record shows who invited whom, and nothing outlives what it points at |
+| D475 | The steps of an org's transfer and deletion (all but canceling and restoring) need the user to have proven who they are in the step's own request: `auth.Reauthenticate(ctx, password, code)` (the stored current user, not a caller's copy) checks the password and the two-factor or recovery code (with the login's budgets, a code used once) and marks the request (`auth.Reauthenticated`); orgs refuses otherwise (`auth.ErrNotReauthenticated`), and through `orgs.As`; a user without a password: a login within `AUTH_CONFIRM_TTL`, with the code | Accepted (Samiul's choice: in the same request) | A stolen session, or a confirmation minutes old, can't hand an org over or delete it |
+| D476 | A transfer is an `org_changes` row (one pending change per org): started by an owner typing the slug, to a user with a verified address named by ID; approved by another owner when there is one (`ORGS_CHANGE_APPROVAL`); accepted by the recipient, logged in (`TransfersFor`); confirmed by its starter; carried out after `ORGS_TRANSFER_WAIT` (24h); lapsing after `ORGS_CHANGE_TTL` (7 days) unless confirmed; canceled by its starter, its recipient or any owner without proof; `BeforeTransfer` at the start and the end; personal orgs not transferred | Accepted (D435) | No token to steal: the recipient is a logged-in user; approvals and the wait guard against mistakes and hijacked accounts |
+| D477 | Carrying a transfer out (`RunDue`) checks again that its starter owns the org, its recipient's address is verified and `BeforeTransfer` agrees (else it ends as invalid); then removes every grant, team, seat, invitation and limited token of the org and makes the recipient its only owner, the seat invited by the starter | Accepted (D435) | The new owner starts clean; the data stays |
+| D478 | A deletion waits for approval as a transfer does; a deleted org has `deleted_at` and `purge_at` and is "not found" to `Find`, `FindByID`, `Of`, `Each`, `Personal`, the org's routes and carried work; its invitations, pending change and limited tokens end, its members are emailed; its owners list (`DeletedOrgs`) and restore it (`Restore`, no proof needed) until `ORGS_DELETE_GRACE` (30 days), its grants kept meanwhile; an owner doesn't delete a personal org | Accepted (D436) | A mistake can be undone for a month; restoring only gives back what was |
+| D479 | The purge (`RunDue`, after the grace): `BeforePurge` (an error retries at the next run), then the org's rows in every table listed with `Own` by raw `DELETE … WHERE org_id` (children, the rest, resources; a table still referenced retried after the others, each try in a savepoint, until a round makes no progress), its grants, teams, seats, invitations, change and limited tokens, and the org row, freeing its slug; the audit log stays; `orgs:run-due` hourly in the app's schedule when it has one (a provider, whatever the setup's order; on one server, without overlap, when the app has a cache), each org its own transaction | Accepted (D436) | The owned tables are known from `Own`; one failing org doesn't stop the others |
+| D480 | `orgs` emails each step (`orgs.Notice`: transfer started, offered, approved, accepted, confirmed, canceled, completed; deletion started, canceled; org deleted, restored), from the framework's catalog in the actor's language, to the owners and admins, a transfer's recipient where they take part, every member of a deleted org (not those deleted with their only member); the owners and the user when an owner is added or removed (D482); `SetNoticeMail` replaces them; sent after the transaction commits (`db.AfterCommit`); a failure is logged and the step stands | Accepted (Samiul's choice: orgs, replaceable) | Everyone concerned hears of each step, as D435 asks, without the app writing thirteen mailables |
+| D481 | `RemoveUser` locks the user's orgs by ID, deletes their personal org (purged at the next run) and the orgs where they are the only member (restorable for the grace, by staff with `orgs:restore --owner=…`), ends the changes they take part in, and still refuses the last owner of an org with others (`ErrLastOwner`) | Accepted (Samiul's choice: sole orgs deleted with the user) | Deleting an account doesn't leave orgs no one can reach, nor take away others' org |
+| D482 | Changing another user's owner role (adding: `Assign`, `Sync`, an invitation; taking it away: `Unassign`, `Sync`, `RemoveMember`) needs the acting user's `auth.Reauthenticate` in the request (refused through `orgs.As`; leaving needs none; code without an acting user unchanged) and emails every owner and the user (`owner_added`, `owner_removed`; not when the user is the only owner); an owner who joined an org that had one (`org_members.owner_since`) can neither start nor approve a change for `ORGS_CHANGE_TTL`, and an approval needs its starter settled too; taking another's owner role away (`orgs.owner_removed_at`) stops transfers and deletions from starting for as long (until the removed owner's `owner_since` plus the TTL if that is sooner) (`orgs.ErrOwnersChanged`, 409); off with `ORGS_CHANGE_APPROVAL=false` | Accepted (Samiul's choice: proof, cooldown, emails) | Review: an owner could demote the others, or add an accomplice owner, and then transfer or delete without a real approval; now the others are told and have `ORGS_CHANGE_TTL` to act |
 
 ---
 
@@ -4617,3 +4699,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | OR1b (the rest of package `orgs`) designed and built: D461–D464 (Samiul's choices: personal orgs created by the app, deleted in OR3; teams managed with a permission; audit entries by `orgs`) |
 | 2026-12-12 | TK1 (API tokens limited to a resource) designed and built: D465–D468 (Samiul's choices: a resource only, none of the org's own data, deleted when the member leaves) |
 | 2026-12-12 | OR2 (invitations) designed and built: D469–D474 (Samiul's choices: orgs sends the email, replaceable; the invitee's endpoints; an `orgs.invite` permission; the list by verified address) |
+| 2026-12-12 | OR3 (transfer and deletion) designed and built: D475–D482 (Samiul's choices: proof in the step's own request, orgs sends the emails, sole orgs deleted with their user; after the review, proof, cooldown and emails for changes of owners) |

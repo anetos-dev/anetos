@@ -101,7 +101,7 @@ type stOStray struct {
 
 func (stOStray) TableName() string { return "st_o_tags" }
 
-var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_tags", "st_o_projects", "org_invitations", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
+var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_projects", "st_o_tags", "org_changes", "org_invitations", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
 
 // testOrgs checks package orgs on the database: orgs and their members,
 // grants only through orgs, the last owner, the filters between orgs and
@@ -118,10 +118,19 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	fixtures := migrate.NewSet("st_orgs")
 	fixtures.AddFunc("2026_12_12_100000_st_orgs", func(s *migrate.Schema) error {
 		return errors.Join(
+			s.Create("st_o_tags", func(t *migrate.Table) {
+				t.ID()
+				orgs.OwnedColumns(t)
+				t.String("name", 50)
+			}),
+			// A project's tag: a foreign key between owned tables, without
+			// a cascade, which the purge must delete in order.
 			s.Create("st_o_projects", func(t *migrate.Table) {
 				t.ID()
 				orgs.OwnedColumns(t)
 				t.String("name", 50)
+				t.ForeignID("tag_id").Nullable()
+				t.Foreign("tag_id").References("st_o_tags", "id")
 				t.Unique("org_id", "name")
 			}),
 			s.Create("st_o_tasks", func(t *migrate.Table) {
@@ -131,18 +140,15 @@ func testOrgs(t *testing.T, ctx context.Context) {
 				orgs.References(t, "project_id", "st_o_projects").CascadeOnDelete()
 				t.String("title", 50)
 			}),
-			s.Create("st_o_tags", func(t *migrate.Table) {
-				t.ID()
-				orgs.OwnedColumns(t)
-				t.String("name", 50)
-			}),
 			s.Create("st_o_notes", func(t *migrate.Table) {
 				t.ID()
 				orgs.OwnedColumns(t)
 				t.ForeignID("project_id").Nullable()
 				t.String("body", 50)
 			}))
-	}, nil)
+	}, func(s *migrate.Schema) error {
+		return errors.Join(s.DropIfExists("st_o_notes"), s.DropIfExists("st_o_tasks"), s.DropIfExists("st_o_projects"), s.DropIfExists("st_o_tags"))
+	})
 	r, err := migrate.NewRunner(d(ctx), []*migrate.Set{auth.Migrations(), rbac.Migrations(), orgs.Migrations(), audit.Migrations(), fixtures}, migrate.WithTable("st_orgs_migrations"))
 	check(t, err)
 	_, err = r.Up(ctx)
@@ -409,7 +415,10 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	is("syncing the last owner away", orgs.Sync(ada, acme, "ada", acme.Scope(), orgs.AdminRole), orgs.ErrLastOwner)
 	is("removing the last owner", orgs.RemoveMember(ada, acme, "ada"), orgs.ErrLastOwner)
 	is("deleting the last owner", orgs.RemoveUser(ctx, "ada"), orgs.ErrLastOwner)
-	check(t, orgs.Assign(ada, acme, "dan", acme.Scope(), orgs.OwnerRole))
+	// Making another user an owner takes proof (none through orgs.As);
+	// leaving the owners doesn't.
+	is("making an owner without proof", orgs.Assign(ada, acme, "dan", acme.Scope(), orgs.OwnerRole), auth.ErrNotReauthenticated)
+	check(t, orgs.Assign(ctx, acme, "dan", acme.Scope(), orgs.OwnerRole))
 	check(t, orgs.Unassign(ada, acme, "ada", acme.Scope(), orgs.OwnerRole))
 	if m := members(acme); m["ada"] != nil || m["dan"] == nil {
 		t.Errorf("after ada left the owners: %v", m)
@@ -503,6 +512,17 @@ func testOrgs(t *testing.T, ctx context.Context) {
 
 	// Invitations.
 	testOrgInvitations(t, ctx, o, acme, globex)
+
+	// Transfers, deletion, deleting users.
+	testOrgChanges(t, ctx, app, o)
+	defer func() {
+		// Last: every migration's down, orgs' included.
+		_, err := r.Reset(context.WithoutCancel(ctx))
+		check(t, err)
+		if _, err := db.Exec(context.WithoutCancel(ctx), "SELECT 1 FROM org_changes"); err == nil {
+			t.Error("org_changes after the migrations' down")
+		}
+	}()
 
 	// Events for every change, and audit entries.
 	mu.Lock()
@@ -617,7 +637,6 @@ func testOrgTeams(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.Or
 	if found, err := orgs.Personal(ctx, "kim"); err != nil || found.ID != kim.ID {
 		t.Errorf("Personal: %v, %v", found, err)
 	}
-	is("deleting a user with a personal org", orgs.RemoveUser(ctx, "kim"), orgs.ErrPersonalOrg)
 	// Its user stays its owner, whoever else is.
 	check(t, orgs.Assign(ctx, kim, "mal", kim.Scope(), orgs.OwnerRole))
 	is("removing a personal org's user", orgs.RemoveMember(orgs.As(ctx, kim, "mal"), kim, "kim"), orgs.ErrPersonalOrg)

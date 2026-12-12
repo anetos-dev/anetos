@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"anetos.dev/anetos"
+	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/mailer"
 	"anetos.dev/anetos/queue"
@@ -87,7 +88,8 @@ func (o *Orgs) inviteURL(ctx context.Context, token string) (string, error) {
 }
 
 // sendInvitation sends an invitation's email: queued when the app has a
-// queue.
+// queue. Called in the caller's transaction, it is sent once that
+// commits, and a failure then is logged (the call has returned).
 func (o *Orgs) sendInvitation(ctx context.Context, org *Org, inv *Invitation, token string) error {
 	link, err := o.inviteURL(ctx, token)
 	if err != nil {
@@ -106,13 +108,24 @@ func (o *Orgs) sendInvitation(ctx context.Context, org *Org, inv *Invitation, to
 			return err
 		}
 	}
-	if _, ok := anetos.Lookup[*queue.Queue](o.app); ok {
-		err = mailer.Queue(ctx, mailable)
-	} else {
-		err = mailer.Send(ctx, mailable)
+	if db.InTx(ctx) {
+		db.AfterCommit(ctx, func(ctx context.Context) {
+			if err := o.mail(ctx, mailable); err != nil {
+				o.log.WarnContext(ctx, "orgs: sending an invitation", "org", org.Slug, "invitation", inv.ID, "error", err)
+			}
+		})
+		return nil
 	}
-	if err != nil {
+	if err := o.mail(ctx, mailable); err != nil {
 		return fmt.Errorf("orgs: the invitation is stored, its email wasn't sent: %w", err)
 	}
 	return nil
+}
+
+// mail sends m: queued when the app has a queue.
+func (o *Orgs) mail(ctx context.Context, m mailer.Mailable) error {
+	if _, ok := anetos.Lookup[*queue.Queue](o.app); ok {
+		return mailer.Queue(ctx, m)
+	}
+	return mailer.Send(ctx, m)
 }

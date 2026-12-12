@@ -65,14 +65,15 @@ func As(ctx context.Context, org *Org, userID string) context.Context {
 	return context.WithValue(ctx, stateKey{}, st)
 }
 
-// Each calls fn with ctx in each org in turn, by ID, for scheduled tasks
+// Each calls fn with ctx in each org in turn, by ID (deleted ones left
+// out), for scheduled tasks
 // and commands that act on every org: in fn, package db shows the org's
 // rows, every one of them (there is no user to limit what's visible).
 // It stops at fn's first error.
 func Each(ctx context.Context, fn func(ctx context.Context, org *Org) error) error {
 	var after int64
 	for {
-		batch, err := db.Query[Org](ctx).Where(colID.Gt(after)).OrderBy(colID.Asc()).Limit(100).Get()
+		batch, err := db.Query[Org](ctx).Where(colID.Gt(after), colDeletedAt.IsNull()).OrderBy(colID.Asc()).Limit(100).Get()
 		if err != nil {
 			return err
 		}
@@ -199,7 +200,7 @@ func restore(ctx context.Context, value string) context.Context {
 	if err != nil {
 		return ctx
 	}
-	org, err := db.Query[Org](rowfilter.Unfiltered(ctx)).Find(id)
+	org, err := db.Query[Org](rowfilter.Unfiltered(ctx)).Where(colDeletedAt.IsNull()).Find(id)
 	if err != nil {
 		// The org is gone: the work runs without one, so its statements
 		// on owned models fail (ErrNoOrg) rather than reach another's.
@@ -284,7 +285,7 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 			web.WriteError(w, r, err)
 			return
 		}
-		org, err := db.Query[Org](ctx).Where(colSlug.Eq(slug)).First()
+		org, err := db.Query[Org](ctx).Where(colSlug.Eq(slug), colDeletedAt.IsNull()).First()
 		if errors.Is(err, db.ErrNotFound) || err == nil && org.Slug != slug {
 			web.WriteError(w, r, notFound)
 			return

@@ -35,8 +35,16 @@ func TestSlugs(t *testing.T) {
 }
 
 func TestConfigValidate(t *testing.T) {
-	good := Config{Strategy: StrategyPath, PathPrefix: "orgs", InviteTTL: 168 * time.Hour, InviteURL: "/invitations/{token}"}
-	for _, ok := range []Config{good, with(good, func(c *Config) { c.InviteURL = "https://app.example.com/join#{token}" })} {
+	good := Config{Strategy: StrategyPath, PathPrefix: "orgs", InviteTTL: 168 * time.Hour, InviteURL: "/invitations/{token}",
+		ChangeTTL: 168 * time.Hour, TransferWait: 24 * time.Hour, DeleteGrace: 720 * time.Hour}
+	for _, ok := range []Config{
+		good,
+		with(good, func(c *Config) { c.InviteURL = "https://app.example.com/join#{token}" }),
+		with(good, func(c *Config) { c.ChangeTTL, c.TransferWait, c.DeleteGrace = time.Hour, 0, 0 }),
+		with(good, func(c *Config) {
+			c.ChangeTTL, c.TransferWait, c.DeleteGrace = 720*time.Hour, 720*time.Hour, 8760*time.Hour
+		}),
+	} {
 		if err := ok.Validate(); err != nil {
 			t.Error(err)
 		}
@@ -53,6 +61,12 @@ func TestConfigValidate(t *testing.T) {
 		with(good, func(c *Config) { c.InviteURL = "//evil.example/{token}" }),
 		with(good, func(c *Config) { c.InviteURL = "javascript:{token}" }),
 		with(good, func(c *Config) { c.InviteURL = "invitations/{token}" }),
+		with(good, func(c *Config) { c.ChangeTTL = 59 * time.Minute }),
+		with(good, func(c *Config) { c.ChangeTTL = 721 * time.Hour }),
+		with(good, func(c *Config) { c.TransferWait = -time.Second }),
+		with(good, func(c *Config) { c.TransferWait = 721 * time.Hour }),
+		with(good, func(c *Config) { c.DeleteGrace = -time.Second }),
+		with(good, func(c *Config) { c.DeleteGrace = 8761 * time.Hour }),
 	} {
 		if err := c.Validate(); err == nil {
 			t.Errorf("%+v: no error", c)

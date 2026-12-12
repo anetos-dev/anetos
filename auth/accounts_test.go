@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"anetos.dev/anetos/auth"
@@ -136,6 +137,10 @@ func TestImpersonate(t *testing.T) {
 	}
 	if res := b.do(http.MethodPost, "/impersonate/3", nil); res.StatusCode < 400 {
 		t.Errorf("nested: %d", res.StatusCode)
+	}
+	// No proving who one is as another user (orgs' transfers need it).
+	if res := b.do(http.MethodPost, "/reauth", url.Values{"password": {"secret"}}); res.StatusCode != http.StatusForbidden {
+		t.Errorf("reauthenticating while impersonating: %d %s", res.StatusCode, res.Body)
 	}
 	// No API token for the impersonated user: it would outlive the act.
 	if res := b.do(http.MethodPost, "/tokens", nil); res.StatusCode != http.StatusForbidden {

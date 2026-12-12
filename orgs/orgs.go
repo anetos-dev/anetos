@@ -130,6 +130,23 @@ type Config struct {
 	// its link, not only one whose verified email address is the invited
 	// one. ORGS_INVITE_ANY_EMAIL, default false.
 	InviteAnyEmail bool `env:"ORGS_INVITE_ANY_EMAIL" default:"false"`
+	// ChangeApproval is whether a transfer or a deletion started by an
+	// owner waits for another owner's approval, when the org has another
+	// ([StartTransfer], [StartDeletion]). ORGS_CHANGE_APPROVAL, default
+	// true.
+	ChangeApproval bool `env:"ORGS_CHANGE_APPROVAL" default:"true"`
+	// ChangeTTL is how long a transfer or a deletion waits for its next
+	// step before it lapses. ORGS_CHANGE_TTL, default 168h (7 days); 1h to
+	// 720h.
+	ChangeTTL time.Duration `env:"ORGS_CHANGE_TTL" default:"168h"`
+	// TransferWait is how long a confirmed transfer waits before it
+	// happens, while it can be canceled. ORGS_TRANSFER_WAIT, default 24h;
+	// 0 to 720h.
+	TransferWait time.Duration `env:"ORGS_TRANSFER_WAIT" default:"24h"`
+	// DeleteGrace is how long a deleted org can be restored before its
+	// data is purged. ORGS_DELETE_GRACE, default 720h (30 days); 0 to
+	// 8760h.
+	DeleteGrace time.Duration `env:"ORGS_DELETE_GRACE" default:"720h"`
 }
 
 var prefixRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
@@ -145,6 +162,15 @@ func (c Config) Validate() error {
 	}
 	if c.InviteTTL < time.Hour || c.InviteTTL > 720*time.Hour {
 		errs = append(errs, fmt.Errorf("orgs: ORGS_INVITE_TTL is %s: use 1h to 720h", c.InviteTTL))
+	}
+	if c.ChangeTTL < time.Hour || c.ChangeTTL > 720*time.Hour {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_CHANGE_TTL is %s: use 1h to 720h", c.ChangeTTL))
+	}
+	if c.TransferWait < 0 || c.TransferWait > 720*time.Hour {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_TRANSFER_WAIT is %s: use 0 to 720h", c.TransferWait))
+	}
+	if c.DeleteGrace < 0 || c.DeleteGrace > 8760*time.Hour {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_DELETE_GRACE is %s: use 0 to 8760h", c.DeleteGrace))
 	}
 	if strings.Count(c.InviteURL, "{token}") != 1 {
 		errs = append(errs, fmt.Errorf("orgs: ORGS_INVITE_URL is %q: it needs {token}, once", c.InviteURL))
@@ -198,6 +224,10 @@ type Orgs struct {
 	users      Users                                                                // SetUsers
 	contacts   Contacts                                                             // SetContacts
 	inviteMail func(ctx context.Context, m InvitationMail) (mailer.Mailable, error) // SetInvitationMail
+	noticeMail func(ctx context.Context, n Notice) (mailer.Mailable, error)         // SetNoticeMail
+
+	beforeTransfer func(ctx context.Context, org *Org, from, to string) error // BeforeTransfer
+	beforePurge    func(ctx context.Context, org *Org) error                  // BeforePurge
 }
 
 type orgsKey struct{}
@@ -259,6 +289,7 @@ func New(app *anetos.App) (*Orgs, error) {
 	if err := o.addCommands(); err != nil {
 		return nil, err
 	}
+	app.Use(scheduler{o}) // schedule.New may come later
 	app.AddContextValue(orgsKey{}, o)
 	anetos.Provide(app, o)
 	return o, nil

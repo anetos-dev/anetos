@@ -244,8 +244,10 @@ func mayInvite(ctx context.Context, g *rbac.Grants, org *Org, t Target) error {
 // it needs [Orgs.SetContacts]). An earlier pending invitation of the
 // address into the org is replaced. The email goes once the invitation is
 // stored: if it fails, Invite returns the invitation with the error, and
-// [ResendInvitation] tries again. Not with an API token limited to a
-// resource (auth.ErrTokenScope).
+// [ResendInvitation] tries again; called in a transaction, it goes once
+// that commits. Not with an API token limited to a resource
+// (auth.ErrTokenScope). Inviting an owner takes the acting user's proof
+// in the request (auth.Reauthenticate), as [Assign] does.
 //
 // An invitation is for someone not yet in the org: add members to teams
 // and resources directly ([Assign], [AddToTeam]). Package orgs can't tell
@@ -285,6 +287,10 @@ func (o *Orgs) invite(ctx context.Context, org *Org, email string, target Target
 	if err := mayInvite(ctx, g, org, target); err != nil {
 		return nil, "", err
 	}
+	if target.Scope == org.Scope() && slices.Contains(target.Roles, OwnerRole) && !proven(ctx) {
+		// Making an owner takes proof, as Assign does (D482).
+		return nil, "", fmt.Errorf("%w: inviting an owner", auth.ErrNotReauthenticated)
+	}
 	plain, hash := newInviteToken()
 	inv := &Invitation{OrgID: org.ID, Email: email, EmailKey: emailKey(email), InvitedBy: inviter, Hash: hash,
 		ExpiresAt: anetos.Now(ctx).Add(o.cfg.InviteTTL).UTC().Truncate(time.Second), Roles: []string{}}
@@ -295,7 +301,7 @@ func (o *Orgs) invite(ctx context.Context, org *Org, email string, target Target
 		inv.Scope, inv.Roles = string(target.Scope), slices.Compact(slices.Sorted(slices.Values(target.Roles)))
 	}
 	err = db.Tx(ctx, func(ctx context.Context) error {
-		if err := lock(ctx, org); err != nil {
+		if _, err := lockLive(ctx, org); err != nil {
 			return err
 		}
 		old, err := db.Query[Invitation](ctx).Where(colOrgID.Eq(org.ID), colEmailKey.Eq(inv.EmailKey)).ForUpdate().Get()

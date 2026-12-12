@@ -94,9 +94,10 @@ func checkName(name string) (string, error) {
 	return name, nil
 }
 
-// Find returns the org with the slug, or db.ErrNotFound (404).
+// Find returns the org with the slug, or db.ErrNotFound (404), also for
+// a deleted org ([DeletedOrgs] lists those an owner may restore).
 func Find(ctx context.Context, slug string) (*Org, error) {
-	org, err := db.Query[Org](ctx).Where(colSlug.Eq(slug)).First()
+	org, err := db.Query[Org](ctx).Where(colSlug.Eq(slug), colDeletedAt.IsNull()).First()
 	if err == nil && org.Slug != slug { // a database comparing without case
 		err = db.ErrNotFound
 	}
@@ -106,9 +107,10 @@ func Find(ctx context.Context, slug string) (*Org, error) {
 	return &org, nil
 }
 
-// FindByID returns the org with the ID, or db.ErrNotFound (404).
+// FindByID returns the org with the ID, or db.ErrNotFound (404), also
+// for a deleted org.
 func FindByID(ctx context.Context, id int64) (*Org, error) {
-	org, err := db.Query[Org](ctx).Find(id)
+	org, err := db.Query[Org](ctx).Where(colDeletedAt.IsNull()).Find(id)
 	if err != nil {
 		return nil, err
 	}
@@ -142,13 +144,13 @@ func Rename(ctx context.Context, org *Org, name string) error {
 	return nil
 }
 
-// Of returns the orgs the user has a seat in, by name.
+// Of returns the orgs the user has a seat in, by name; not deleted ones.
 func Of(ctx context.Context, userID string) ([]Org, error) {
 	ids, err := db.Pluck(db.Query[memberRow](ctx).Where(colUserID.Eq(userID)), colOrgID)
 	if err != nil || len(ids) == 0 {
 		return nil, err
 	}
-	return db.Query[Org](ctx).Where(colID.In(ids...)).OrderBy(colName.Asc(), colID.Asc()).Get()
+	return db.Query[Org](ctx).Where(colID.In(ids...), colDeletedAt.IsNull()).OrderBy(colName.Asc(), colID.Asc()).Get()
 }
 
 // Member is a member of an org.
@@ -214,7 +216,9 @@ func seatIn(q *db.Q[memberRow], orgID int64, userID string) (bool, error) {
 // they have none: the way to add a member directly (an invitation is
 // the way to ask someone in). Check that the acting user may first:
 // rbac.AuthorizeIn(ctx, org.Scope(), orgs.ManageMembers) and
-// rbac.AuthorizeRole.
+// rbac.AuthorizeRole. Making someone else an owner takes the acting
+// user's proof in the request (auth.Reauthenticate;
+// auth.ErrNotReauthenticated otherwise) and emails the owners.
 func Assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles ...string) error {
 	if err := inOrg(org, scope); err != nil {
 		return err
@@ -235,6 +239,12 @@ func assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, role
 	if err != nil {
 		return err
 	}
+	addsOwner := scope == org.Scope() && slices.Contains(roles, OwnerRole) && !slices.Contains(before, OwnerRole)
+	if addsOwner {
+		if err := ownerProof(ctx, userID); err != nil {
+			return err
+		}
+	}
 	if err := rbac.Assign(tenantgate.Open(ctx), userID, scope, roles...); err != nil {
 		return err
 	}
@@ -247,7 +257,89 @@ func assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, role
 			added = append(added, r)
 		}
 	}
+	if addsOwner {
+		if err := ownerChanged(ctx, org, userID, by, true); err != nil {
+			return err
+		}
+	}
 	return rolesChanged(ctx, org, userID, scope, added, nil)
+}
+
+// ownerProof is checked before the user becomes an owner of an org, or
+// ceases to be one: an acting user doing it to someone else must have
+// proven who they are in the request (auth.Reauthenticate), and not
+// through [As] (D482).
+func ownerProof(ctx context.Context, userID string) error {
+	if acting := actor(ctx); acting != "" && acting != userID && !proven(ctx) {
+		return fmt.Errorf("%w: changing another user's owner role", auth.ErrNotReauthenticated)
+	}
+	return nil
+}
+
+// ownerChanged follows the user becoming an owner of the org, or ceasing
+// to be one, in the change's transaction ([ownerProof] first): a new
+// owner of an org that had one can't start or approve a change for
+// ORGS_CHANGE_TTL; taking another's owner role away stops changes from
+// starting for as long (until a recently added owner would have been
+// settled); every owner and the user are emailed, naming who did it,
+// unless the user is the org's only owner (a new org's creator) (D482).
+func ownerChanged(ctx context.Context, org *Org, userID, by string, added bool) error {
+	o, err := from(ctx)
+	if err != nil {
+		return err
+	}
+	acting := actor(ctx)
+	now := anetos.Now(ctx).UTC().Truncate(time.Second)
+	owners, err := tenantgate.RoleHolders(ctx, string(org.Scope()), OwnerRole)
+	if err != nil {
+		return err
+	}
+	others := slices.ContainsFunc(owners, func(u string) bool { return u != userID })
+	member := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID))
+	kind := NoticeOwnerRemoved
+	if added {
+		kind = NoticeOwnerAdded
+		var since *time.Time
+		if others {
+			since = &now
+		}
+		if _, err := member.Update(colOwnerSince.Set(since)); err != nil {
+			return err
+		}
+	} else {
+		if acting != "" && acting != userID {
+			cut := now
+			rows, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Get()
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				if r.UserID == userID && r.OwnerSince != nil && now.Before(r.OwnerSince.Add(o.cfg.ChangeTTL)) {
+					cut = r.OwnerSince.UTC() // undoing a recent add: no longer than they'd have waited
+				}
+			}
+			cur, err := db.Query[Org](ctx).Where(colID.Eq(org.ID)).First()
+			if err != nil {
+				return err
+			}
+			if cur.OwnerRemovedAt == nil || cut.After(*cur.OwnerRemovedAt) {
+				if _, err := db.Query[Org](ctx).Where(colID.Eq(org.ID)).Update(colOwnerRemoved.Set(&cut)); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Update(colOwnerSince.Set(nil)); err != nil {
+			return err
+		}
+	}
+	if !others {
+		return nil // the only owner: no one else to tell
+	}
+	if by == "" {
+		by = acting
+	}
+	o.send(ctx, Notice{Kind: kind, Org: *org}, by, userID, append(owners, userID)) // once the transaction commits
+	return nil
 }
 
 // userRoles returns the roles the user has in exactly scope.
@@ -277,7 +369,9 @@ func rolesChanged(ctx context.Context, org *Org, userID string, scope rbac.Scope
 // Unassign takes roles of the user away in scope, as rbac.Unassign does;
 // with their last grant and group in the org, their seat goes too. The
 // org's last owner keeps the owner role ([ErrLastOwner]). Check that the
-// acting user may first: rbac.AuthorizeRolesOf.
+// acting user may first: rbac.AuthorizeRolesOf. Taking someone else's
+// owner role away takes proof, as [Assign] says, and no transfer or
+// deletion can start for ORGS_CHANGE_TTL after ([ErrOwnersChanged]).
 func Unassign(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles ...string) error {
 	if err := inOrg(org, scope); err != nil {
 		return err
@@ -295,6 +389,11 @@ func Unassign(ctx context.Context, org *Org, userID string, scope rbac.Scope, ro
 		if err != nil {
 			return err
 		}
+		if scope == org.Scope() && slices.Contains(roles, OwnerRole) && slices.Contains(before, OwnerRole) {
+			if err := ownerProof(ctx, userID); err != nil {
+				return err
+			}
+		}
 		if err := rbac.Unassign(tenantgate.Open(ctx), userID, scope, roles...); err != nil {
 			return err
 		}
@@ -302,6 +401,11 @@ func Unassign(ctx context.Context, org *Org, userID string, scope rbac.Scope, ro
 		for _, r := range roles {
 			if slices.Contains(before, r) && !slices.Contains(removed, r) {
 				removed = append(removed, r)
+			}
+		}
+		if scope == org.Scope() && slices.Contains(removed, OwnerRole) {
+			if err := ownerChanged(ctx, org, userID, "", false); err != nil {
+				return err
 			}
 		}
 		if err := rolesChanged(ctx, org, userID, scope, nil, removed); err != nil {
@@ -313,7 +417,8 @@ func Unassign(ctx context.Context, org *Org, userID string, scope rbac.Scope, ro
 
 // Sync makes roles the user's only roles in scope, as rbac.Sync does
 // (none takes them all away), keeping their seat with their grants, and
-// the org with an owner ([ErrLastOwner]).
+// the org with an owner ([ErrLastOwner]). A change of someone else's
+// owner role is as [Assign] and [Unassign] say.
 func Sync(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles ...string) error {
 	if err := inOrg(org, scope); err != nil {
 		return err
@@ -334,6 +439,11 @@ func Sync(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles 
 		if err != nil {
 			return err
 		}
+		if scope == org.Scope() && slices.Contains(roles, OwnerRole) != slices.Contains(before, OwnerRole) {
+			if err := ownerProof(ctx, userID); err != nil {
+				return err
+			}
+		}
 		if err := rbac.Sync(tenantgate.Open(ctx), userID, scope, roles...); err != nil {
 			return err
 		}
@@ -352,7 +462,17 @@ func Sync(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles 
 			return err
 		}
 		if len(roles) > 0 {
-			return seat(ctx, org, userID, actor(ctx))
+			if err := seat(ctx, org, userID, actor(ctx)); err != nil {
+				return err
+			}
+		}
+		if scope == org.Scope() && (slices.Contains(added, OwnerRole) || slices.Contains(removed, OwnerRole)) {
+			if err := ownerChanged(ctx, org, userID, "", slices.Contains(added, OwnerRole)); err != nil {
+				return err
+			}
+		}
+		if len(roles) > 0 {
+			return nil
 		}
 		return unseat(ctx, org, userID)
 	})
@@ -365,7 +485,7 @@ func Sync(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles 
 // Members leave the same way. Check that the acting user may first:
 // rbac.AuthorizeIn(ctx, org.Scope(), orgs.ManageMembers) and
 // rbac.AuthorizeRolesOf(ctx, org.Scope(), userID), so only owners remove
-// owners.
+// owners; removing another owner is as [Unassign] says.
 func RemoveMember(ctx context.Context, org *Org, userID string) error {
 	return db.Tx(ctx, func(ctx context.Context) error {
 		if err := lock(ctx, org); err != nil {
@@ -379,12 +499,26 @@ func RemoveMember(ctx context.Context, org *Org, userID string) error {
 		if err := keepOwner(ctx, org, userID); err != nil {
 			return err
 		}
+		wasOwner, _, err := isOwner(ctx, org, userID)
+		if err != nil {
+			return err
+		}
+		if wasOwner {
+			if err := ownerProof(ctx, userID); err != nil {
+				return err
+			}
+		}
 		teams, err := TeamsOf(ctx, org, userID)
 		if err != nil {
 			return err
 		}
 		if err := rbac.RemoveUserIn(tenantgate.Open(ctx), userID, org.Scope()); err != nil {
 			return err
+		}
+		if wasOwner {
+			if err := ownerChanged(ctx, org, userID, "", false); err != nil {
+				return err
+			}
 		}
 		if _, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Delete(); err != nil {
 			return err
@@ -400,53 +534,181 @@ func RemoveMember(ctx context.Context, org *Org, userID string) error {
 }
 
 // RemoveUser takes the user out of every org, then rbac.RemoveUser: call
-// it when deleting a user. It refuses ([ErrLastOwner]) while the user is
-// the last owner of an org, which must be transferred or deleted first,
-// and ([ErrPersonalOrg]) while they have a personal org.
+// it when deleting a user. Their personal org is deleted with them (and
+// purged at the next [RunDue]); an org where they are the only member is
+// deleted too, restorable for ORGS_DELETE_GRACE (orgs:restore); the
+// transfers they take part in end. It refuses ([ErrLastOwner]) while the
+// user is the last owner of an org with other members, which must be
+// transferred, given another owner or deleted first.
 func RemoveUser(ctx context.Context, userID string) error {
-	if _, err := Personal(ctx, userID); err == nil {
-		return fmt.Errorf("%w: delete it first", ErrPersonalOrg)
-	} else if !errors.Is(err, db.ErrNotFound) {
+	o, err := from(ctx)
+	if err != nil {
 		return err
 	}
-	return db.Tx(ctx, func(ctx context.Context) error {
-		ids, err := db.Pluck(db.Query[memberRow](ctx).Where(colUserID.Eq(userID)).ForUpdate(), colOrgID)
+	var ended []endedChange
+	var seen []int64 // the orgs a try found with locking reads
+	for try := 0; ; try++ {
+		ended = nil
+		err = db.Tx(ctx, func(ctx context.Context) error {
+			return o.removeUser(ctx, userID, &ended, &seen)
+		})
+		if !errors.Is(err, errOrgsGrew) || try == 4 {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range ended {
+		o.noticeStep(ctx, &e.org, &e.change, e.change.Kind+"_canceled")
+	}
+	return nil
+}
+
+// errOrgsGrew is removeUser's: the user got into another org (a
+// transfer to them carried out, say) between reading their orgs and
+// locking them; RemoveUser tries again, locking those too (a read in the
+// caller's transaction may keep seeing its first snapshot).
+var errOrgsGrew = errors.New("orgs: the user's orgs changed meanwhile")
+
+// userOrgIDs returns the IDs of the orgs the user is in, or owns as a
+// personal org, or is offered or started a change in, sorted.
+func userOrgIDs(ctx context.Context, userID string, locking bool) ([]int64, error) {
+	members := db.Query[memberRow](ctx).Where(colUserID.Eq(userID))
+	changes := db.Query[Change](ctx).Where(db.Or(colTo.Eq(userID), db.Col[string]("started_by").Eq(userID)))
+	if locking {
+		members, changes = members.ForUpdate(), changes.ForUpdate()
+	}
+	ids, err := db.Pluck(members, colOrgID)
+	if err != nil {
+		return nil, err
+	}
+	more, err := db.Pluck(changes, colOrgID)
+	if err != nil {
+		return nil, err
+	}
+	ids = append(ids, more...)
+	if p, err := Personal(ctx, userID); err == nil {
+		ids = append(ids, p.ID)
+	} else if !errors.Is(err, db.ErrNotFound) {
+		return nil, err
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids), nil
+}
+
+func (o *Orgs) removeUser(ctx context.Context, userID string, ended *[]endedChange, seen *[]int64) error {
+	{
+		ids, err := userOrgIDs(ctx, userID, false)
 		if err != nil {
 			return err
 		}
+		ids = append(ids, *seen...)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
 		var orgs []Org
-		if len(ids) > 0 {
-			if orgs, err = db.Query[Org](ctx).Where(colID.In(ids...)).OrderBy(colID.Asc()).Get(); err != nil {
+		for _, id := range ids { // locked one by one, by ID, as every change locks its org first
+			org, err := db.Query[Org](ctx).Where(colID.Eq(id)).ForUpdate().First()
+			if errors.Is(err, db.ErrNotFound) {
+				continue
+			}
+			if err != nil {
 				return err
 			}
+			orgs = append(orgs, org)
 		}
-		for i := range orgs {
-			if err := keepOwner(ctx, &orgs[i], userID); err != nil {
-				return fmt.Errorf("%w (%s)", err, orgs[i].Slug)
+		// Now they're locked, again with locking reads: an org the user
+		// got into meanwhile means trying again.
+		now, err := userOrgIDs(ctx, userID, true)
+		if err != nil {
+			return err
+		}
+		for _, id := range now {
+			if !slices.Contains(ids, id) {
+				*seen = append(*seen, now...)
+				return errOrgsGrew
 			}
 		}
-		left := make([][]Team, len(orgs))
+		var stay []Org // the orgs they're in that go on without them
 		for i := range orgs {
-			if left[i], err = TeamsOf(ctx, &orgs[i], userID); err != nil {
+			org := &orgs[i]
+			members, err := db.Pluck(db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID)).ForUpdate(), colUserID)
+			if err != nil {
+				return err
+			}
+			member := slices.Contains(members, userID)
+			personal := org.PersonalFor != nil && *org.PersonalFor == userID
+			alone := member && !slices.ContainsFunc(members, func(m string) bool { return m != userID })
+			switch {
+			case org.DeletedAt != nil:
+				// Deleted already: their grants and seat go, nothing else.
+			case personal || alone:
+				// Their personal org goes with them, purged at the next
+				// run; an org they're alone in, after the grace. Its
+				// other members (a personal org can have some) are told,
+				// and those of a transfer it had.
+				grace := o.cfg.DeleteGrace
+				if personal {
+					grace = 0
+				}
+				d, c, err := o.softDelete(ctx, org, "", "", grace)
+				if err != nil {
+					return err
+				}
+				if c != nil {
+					*ended = append(*ended, endedChange{*org, *c})
+				}
+				if others := slices.DeleteFunc(slices.Clone(members), func(m string) bool { return m == userID }); len(others) > 0 {
+					o.send(ctx, deletedNotice(d), "", "", others) // once the transaction commits
+				}
+			default:
+				if member {
+					if err := keepOwner(ctx, org, userID); err != nil {
+						return fmt.Errorf("%w (%s)", err, org.Slug)
+					}
+				}
+				c, err := db.Query[Change](ctx).Where(colOrgID.Eq(org.ID)).ForUpdate().First()
+				if err == nil && (c.StartedBy == userID || c.To == userID || c.ApprovedBy == userID) {
+					if err := o.endChange(ctx, org, &c, "invalid", ""); err != nil {
+						return err
+					}
+					*ended = append(*ended, endedChange{*org, c})
+				} else if err != nil && !errors.Is(err, db.ErrNotFound) {
+					return err
+				}
+			}
+			if member {
+				stay = append(stay, *org)
+			}
+		}
+		left := make([][]Team, len(stay))
+		for i := range stay {
+			if left[i], err = TeamsOf(ctx, &stay[i], userID); err != nil {
 				return err
 			}
 		}
 		if _, err := db.Query[memberRow](ctx).Where(colUserID.Eq(userID)).Delete(); err != nil {
 			return err
 		}
-		for i := range orgs {
-			if err := revokeTokens(ctx, orgs[i].Scope(), userID); err != nil {
+		for i := range stay {
+			if err := revokeTokens(ctx, stay[i].Scope(), userID); err != nil {
 				return err
 			}
-			if err := leftTeams(ctx, &orgs[i], left[i], userID); err != nil {
+			if err := leftTeams(ctx, &stay[i], left[i], userID); err != nil {
 				return err
 			}
-			if err := notifyCtx(ctx, &orgs[i], "member_removed", map[string]any{"user": userID}, MemberRemoved{Org: orgs[i], UserID: userID}); err != nil {
+			if err := notifyCtx(ctx, &stay[i], "member_removed", map[string]any{"user": userID}, MemberRemoved{Org: stay[i], UserID: userID}); err != nil {
 				return err
 			}
 		}
 		return rbac.RemoveUser(tenantgate.Open(ctx), userID)
-	})
+	}
+}
+
+// endedChange is a change that ended, to tell about.
+type endedChange struct {
+	org    Org
+	change Change
 }
 
 // inOrg returns rbac.ErrInvalidScope unless scope is the org's or a
@@ -461,6 +723,12 @@ func inOrg(org *Org, scope rbac.Scope) error {
 // lock locks the org's row until the transaction ends, so changes to
 // its owners and seats happen one at a time.
 func lock(ctx context.Context, org *Org) error {
+	_, err := lockLive(ctx, org)
+	return err
+}
+
+// lockAny locks the org's row, deleted or not.
+func lockAny(ctx context.Context, org *Org) error {
 	_, err := db.Query[Org](ctx).Where(colID.Eq(org.ID)).ForUpdate().First()
 	return err
 }

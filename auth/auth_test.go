@@ -248,6 +248,15 @@ func newAppWith(t *testing.T, s *store, env ...string) (*auth.Auth[*user], *brow
 		}
 		return c.Text(http.StatusOK, id)
 	})
+	r.Post("/reauth", func(c *web.Ctx) error {
+		if err := a.Reauthenticate(c, c.Request().FormValue("password"), c.Request().FormValue("code")); err != nil {
+			return err
+		}
+		if !auth.Reauthenticated(c) {
+			return errors.New("not reauthenticated")
+		}
+		return c.NoContent()
+	})
 	r.Post("/impersonate/{id}", func(c *web.Ctx) error {
 		u, err := s.users().ByID(c, c.Param("id"))
 		if err != nil {
