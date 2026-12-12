@@ -408,6 +408,9 @@ func (r *rolesRes) delete(c *web.Ctx) error {
 		return record(ctx, "rbac.role_deleted", audit.Subject{Type: "rbac_roles", ID: role.Name},
 			map[string]any{"permissions": sortedPerms(role.Permissions)})
 	})
+	if errors.Is(err, rbac.ErrManagedTenant) {
+		return failed(c, "Role "+role.Name+" is given in an org: take it away there first.", show)
+	}
 	if err != nil {
 		return err
 	}

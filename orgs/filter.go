@@ -173,6 +173,31 @@ func (o *Orgs) checkResource(kind string) error {
 	return nil
 }
 
+// OwnedTables returns the tables of the models listed with [Orgs.Own],
+// sorted.
+func (o *Orgs) OwnedTables() []string {
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	out := make([]string, 0, len(o.models))
+	for _, m := range o.models {
+		out = append(out, m.table)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Owns reports whether model (a struct or a pointer to one) is listed
+// with [Orgs.Own].
+func (o *Orgs) Owns(model any) bool {
+	typ := reflect.TypeOf(model)
+	for typ != nil && typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	return o.models[typ] != nil
+}
+
 // resolve is the row filter resolver of package db.
 func (o *Orgs) resolve(typ reflect.Type, table string) (rowfilter.Filter, error) {
 	o.mu.RLock()

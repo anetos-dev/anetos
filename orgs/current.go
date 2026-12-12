@@ -78,6 +78,13 @@ func Each(ctx context.Context, fn func(ctx context.Context, org *Org) error) err
 	}
 }
 
+// In returns ctx in org with no user: package db shows every row of the
+// org, as [Each] does. For seeders, factories, tests and commands that
+// act on one org's data as a whole.
+func In(ctx context.Context, org *Org) context.Context {
+	return context.WithValue(ctx, stateKey{}, &state{org: org, each: true})
+}
+
 // Unfiltered returns ctx in which package db filters no org-owned model:
 // every org's rows, as for upkeep across orgs. It logs reason and the
 // caller's place, which security:check lists; reason is required.
@@ -239,7 +246,17 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 				web.WriteError(w, r, notFound)
 				return
 			}
-			o.log.InfoContext(ctx, "orgs: staff entered an org", "org", org.Slug, "user", user)
+			// Once per session and org (on every request without a session).
+			if s := session.From(ctx); s == nil || s.GetString(staffKey) != org.Slug {
+				o.log.InfoContext(ctx, "orgs: staff entered an org", "org", org.Slug, "user", user)
+				if err := o.notify(ctx, &org, "staff_entered", map[string]any{"user": user}, StaffEntered{Org: org, UserID: user}); err != nil {
+					web.WriteError(w, r, err)
+					return
+				}
+				if s != nil {
+					s.Put(staffKey, org.Slug)
+				}
+			}
 		}
 		ctx = context.WithValue(ctx, stateKey{}, &state{org: &org})
 		if s := session.From(ctx); s != nil && s.GetString(lastKey) != org.Slug {
@@ -249,8 +266,12 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 	})
 }
 
-// lastKey is the session key of the last org the user was in.
-const lastKey = "orgs.last"
+// lastKey is the session key of the last org the user was in; staffKey
+// the last org staff entered.
+const (
+	lastKey  = "orgs.last"
+	staffKey = "orgs.staff"
+)
 
 // Last returns the slug of the last org the session's user was in, ""
 // if none: where to land after logging in. The org may be gone, or the

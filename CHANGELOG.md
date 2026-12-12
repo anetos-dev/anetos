@@ -38,6 +38,22 @@ All notable changes to this project are documented here. The format follows
   while the user is still in it; `orgs.RemoveResource`;
   `orgs.Migrations`, `orgs.OwnedColumns`, `orgs.References`; the
   settings `ORGS_STRATEGY`, `ORGS_PATH_PREFIX`, `ORGS_RESERVED_SLUGS`.
+- The rest of package `orgs` (OR1b): teams, groups of an org's members
+  given roles together (`orgs.CreateTeam`, `AddToTeam`, `AssignTeam`,
+  `SyncTeam`, `DeleteTeam`, `Teams`, `TeamsOf`, `TeamMembers`…, the
+  `orgs.ManageTeams` permission; no team owners); personal orgs
+  (`orgs.CreatePersonal`, `orgs.Personal`, `ORGS_PERSONAL`, `Org.IsPersonal`);
+  events for every change (`orgs.OrgCreated`, `MemberAdded`,
+  `RolesChanged`, `TeamMembersChanged`, `StaffEntered`…) and audit
+  entries when the app has an audit log; `orgs.In` for seeders and
+  commands; `o.Owns`; the commands `orgs:list`, `orgs:show`,
+  `orgs:assign`, `orgs:unassign` and `orgs:personal` (`o.SetUsers`).
+- The admin shows staff holding `orgs.EnterAny` every org's records of
+  an org-owned model, with an Org column (others see neither the
+  resource nor the activity entries about orgs and their records; such
+  records aren't created there yet); deleting a user removes them from
+  their orgs (`orgs.RemoveUser`, whose refusals it shows); a role in an
+  org's scope is refused there with a message (OR1b).
 - Super roles that lack some permissions (`rbac.Role.Except`), roles
   declared after `rbac.New` (`reg.DeclareRoles`),
   `reg.ResourceTenant`; `rbac.ErrManagedTenant` for grants and groups

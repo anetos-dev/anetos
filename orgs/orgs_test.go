@@ -26,7 +26,7 @@ func TestSlugs(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "ab", "Acme", "1abc", "-abc", "abc-", "a--b", "a_b", "a.b", strings.Repeat("a", 41),
-		"admin", "www", "w", "billing-team", "pricing"} {
+		"admin", "www", "w", "billing-team", "pricing", "u-abcdefghij"} {
 		if err := o.checkSlug(bad); !errors.Is(err, ErrInvalidSlug) {
 			t.Errorf("%q: %v", bad, err)
 		}

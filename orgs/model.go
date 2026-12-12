@@ -23,8 +23,14 @@ type Org struct {
 	Name string `db:"name" json:"name"`
 	// CreatedBy is the ID of the user who created the org.
 	CreatedBy string `db:"created_by" json:"-"`
+	// PersonalFor is the ID of the user whose personal org it is
+	// ([CreatePersonal]); nil for other orgs.
+	PersonalFor *string `db:"personal_for" json:"-"`
 	db.Timestamps
 }
+
+// IsPersonal reports whether the org is a user's personal org.
+func (o *Org) IsPersonal() bool { return o.PersonalFor != nil }
 
 // TableName returns the orgs' table.
 func (Org) TableName() string { return "orgs" }
@@ -64,6 +70,8 @@ var (
 	colSlug   = db.Col[string]("slug")
 	colName   = db.Col[string]("name")
 	colUserID = db.Col[string]("user_id")
+
+	colPersonalFor = db.Col[string]("personal_for")
 )
 
 // Migrations returns the migrations creating the package's tables (orgs,
@@ -101,6 +109,22 @@ func Migrations() *migrate.Set {
 		func(s *migrate.Schema) error {
 			return errors.Join(s.Drop("org_members"), s.Drop("orgs"))
 		})
+	s.AddFunc("2026_12_12_000200_add_orgs_personal_for", func(s *migrate.Schema) error {
+		if err := s.Alter("orgs", func(t *migrate.Table) {
+			t.String("personal_for", 100).Nullable().Unique()
+		}); err != nil {
+			return err
+		}
+		if s.Dialect() == "mysql" {
+			return s.Exec("ALTER TABLE orgs MODIFY personal_for VARBINARY(400) NULL")
+		}
+		return nil
+	}, func(s *migrate.Schema) error {
+		return s.Alter("orgs", func(t *migrate.Table) {
+			t.DropUnique("personal_for")
+			t.DropColumn("personal_for")
+		})
+	})
 	return s
 }
 
@@ -151,6 +175,12 @@ var (
 	ErrLastOwner error = &statusError{"orgs: the org's last owner can't go", http.StatusConflict}
 	// ErrNotMember is returned for a user without a seat in the org (404).
 	ErrNotMember error = &statusError{"orgs: not a member of the org", http.StatusNotFound}
+	// ErrTeamOwner is returned when giving a team the owner role: owners
+	// are people (422).
+	ErrTeamOwner error = &statusError{"orgs: a team can't be an org's owner", http.StatusUnprocessableEntity}
+	// ErrPersonalOrg is returned by [RemoveUser] for a user who has a
+	// personal org, which is deleted with its data first (409).
+	ErrPersonalOrg error = &statusError{"orgs: the user has a personal org", http.StatusConflict}
 )
 
 type statusError struct {

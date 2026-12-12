@@ -441,6 +441,7 @@ Read by `orgs.New` into `orgs.Config`. Since v0.8.
 | `ORGS_STRATEGY` | `path`, `subdomain` | `path` | Where a request's org comes from: the path (`/orgs/{org}/…`) or the host (`{org}.example.com`, under `APP_URL`'s host). `subdomain` needs `APP_URL` and can't be used with `APP_LOCALE_STRATEGY=subdomain`; for the session to reach every org's host, set `SESSION_DOMAIN` to the parent domain |
 | `ORGS_PATH_PREFIX` | string | `orgs` | The first segment of an org's paths with the path strategy (`w`, `workspaces`): lowercase letters, digits and hyphens, a letter first |
 | `ORGS_RESERVED_SLUGS` | list | empty | Words no org may take as its slug, comma-separated, besides the package's own (`admin`, `api`, `www`, `new`, `settings`, …) |
+| `ORGS_PERSONAL` | bool | `true` | Whether users have a personal org: `orgs.CreatePersonal`, which the app calls when a user registers, does nothing when it's `false` |
 
 ## Admin
 

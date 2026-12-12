@@ -13,8 +13,10 @@ import (
 	"slices"
 	"strings"
 
+	"anetos.dev/anetos"
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/web"
 )
 
@@ -193,6 +195,7 @@ type resInfo struct {
 	editable bool
 	create   bool
 	delete   bool
+	owned    bool // an org-owned model (package orgs): staff see every org's
 }
 
 func (in *resInfo) perm(kind string) rbac.Permission {
@@ -228,6 +231,22 @@ func build[T, F any](p *Panel, r Resource[T, F]) (*res[T, F], error) {
 	cols, err := db.Columns[T]()
 	if err != nil {
 		return nil, err
+	}
+	// An org-owned model (package orgs): staff see every org's records,
+	// with the org's column.
+	owned := false
+	if o, ok := lookupOrgs(p.app); ok && o.Owns(new(T)) {
+		owned = true
+		org := Column[T]{Label: "Org", Column: "org_id", Sortable: true}
+		hasOrg := func(cs []Column[T]) bool {
+			return slices.ContainsFunc(cs, func(c Column[T]) bool { return c.Column == "org_id" })
+		}
+		if len(r.Columns) > 0 && !hasOrg(r.Columns) {
+			r.Columns = append([]Column[T]{org}, r.Columns...)
+		}
+		if len(r.Details) > 0 && !hasOrg(r.Details) {
+			r.Details = append([]Column[T]{org}, r.Details...)
+		}
 	}
 	table, key, err := db.KeyOf(new(T))
 	if err != nil {
@@ -321,7 +340,9 @@ func build[T, F any](p *Panel, r Resource[T, F]) (*res[T, F], error) {
 		in: resInfo{
 			Name: r.Name, Title: r.PluralLabel, Singular: r.Label,
 			soft: soft, editable: r.Edit != nil,
-			create: r.Edit != nil && !r.NoCreate, delete: !r.NoDelete,
+			// Not for an org-owned model until the admin asks for the org
+			// (AD2).
+			create: r.Edit != nil && !r.NoCreate && !owned, delete: !r.NoDelete, owned: owned,
 		},
 	}
 	return res, nil
@@ -394,6 +415,9 @@ func (r *res[T, F]) query(ctx context.Context) *db.Q[T] {
 func (r *res[T, F]) count(ctx context.Context) (int64, error) { return r.query(ctx).Count() }
 
 func (r *res[T, F]) mount(g *web.Router) {
+	if r.in.owned {
+		g = g.With(r.acrossOrgs)
+	}
 	n := "admin." + r.Name + "."
 	need := func(kind string) *web.Router { return g.With(rbac.Require(r.in.perm(kind))) }
 	need("view").Get("/", r.index).Name(n + "index")
@@ -424,6 +448,19 @@ func (r *res[T, F]) mount(g *web.Router) {
 	if r.hooks.routes != nil {
 		r.hooks.routes(g)
 	}
+}
+
+// acrossOrgs lets in only staff holding orgs.EnterAny, and shows them
+// every org's records (unfiltered, logged), for an org-owned model.
+func (r *res[T, F]) acrossOrgs(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		ctx := req.Context()
+		if !rbac.Can(ctx, orgs.EnterAny) {
+			web.WriteError(w, req, web.Error(http.StatusForbidden, "Only staff who may enter any org see its records."))
+			return
+		}
+		next.ServeHTTP(w, req.WithContext(orgs.Unfiltered(ctx, "admin: "+r.Name)))
+	})
 }
 
 // can checks a permission of the resource ("view") or the app's own.
@@ -491,4 +528,12 @@ func (r *res[T, F]) crumbs(more ...navItem) []navItem {
 func done(c *web.Ctx, msg, to string) error {
 	flash(c, "admin.status", msg)
 	return c.Redirect(http.StatusSeeOther, to)
+}
+
+// lookupOrgs returns the app's organizations (package orgs), if any.
+func lookupOrgs(app *anetos.App) (*orgs.Orgs, bool) {
+	if app == nil {
+		return nil, false
+	}
+	return anetos.Lookup[*orgs.Orgs](app)
 }

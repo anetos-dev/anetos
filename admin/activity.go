@@ -17,6 +17,7 @@ import (
 	"anetos.dev/anetos/audit"
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/web"
 )
 
@@ -158,7 +159,7 @@ func (r *activityRes) index(c *web.Ctx) error {
 	al.Bulk = "?" + q.Encode()
 	var last int64
 	if f.Kind == "bulk" {
-		ops, err := db.Query[audit.BulkOp](c).Where(f.conds(c, false)...).OrderBy(db.C("id").Desc()).Limit(activityPage + 1).Get()
+		ops, err := db.Query[audit.BulkOp](c).Where(f.conds(c, false)...).Where(r.p.orgHidden(c)...).OrderBy(db.C("id").Desc()).Limit(activityPage + 1).Get()
 		if err != nil {
 			return err
 		}
@@ -177,7 +178,7 @@ func (r *activityRes) index(c *web.Ctx) error {
 			al.Older = r.older(c, last)
 		}
 	} else {
-		es, err := db.Query[audit.Entry](c).Where(f.conds(c, true)...).OrderBy(db.C("id").Desc()).Limit(activityPage + 1).Get()
+		es, err := db.Query[audit.Entry](c).Where(f.conds(c, true)...).Where(r.p.orgHidden(c)...).OrderBy(db.C("id").Desc()).Limit(activityPage + 1).Get()
 		if err != nil {
 			return err
 		}
@@ -311,6 +312,9 @@ func (r *activityRes) entry(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if r.p.orgSubject(c, e.SubjectType) {
+		return db.ErrNotFound
+	}
 	rows := []eventRow{r.p.entryRow(c, e)}
 	r.p.label(c, rows)
 	var changes []change
@@ -362,6 +366,9 @@ func (r *activityRes) bulkOp(c *web.Ctx) error {
 	o, err := db.Find[audit.BulkOp](c, id)
 	if err != nil {
 		return err
+	}
+	if r.p.orgSubject(c, o.SubjectType) {
+		return db.ErrNotFound
 	}
 	keys, err := db.Pluck(db.Query[audit.BulkItem](c).Where(db.C("bulk_id").Eq(o.ID)).OrderBy(db.C("subject_id").Asc()).Limit(200),
 		db.Col[string]("subject_id"))
@@ -468,7 +475,7 @@ func RecentActivity(n int) Widget {
 		if p == nil {
 			return Content{}, errors.New("admin: RecentActivity outside the admin")
 		}
-		es, err := db.Query[audit.Entry](ctx).OrderBy(db.C("id").Desc()).Limit(n).Get()
+		es, err := db.Query[audit.Entry](ctx).Where(p.orgHidden(ctx)...).OrderBy(db.C("id").Desc()).Limit(n).Get()
 		if err != nil {
 			return Content{}, err
 		}
@@ -486,4 +493,31 @@ func RecentActivity(n int) Widget {
 		}
 		return Content{Table: t, Link: &Link{Label: "All activity", URL: "activity"}}, nil
 	}}
+}
+
+// orgHidden returns the conditions hiding, from users who may not enter
+// any org (orgs.EnterAny), the entries about orgs and their owned
+// models: their records are staff's only (D460).
+func (p *Panel) orgHidden(ctx context.Context) []db.Expr {
+	types := p.orgSubjects(ctx)
+	if len(types) == 0 {
+		return nil
+	}
+	return []db.Expr{db.Col[string]("subject_type").NotIn(types...)}
+}
+
+// orgSubject reports whether entries about subject type are hidden from
+// the user of ctx (orgHidden).
+func (p *Panel) orgSubject(ctx context.Context, typ string) bool {
+	return slices.Contains(p.orgSubjects(ctx), typ)
+}
+
+// orgSubjects returns the subject types hidden from the user of ctx: the
+// orgs' and their owned tables', unless they hold orgs.EnterAny.
+func (p *Panel) orgSubjects(ctx context.Context) []string {
+	o, ok := lookupOrgs(p.app)
+	if !ok || rbac.Can(ctx, orgs.EnterAny) {
+		return nil
+	}
+	return append(o.OwnedTables(), "orgs", "org_members")
 }

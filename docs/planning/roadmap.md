@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters) and OR1a (the `orgs` package's core) done, OR1b next |
+| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters), OR1a and OR1b (package `orgs`) done, TK1 next |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-12-11 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
@@ -800,6 +800,7 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 | DEP2 Dependencies | ✅ Done 2026-12-12: `golang.org/x/net` v0.64.0 in the 14 modules that had v0.63.0 (GO-2026-7051, GO-2026-7052, published after v0.7.0, failed both `vuln` jobs from O1 on); `govulncheck` clean on Go 1.27.5 and 1.26.12 |
 | DF1 Data-layer filters | ✅ Done 2026-12-12 (design D446–D451; Samiul's choices: the hook internal, the escape hatch taking a logged reason): `internal/rowfilter` and its use in `db` on every entry point (reads, aggregates, pagination, search, bulk and row writes, inserts, `Upsert`, eager loads, `WhereHas`, pivots, the `unique` and `exists` rules, vector chunks), failing closed; tested with stand-in filters (a tenant column, visibility lists as values and as a subquery) on every database. OR1 plugs in the org filters and carries the org and user into jobs (`anetos.Carrier`) |
 | OR1a Package `orgs`: the core | ✅ Done 2026-12-12 (design D452–D460; Samiul's choices: OR1 in two parts, owners and admins holding every permission in their org, the admin until AD2): orgs with permanent slugs, members' seats kept with their grants (grants in an org only through `orgs`: rbac refuses them otherwise), owners (`org-owner`) and admins (`org-admin`, with rbac's new `Role.Except`), the last-owner rule with locking reads, `o.Own` and the filters (owned models, resources, children), `o.Group` (path or subdomain, 404 for non-members) with `{org}` filled in URLs (`web.Router.ParamFromContext`), `orgs.As`, `Each`, `Unfiltered`, the org carried into jobs, migration helpers with composite foreign keys; tested on every database. Review102's findings fixed (an org left without an owner by two transactions at once on MySQL, a bulk update moving a child under a hidden resource, structs and table names bypassing the filter, seats outliving their grants, jobs running after the user left, and more) |
+| OR1b Package `orgs`: the rest | ✅ Done 2026-12-12 (design D461–D464; Samiul's choices: personal orgs created by the app at sign-up and deleted in OR3, teams managed with `orgs.ManageTeams` only, audit entries written by `orgs`): teams (the org's rbac groups, members only, no team owners, seats following them), personal orgs (`orgs.CreatePersonal`, `orgs:personal` with `o.SetUsers`, their user always their owner), events for every change and audit entries, `orgs.In`, the `orgs:*` commands; `ai:embed` across orgs; the admin showing staff with `orgs.EnterAny` every org's records and activity, others neither. Review103's findings fixed (the admin's activity showing org data to other staff, seats drifting through unlocked reads on MySQL, a personal org taken over, a migration that couldn't roll back on SQLite, and more) |
 
 ### v0.9 — Organizations: the generators
 
@@ -1020,3 +1021,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-12 | DF1 (data-layer filters: the internal hook and every entry point of `db`) done (design D446–D451) |
 | 2026-12-12 | OR1 split in OR1a and OR1b (Samiul's choice); OR1a designed (design D452–D460) |
 | 2026-12-12 | OR1a (package `orgs`'s core) done (design D452–D460) |
+| 2026-12-12 | OR1b (the rest of package `orgs`) done (design D461–D464) |

@@ -63,6 +63,9 @@ const (
 	// removing members (with rbac.AuthorizeRole and
 	// rbac.AuthorizeRolesOf: only owners make or remove owners).
 	ManageMembers rbac.Permission = "orgs.members"
+	// ManageTeams allows creating, renaming and deleting the org's teams,
+	// changing their members and, with rbac.AuthorizeRole, their roles.
+	ManageTeams rbac.Permission = "orgs.teams"
 	// Delete allows deleting the org: its owners only.
 	Delete rbac.Permission = "orgs.delete"
 	// Transfer allows transferring the org: its owners only.
@@ -99,6 +102,9 @@ type Config struct {
 	// package's own (admin, api, www, new, settings…), separated by
 	// commas. ORGS_RESERVED_SLUGS.
 	ReservedSlugs string `env:"ORGS_RESERVED_SLUGS"`
+	// Personal is whether users have a personal org ([CreatePersonal]).
+	// ORGS_PERSONAL, default true.
+	Personal bool `env:"ORGS_PERSONAL" default:"true"`
 }
 
 var prefixRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
@@ -142,6 +148,7 @@ type Orgs struct {
 	mu     sync.RWMutex
 	models map[reflect.Type]*model // Own
 	tables map[string]*model
+	users  Users // SetUsers
 }
 
 type orgsKey struct{}
@@ -181,7 +188,7 @@ func New(app *anetos.App) (*Orgs, error) {
 			return nil, errors.New("orgs: ORGS_STRATEGY=subdomain can't be used with APP_LOCALE_STRATEGY=subdomain: put one of them in the path")
 		}
 	}
-	if err := reg.Declare(EnterAny, Manage, ManageMembers, Delete, Transfer); err != nil {
+	if err := reg.Declare(EnterAny, Manage, ManageMembers, ManageTeams, Delete, Transfer); err != nil {
 		return nil, fmt.Errorf("orgs: %w", err)
 	}
 	if err := reg.DeclareTenant(Kind, EnterAny); err != nil {
@@ -200,6 +207,9 @@ func New(app *anetos.App) (*Orgs, error) {
 		return nil, err
 	}
 	app.AddCarrier(anetos.Carrier{Name: "orgs", Capture: capture, Restore: restore})
+	if err := o.addCommands(); err != nil {
+		return nil, err
+	}
 	app.AddContextValue(orgsKey{}, o)
 	anetos.Provide(app, o)
 	return o, nil
@@ -236,6 +246,9 @@ func (o *Orgs) checkSlug(slug string) error {
 	}
 	if slices.Contains(reservedSlugs, slug) || slices.Contains(o.cfg.reserved(), slug) || slug == o.cfg.PathPrefix {
 		return fmt.Errorf("%w %q: the word is reserved", ErrInvalidSlug, slug)
+	}
+	if strings.HasPrefix(slug, "u-") {
+		return fmt.Errorf("%w %q: slugs starting u- are personal orgs'", ErrInvalidSlug, slug)
 	}
 	return nil
 }

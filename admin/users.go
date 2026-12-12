@@ -18,6 +18,7 @@ import (
 	"anetos.dev/anetos/auth"
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/validate"
 	"anetos.dev/anetos/web"
 )
@@ -402,7 +403,13 @@ func (u *userAdmin[T, U, F]) labels(ctx context.Context, ids []string) (map[stri
 // removed takes a user deleted for good out of the roles and API tokens.
 func (u *userAdmin[T, U, F]) removed(ctx context.Context, row T) error {
 	id := U(&row).AuthID()
-	if u.res.p.reg != nil {
+	if _, ok := lookupOrgs(u.res.p.app); ok {
+		// Their seats and grants in orgs too; refused for an org's last
+		// owner, or a user with a personal org.
+		if err := orgs.RemoveUser(ctx, id); err != nil {
+			return err
+		}
+	} else if u.res.p.reg != nil {
 		if err := rbac.RemoveUser(ctx, id); err != nil {
 			return err
 		}
@@ -701,6 +708,9 @@ func has(ctx context.Context, userID string, g rbac.Given) (bool, error) {
 // roleError shows the errors of package rbac that are the user's (an
 // unknown role, a bad scope) on to.
 func roleError(c *web.Ctx, err error, to string) error {
+	if errors.Is(err, rbac.ErrManagedTenant) {
+		return failed(c, "Roles in an org are given in the org's own pages (package orgs), not here.", to)
+	}
 	var sc interface{ HTTPStatus() int }
 	if errors.As(err, &sc) && sc.HTTPStatus() < http.StatusInternalServerError {
 		return failed(c, strings.TrimPrefix(err.Error(), "rbac: ")+".", to)

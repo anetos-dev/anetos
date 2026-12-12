@@ -1892,17 +1892,25 @@ pkg anetos.dev/anetos/orgs, const EnterAny rbac.Permission = "orgs.enter-any"
 pkg anetos.dev/anetos/orgs, const Kind = "org"
 pkg anetos.dev/anetos/orgs, const Manage rbac.Permission = "orgs.manage"
 pkg anetos.dev/anetos/orgs, const ManageMembers rbac.Permission = "orgs.members"
+pkg anetos.dev/anetos/orgs, const ManageTeams rbac.Permission = "orgs.teams"
 pkg anetos.dev/anetos/orgs, const OwnerRole = "org-owner"
 pkg anetos.dev/anetos/orgs, const StrategyPath = "path"
 pkg anetos.dev/anetos/orgs, const StrategySubdomain = "subdomain"
 pkg anetos.dev/anetos/orgs, const Transfer rbac.Permission = "orgs.transfer"
+pkg anetos.dev/anetos/orgs, func AddToTeam(context.Context, *Org, int64, ...string) error
 pkg anetos.dev/anetos/orgs, func As(context.Context, *Org, string) context.Context
 pkg anetos.dev/anetos/orgs, func Assign(context.Context, *Org, string, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func AssignTeam(context.Context, *Org, int64, rbac.Scope, ...string) error
 pkg anetos.dev/anetos/orgs, func Create(context.Context, string, string) (*Org, error)
+pkg anetos.dev/anetos/orgs, func CreatePersonal(context.Context, string, string) (*Org, error)
+pkg anetos.dev/anetos/orgs, func CreateTeam(context.Context, *Org, string) (*Team, error)
 pkg anetos.dev/anetos/orgs, func Current(context.Context) (*Org, bool)
+pkg anetos.dev/anetos/orgs, func DeleteTeam(context.Context, *Org, int64) error
 pkg anetos.dev/anetos/orgs, func Each(context.Context, func(context.Context, *Org) error) error
 pkg anetos.dev/anetos/orgs, func Find(context.Context, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func FindByID(context.Context, int64) (*Org, error)
+pkg anetos.dev/anetos/orgs, func FindTeam(context.Context, *Org, int64) (*Team, error)
+pkg anetos.dev/anetos/orgs, func In(context.Context, *Org) context.Context
 pkg anetos.dev/anetos/orgs, func IsMember(context.Context, *Org, string) (bool, error)
 pkg anetos.dev/anetos/orgs, func Last(context.Context) string
 pkg anetos.dev/anetos/orgs, func Members(context.Context, *Org) ([]Member, error)
@@ -1910,23 +1918,36 @@ pkg anetos.dev/anetos/orgs, func Migrations() *migrate.Set
 pkg anetos.dev/anetos/orgs, func New(*anetos.App) (*Orgs, error)
 pkg anetos.dev/anetos/orgs, func Of(context.Context, string) ([]Org, error)
 pkg anetos.dev/anetos/orgs, func OwnedColumns(*migrate.Table)
+pkg anetos.dev/anetos/orgs, func Personal(context.Context, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func References(*migrate.Table, string, string) *migrate.Foreign
+pkg anetos.dev/anetos/orgs, func RemoveFromTeam(context.Context, *Org, int64, ...string) error
 pkg anetos.dev/anetos/orgs, func RemoveMember(context.Context, *Org, string) error
 pkg anetos.dev/anetos/orgs, func RemoveResource(context.Context, *Org, rbac.Scope) error
 pkg anetos.dev/anetos/orgs, func RemoveUser(context.Context, string) error
 pkg anetos.dev/anetos/orgs, func Rename(context.Context, *Org, string) error
+pkg anetos.dev/anetos/orgs, func RenameTeam(context.Context, *Org, int64, string) error
 pkg anetos.dev/anetos/orgs, func Sync(context.Context, *Org, string, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func SyncTeam(context.Context, *Org, int64, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func TeamMembers(context.Context, *Org, int64) ([]string, error)
+pkg anetos.dev/anetos/orgs, func Teams(context.Context, *Org) ([]Team, error)
+pkg anetos.dev/anetos/orgs, func TeamsOf(context.Context, *Org, string) ([]Team, error)
 pkg anetos.dev/anetos/orgs, func URL(context.Context, *Org, string, ...any) (string, error)
 pkg anetos.dev/anetos/orgs, func Unassign(context.Context, *Org, string, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func UnassignTeam(context.Context, *Org, int64, rbac.Scope, ...string) error
 pkg anetos.dev/anetos/orgs, func Unfiltered(context.Context, string) context.Context
+pkg anetos.dev/anetos/orgs, method (*Org) IsPersonal() bool
 pkg anetos.dev/anetos/orgs, method (*Org) Scope() rbac.Scope
 pkg anetos.dev/anetos/orgs, method (*Orgs) Config() Config
 pkg anetos.dev/anetos/orgs, method (*Orgs) Group(*web.Router) *web.Router
 pkg anetos.dev/anetos/orgs, method (*Orgs) Own(...any) error
+pkg anetos.dev/anetos/orgs, method (*Orgs) OwnedTables() []string
+pkg anetos.dev/anetos/orgs, method (*Orgs) Owns(any) bool
+pkg anetos.dev/anetos/orgs, method (*Orgs) SetUsers(Users)
 pkg anetos.dev/anetos/orgs, method (Config) Validate() error
 pkg anetos.dev/anetos/orgs, method (Org) TableName() string
 pkg anetos.dev/anetos/orgs, type Config struct
 pkg anetos.dev/anetos/orgs, type Config struct, PathPrefix string
+pkg anetos.dev/anetos/orgs, type Config struct, Personal bool
 pkg anetos.dev/anetos/orgs, type Config struct, ReservedSlugs string
 pkg anetos.dev/anetos/orgs, type Config struct, Strategy string
 pkg anetos.dev/anetos/orgs, type Member struct
@@ -1934,22 +1955,68 @@ pkg anetos.dev/anetos/orgs, type Member struct, InvitedBy string
 pkg anetos.dev/anetos/orgs, type Member struct, JoinedAt time.Time
 pkg anetos.dev/anetos/orgs, type Member struct, Roles []string
 pkg anetos.dev/anetos/orgs, type Member struct, UserID string
+pkg anetos.dev/anetos/orgs, type MemberAdded struct
+pkg anetos.dev/anetos/orgs, type MemberAdded struct, By string
+pkg anetos.dev/anetos/orgs, type MemberAdded struct, Org Org
+pkg anetos.dev/anetos/orgs, type MemberAdded struct, UserID string
+pkg anetos.dev/anetos/orgs, type MemberRemoved struct
+pkg anetos.dev/anetos/orgs, type MemberRemoved struct, Org Org
+pkg anetos.dev/anetos/orgs, type MemberRemoved struct, UserID string
 pkg anetos.dev/anetos/orgs, type Org struct
 pkg anetos.dev/anetos/orgs, type Org struct, CreatedBy string
 pkg anetos.dev/anetos/orgs, type Org struct, ID int64
 pkg anetos.dev/anetos/orgs, type Org struct, Name string
+pkg anetos.dev/anetos/orgs, type Org struct, PersonalFor *string
 pkg anetos.dev/anetos/orgs, type Org struct, Slug string
 pkg anetos.dev/anetos/orgs, type Org struct, embedded db.Timestamps
+pkg anetos.dev/anetos/orgs, type OrgCreated struct
+pkg anetos.dev/anetos/orgs, type OrgCreated struct, Org Org
+pkg anetos.dev/anetos/orgs, type OrgCreated struct, Personal bool
+pkg anetos.dev/anetos/orgs, type OrgRenamed struct
+pkg anetos.dev/anetos/orgs, type OrgRenamed struct, From string
+pkg anetos.dev/anetos/orgs, type OrgRenamed struct, Org Org
 pkg anetos.dev/anetos/orgs, type Orgs struct
 pkg anetos.dev/anetos/orgs, type Owned struct
 pkg anetos.dev/anetos/orgs, type Owned struct, OrgID int64
+pkg anetos.dev/anetos/orgs, type RolesChanged struct
+pkg anetos.dev/anetos/orgs, type RolesChanged struct, Added []string
+pkg anetos.dev/anetos/orgs, type RolesChanged struct, Org Org
+pkg anetos.dev/anetos/orgs, type RolesChanged struct, Removed []string
+pkg anetos.dev/anetos/orgs, type RolesChanged struct, Scope rbac.Scope
+pkg anetos.dev/anetos/orgs, type RolesChanged struct, TeamID int64
+pkg anetos.dev/anetos/orgs, type RolesChanged struct, UserID string
+pkg anetos.dev/anetos/orgs, type StaffEntered struct
+pkg anetos.dev/anetos/orgs, type StaffEntered struct, Org Org
+pkg anetos.dev/anetos/orgs, type StaffEntered struct, UserID string
+pkg anetos.dev/anetos/orgs, type Team struct
+pkg anetos.dev/anetos/orgs, type Team struct, ID int64
+pkg anetos.dev/anetos/orgs, type Team struct, Name string
+pkg anetos.dev/anetos/orgs, type Team struct, OrgID int64
+pkg anetos.dev/anetos/orgs, type TeamCreated struct
+pkg anetos.dev/anetos/orgs, type TeamCreated struct, Org Org
+pkg anetos.dev/anetos/orgs, type TeamCreated struct, Team Team
+pkg anetos.dev/anetos/orgs, type TeamDeleted struct
+pkg anetos.dev/anetos/orgs, type TeamDeleted struct, Org Org
+pkg anetos.dev/anetos/orgs, type TeamDeleted struct, Team Team
+pkg anetos.dev/anetos/orgs, type TeamMembersChanged struct
+pkg anetos.dev/anetos/orgs, type TeamMembersChanged struct, Added []string
+pkg anetos.dev/anetos/orgs, type TeamMembersChanged struct, Org Org
+pkg anetos.dev/anetos/orgs, type TeamMembersChanged struct, Removed []string
+pkg anetos.dev/anetos/orgs, type TeamMembersChanged struct, Team Team
+pkg anetos.dev/anetos/orgs, type TeamRenamed struct
+pkg anetos.dev/anetos/orgs, type TeamRenamed struct, From string
+pkg anetos.dev/anetos/orgs, type TeamRenamed struct, Org Org
+pkg anetos.dev/anetos/orgs, type TeamRenamed struct, Team Team
+pkg anetos.dev/anetos/orgs, type Users func(context.Context, func(string, string) error) error
 pkg anetos.dev/anetos/orgs, var ErrInvalidName error
 pkg anetos.dev/anetos/orgs, var ErrInvalidSlug error
 pkg anetos.dev/anetos/orgs, var ErrLastOwner error
 pkg anetos.dev/anetos/orgs, var ErrNoOrg error
 pkg anetos.dev/anetos/orgs, var ErrNoUser error
 pkg anetos.dev/anetos/orgs, var ErrNotMember error
+pkg anetos.dev/anetos/orgs, var ErrPersonalOrg error
 pkg anetos.dev/anetos/orgs, var ErrSlugTaken error
+pkg anetos.dev/anetos/orgs, var ErrTeamOwner error
 pkg anetos.dev/anetos/pubsub, func AfterCommit() PublishOption
 pkg anetos.dev/anetos/pubsub, func Attributes(map[string]string) PublishOption
 pkg anetos.dev/anetos/pubsub, func Backoff(...time.Duration) ListenOption

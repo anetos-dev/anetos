@@ -5,6 +5,7 @@ package rbac
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"anetos.dev/anetos/db"
@@ -140,7 +141,14 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		return db.Pluck(db.Query[grant](ctx).Where(colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope))).Distinct(), colUserID)
+		users, err := db.Pluck(db.Query[grant](ctx).Where(colTenant.Eq(string(pl.tenant)), colScope.Eq(string(pl.scope))).ForUpdate(), colUserID)
+		slices.Sort(users)
+		return slices.Compact(users), err
+	}
+	tenantgate.GroupMembers = func(ctx context.Context, groupID int64) ([]string, error) {
+		users, err := db.Pluck(db.Query[memberRow](ctx).Where(colGroupID.Eq(groupID)).ForUpdate(), colUserID)
+		slices.Sort(users)
+		return slices.Compact(users), err
 	}
 	tenantgate.HasAccess = func(ctx context.Context, tenant, userID string) (bool, error) {
 		rows, err := db.Query[grant](ctx).Where(colTenant.Eq(tenant), colUserID.Eq(userID)).ForUpdate().Get()
@@ -152,7 +160,7 @@ func init() {
 				return true, nil
 			}
 		}
-		ids, err := db.Pluck(db.Query[groupRow](ctx).Where(colTenant.Eq(tenant)), colID)
+		ids, err := db.Pluck(db.Query[groupRow](ctx).Where(colTenant.Eq(tenant)).ForUpdate(), colID)
 		if err != nil || len(ids) == 0 {
 			return false, err
 		}

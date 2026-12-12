@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/validate"
 	"anetos.dev/anetos/web"
 )
@@ -327,7 +328,7 @@ func (r *res[T, F]) delete(c *web.Ctx) error {
 		return refused(c, err, r.url("/"+r.keyText(row)))
 	}
 	if err := r.deleteRow(c, &row, !r.in.soft); err != nil {
-		return err
+		return refused(c, err, r.url("/"+r.keyText(row)))
 	}
 	msg := r.label(row) + " deleted."
 	if r.in.soft {
@@ -343,13 +344,13 @@ func (r *res[T, F]) deleteRow(ctx context.Context, row *T, forGood bool) error {
 		return db.Delete(ctx, row)
 	}
 	return db.Tx(ctx, func(ctx context.Context) error {
-		if err := db.ForceDelete(ctx, row); err != nil {
-			return err
-		}
 		if r.hooks.removed != nil {
-			return r.hooks.removed(ctx, *row)
+			// First: it may refuse (an org's last owner, say).
+			if err := r.hooks.removed(ctx, *row); err != nil {
+				return err
+			}
 		}
-		return nil
+		return db.ForceDelete(ctx, row)
 	})
 }
 
@@ -376,7 +377,7 @@ func (r *res[T, F]) forceDelete(c *web.Ctx) error {
 		return refused(c, err, r.url("/trash"))
 	}
 	if err := r.deleteRow(c, &row, true); err != nil {
-		return err
+		return refused(c, err, r.url("/trash"))
 	}
 	return done(c, r.label(row)+" deleted forever.", r.url("/trash"))
 }
@@ -576,6 +577,12 @@ func (r *res[T, F]) bulkEach(c *web.Ctx, q *db.Q[T], name string, selected int, 
 
 // userError returns the message of a validation error, for the user.
 func userError(err error) (string, bool) {
+	// A refusal of the org's rules (package orgs): the last owner, a
+	// personal org.
+	if errors.Is(err, orgs.ErrLastOwner) || errors.Is(err, orgs.ErrPersonalOrg) {
+		msg := strings.TrimPrefix(err.Error(), "orgs: ")
+		return strings.ToUpper(msg[:1]) + msg[1:] + ".", true
+	}
 	var ve *validate.Errors
 	if !errors.As(err, &ve) || ve.Len() == 0 {
 		return "", false

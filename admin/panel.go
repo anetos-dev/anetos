@@ -18,6 +18,7 @@ import (
 	"anetos.dev/anetos/auth"
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/config"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/view"
 	"anetos.dev/anetos/view/htmx"
 	"anetos.dev/anetos/web"
@@ -364,10 +365,14 @@ func (p *Panel) home(c *web.Ctx) error {
 	}{Widgets: p.loadWidgets(c)}
 	for _, r := range p.res {
 		in := r.info()
-		if !rbac.Can(c, in.perm("view")) {
+		if !rbac.Can(c, in.perm("view")) || in.owned && !rbac.Can(c, orgs.EnterAny) {
 			continue
 		}
-		n, err := r.count(c)
+		ctx := context.Context(c)
+		if in.owned {
+			ctx = orgs.Unfiltered(c, "admin: counting "+in.Name)
+		}
+		n, err := r.count(ctx)
 		if err != nil {
 			// The card shows without its count; its page shows the error.
 			p.app.Logger().ErrorContext(c, "admin: counting a resource", "resource", in.Name, "error", err)
@@ -434,7 +439,7 @@ func (p *Panel) render(c *web.Ctx, name string, pg page) error {
 	}
 	for _, r := range p.res {
 		in := r.info()
-		if rbac.Can(c, in.perm("view")) {
+		if rbac.Can(c, in.perm("view")) && (!in.owned || rbac.Can(c, orgs.EnterAny)) {
 			pg.Nav = append(pg.Nav, navItem{in.Title, p.base + "/" + in.Name, strings.HasPrefix(c.Request().URL.Path, p.base+"/"+in.Name)})
 		}
 	}

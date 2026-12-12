@@ -3,6 +3,7 @@
 package dbtest
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -11,16 +12,20 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"anetos.dev/anetos"
+	"anetos.dev/anetos/audit"
 	"anetos.dev/anetos/auth"
 	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/cmd"
 	"anetos.dev/anetos/config"
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/db/migrate"
 	"anetos.dev/anetos/encryption"
+	"anetos.dev/anetos/events"
 	"anetos.dev/anetos/internal/rowfilter"
 	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/validate"
@@ -96,7 +101,7 @@ type stOStray struct {
 
 func (stOStray) TableName() string { return "st_o_tags" }
 
-var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_tags", "st_o_projects", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "st_orgs_migrations"}
+var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_tags", "st_o_projects", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
 
 // testOrgs checks package orgs on the database: orgs and their members,
 // grants only through orgs, the last owner, the filters between orgs and
@@ -138,7 +143,7 @@ func testOrgs(t *testing.T, ctx context.Context) {
 				t.String("body", 50)
 			}))
 	}, nil)
-	r, err := migrate.NewRunner(d(ctx), []*migrate.Set{auth.Migrations(), rbac.Migrations(), orgs.Migrations(), fixtures}, migrate.WithTable("st_orgs_migrations"))
+	r, err := migrate.NewRunner(d(ctx), []*migrate.Set{auth.Migrations(), rbac.Migrations(), orgs.Migrations(), audit.Migrations(), fixtures}, migrate.WithTable("st_orgs_migrations"))
 	check(t, err)
 	_, err = r.Up(ctx)
 	check(t, err)
@@ -153,6 +158,26 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	o, err := orgs.New(app)
 	check(t, err)
 	t.Cleanup(func() { _ = rowfilter.SetResolver(d(ctx), nil) })
+	_, err = audit.New(app)
+	check(t, err)
+	bus, err := events.New(app)
+	check(t, err)
+	var mu sync.Mutex
+	emitted := map[string]int{}
+	note := func(name string) {
+		mu.Lock()
+		defer mu.Unlock()
+		emitted[name]++
+	}
+	check(t, events.On(bus, func(_ context.Context, e orgs.OrgCreated) error { note("created"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.OrgRenamed) error { note("renamed"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.MemberAdded) error { note("member_added"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.MemberRemoved) error { note("member_removed"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.RolesChanged) error { note("roles_changed"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.TeamCreated) error { note("team_created"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.TeamDeleted) error { note("team_deleted"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.TeamMembersChanged) error { note("team_members"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.StaffEntered) error { note("staff_entered"); return nil }))
 	check(t, reg.DeclareResource("project", orgs.Kind, soView))
 	if err := o.Own(stOProject{}, stOTask{}, stOTag{}, stONote{}); err != nil {
 		t.Fatal(err)
@@ -428,8 +453,208 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	// Two owners leaving at once: one of them stays.
 	testLastOwnerRace(t, ctx)
 
+	// Teams, personal orgs, In, the commands.
+	testOrgTeams(t, ctx, app, o, acme, globex)
+
+	// No events for changes that change nothing; a listener's error
+	// undoes the change.
+	eventCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		n := 0
+		for _, v := range emitted {
+			n += v
+		}
+		return n
+	}
+	before := eventCount()
+	check(t, orgs.Rename(ctx, acme, acme.Name))
+	check(t, orgs.Assign(ctx, acme, "dan", acme.Scope(), orgs.OwnerRole)) // dan has it
+	check(t, orgs.Unassign(ctx, acme, "dan", acme.Scope(), orgs.AdminRole))
+	if n := eventCount(); n != before {
+		t.Errorf("%d events for changes that changed nothing", n-before)
+	}
+	check(t, events.On(bus, func(_ context.Context, e orgs.MemberAdded) error {
+		if e.UserID == "vetoed" {
+			return errors.New("vetoed")
+		}
+		return nil
+	}))
+	if err := orgs.Assign(ctx, acme, "vetoed", acme.Scope(), orgs.AdminRole); err == nil || !strings.Contains(err.Error(), "vetoed") {
+		t.Errorf("a listener's error: %v", err)
+	}
+	if ok, _ := orgs.IsMember(ctx, acme, "vetoed"); ok {
+		t.Error("the vetoed member kept their seat")
+	}
+	if g, err := rbac.Of(ctx, "vetoed"); err != nil || g.CanIn(acme.Scope(), orgs.Manage) {
+		t.Errorf("the vetoed member kept their grant: %v", err)
+	}
+
 	// The org's routes.
 	testOrgRoutes(t, ctx, o, globex)
+
+	// Events for every change, and audit entries.
+	mu.Lock()
+	for _, name := range []string{"created", "renamed", "member_added", "member_removed", "roles_changed", "team_created", "team_deleted", "team_members", "staff_entered"} {
+		if emitted[name] == 0 {
+			t.Errorf("no %s event", name)
+		}
+	}
+	mu.Unlock()
+	entries, err := db.Query[audit.Entry](ctx).Where(db.C("subject_type").Eq("orgs")).Get()
+	check(t, err)
+	actions := map[string]bool{}
+	for _, e := range entries {
+		actions[e.Action] = true
+	}
+	for _, a := range []string{"orgs.created", "orgs.renamed", "orgs.member_added", "orgs.member_removed", "orgs.roles_changed", "orgs.team_created", "orgs.staff_entered"} {
+		if !actions[a] {
+			t.Errorf("no audit entry %s (have %v)", a, actions)
+		}
+	}
+}
+
+// testOrgTeams checks teams, personal orgs, In and the commands.
+func testOrgTeams(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.Orgs, acme, globex *orgs.Org) {
+	is := func(what string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	projects := func(ctx context.Context) []string {
+		t.Helper()
+		names, err := db.Pluck(db.Query[stOProject](ctx).OrderBy(db.C("name").Asc()), db.Col[string]("name"))
+		check(t, err)
+		return names
+	}
+	if got := projects(orgs.In(ctx, acme)); len(got) != 2 {
+		t.Errorf("In acme: %v", got)
+	}
+	all, err := db.Query[stOProject](orgs.In(ctx, acme)).Get()
+	check(t, err)
+	var p2 stOProject
+	for _, p := range all {
+		if p.Name == "beta" {
+			p2 = p
+		}
+	}
+	p2Scope := rbac.ChainOf(acme.Scope(), rbac.ScopeOf("project", p2.ID))
+
+	// Teams.
+	team, err := orgs.CreateTeam(ctx, acme, "Auditors")
+	check(t, err)
+	_, err = orgs.CreateTeam(ctx, acme, "auditors")
+	is("a team's name taken", err, rbac.ErrGroupExists)
+	_, err = orgs.FindTeam(ctx, globex, team.ID)
+	is("another org's team", err, db.ErrNotFound)
+	is("adding a non-member", orgs.AddToTeam(ctx, acme, team.ID, "stranger"), orgs.ErrNotMember)
+	is("a team as owner", orgs.AssignTeam(ctx, acme, team.ID, acme.Scope(), orgs.OwnerRole), orgs.ErrTeamOwner)
+	gp, err := db.Query[stOProject](orgs.In(ctx, globex)).First()
+	check(t, err)
+	is("a team's grant on another org's project", orgs.AssignTeam(ctx, acme, team.ID, rbac.ChainOf(acme.Scope(), rbac.ScopeOf("project", gp.ID)), "viewer"), db.ErrNotFound)
+	is("SyncTeam to the owner role", orgs.SyncTeam(ctx, acme, team.ID, acme.Scope(), orgs.OwnerRole), orgs.ErrTeamOwner)
+	check(t, orgs.Assign(ctx, acme, "iris", acme.Scope(), orgs.AdminRole))
+	check(t, orgs.AddToTeam(ctx, acme, team.ID, "iris"))
+	check(t, orgs.AssignTeam(ctx, acme, team.ID, p2Scope, "viewer"))
+	check(t, orgs.Unassign(ctx, acme, "iris", acme.Scope(), orgs.AdminRole))
+	if got := projects(orgs.As(ctx, acme, "iris")); len(got) != 1 || got[0] != "beta" {
+		t.Errorf("iris through her team sees %v", got)
+	}
+	if ok, _ := orgs.IsMember(ctx, acme, "iris"); !ok {
+		t.Error("iris, in a team, lost her seat")
+	}
+	if ts, err := orgs.TeamsOf(ctx, acme, "iris"); err != nil || len(ts) != 1 || ts[0].Name != "Auditors" {
+		t.Errorf("iris's teams: %v, %v", ts, err)
+	}
+	check(t, orgs.RenameTeam(ctx, acme, team.ID, "Reviewers"))
+	if ts, err := orgs.Teams(ctx, acme); err != nil || len(ts) != 1 || ts[0].Name != "Reviewers" {
+		t.Errorf("acme's teams: %v, %v", ts, err)
+	}
+	check(t, orgs.SyncTeam(ctx, acme, team.ID, p2Scope))
+	if got := projects(orgs.As(ctx, acme, "iris")); len(got) != 0 {
+		t.Errorf("iris after the team's roles went: %v", got)
+	}
+	check(t, orgs.RemoveFromTeam(ctx, acme, team.ID, "iris"))
+	if ok, _ := orgs.IsMember(ctx, acme, "iris"); ok {
+		t.Error("iris, out of her only team, keeps her seat")
+	}
+	check(t, orgs.Assign(ctx, acme, "jo", acme.Scope(), orgs.AdminRole))
+	check(t, orgs.AddToTeam(ctx, acme, team.ID, "jo"))
+	check(t, orgs.Unassign(ctx, acme, "jo", acme.Scope(), orgs.AdminRole))
+	if m, err := orgs.TeamMembers(ctx, acme, team.ID); err != nil || len(m) != 1 || m[0] != "jo" {
+		t.Errorf("the team's members: %v, %v", m, err)
+	}
+	check(t, orgs.DeleteTeam(ctx, acme, team.ID))
+	if ok, _ := orgs.IsMember(ctx, acme, "jo"); ok {
+		t.Error("jo, whose only team was deleted, keeps her seat")
+	}
+
+	// Personal orgs.
+	kim, err := orgs.CreatePersonal(ctx, "kim", "Personal")
+	check(t, err)
+	if !kim.IsPersonal() || !strings.HasPrefix(kim.Slug, "u-") || len(kim.Slug) != 12 {
+		t.Errorf("kim's personal org: %+v", kim)
+	}
+	again, err := orgs.CreatePersonal(ctx, "kim", "Other")
+	check(t, err)
+	if again.ID != kim.ID {
+		t.Error("a second personal org")
+	}
+	if found, err := orgs.Personal(ctx, "kim"); err != nil || found.ID != kim.ID {
+		t.Errorf("Personal: %v, %v", found, err)
+	}
+	is("deleting a user with a personal org", orgs.RemoveUser(ctx, "kim"), orgs.ErrPersonalOrg)
+	// Its user stays its owner, whoever else is.
+	check(t, orgs.Assign(ctx, kim, "mal", kim.Scope(), orgs.OwnerRole))
+	is("removing a personal org's user", orgs.RemoveMember(orgs.As(ctx, kim, "mal"), kim, "kim"), orgs.ErrPersonalOrg)
+	is("demoting a personal org's user", orgs.Unassign(ctx, kim, "kim", kim.Scope(), orgs.OwnerRole), orgs.ErrPersonalOrg)
+	is("syncing a personal org's user away", orgs.Sync(ctx, kim, "kim", kim.Scope(), orgs.AdminRole), orgs.ErrPersonalOrg)
+	check(t, orgs.RemoveMember(ctx, kim, "mal"))
+	if ms, err := orgs.Members(ctx, kim); err != nil || len(ms) != 1 || ms[0].UserID != "kim" || ms[0].Roles[0] != orgs.OwnerRole {
+		t.Errorf("kim's personal org's members: %+v, %v", ms, err)
+	}
+
+	// The commands.
+	run := func(args ...string) (string, error) {
+		t.Helper()
+		var out bytes.Buffer
+		c := slices.IndexFunc(app.Commands(), func(c cmd.Command) bool { return c.Name == args[0] })
+		if c < 0 {
+			t.Fatalf("no command %s", args[0])
+		}
+		err := app.Commands()[c].Run(ctx, &cmd.Args{Name: args[0], Args: args[1:], Stdout: &out, Stderr: &out})
+		return out.String(), err
+	}
+	if out, err := run("orgs:list"); err != nil || !strings.Contains(out, "acme") || !strings.Contains(out, kim.Slug) {
+		t.Errorf("orgs:list: %q, %v", out, err)
+	}
+	if out, err := run("orgs:assign", "--resource=project:"+strconv.FormatInt(p2.ID, 10), "acme", "lou", "viewer"); err != nil || !strings.Contains(out, "lou has role viewer") {
+		t.Errorf("orgs:assign: %q, %v", out, err)
+	}
+	if out, err := run("orgs:show", "acme"); err != nil || !strings.Contains(out, "lou") || !strings.Contains(out, orgs.OwnerRole) {
+		t.Errorf("orgs:show: %q, %v", out, err)
+	}
+	if out, err := run("orgs:unassign", "--resource=project:"+strconv.FormatInt(p2.ID, 10), "acme", "lou", "viewer"); err != nil || !strings.Contains(out, "no longer") {
+		t.Errorf("orgs:unassign: %q, %v", out, err)
+	}
+	if _, err := run("orgs:personal"); err == nil {
+		t.Error("orgs:personal without SetUsers")
+	}
+	o.SetUsers(func(ctx context.Context, each func(id, name string) error) error {
+		for _, id := range []string{"kim", "lee"} {
+			if err := each(id, "Personal"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if out, err := run("orgs:personal"); err != nil || !strings.Contains(out, "1 personal org(s) created") {
+		t.Errorf("orgs:personal: %q, %v", out, err)
+	}
+	if _, err := orgs.Personal(ctx, "lee"); err != nil {
+		t.Errorf("lee's personal org: %v", err)
+	}
 }
 
 // testLastOwnerRace removes two owners in two transactions at once, the

@@ -21,6 +21,7 @@ import (
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/cmd"
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/internal/rowfilter"
 	"anetos.dev/anetos/queue"
 )
 
@@ -152,8 +153,11 @@ func embedCommand(sets *embeddingSets) cmd.Command {
 	return cmd.Command{
 		Name:        "ai:embed",
 		Usage:       "[table…]",
-		Description: "Embed the records whose text or embedding model changed (all tables', or those named)",
+		Description: "Embed the records whose text or embedding model changed (all tables', or those named; every org's)",
 		Run: func(ctx context.Context, args *cmd.Args) error {
+			// Upkeep of every record, every org's (package orgs) included.
+			anetos.Logger(ctx).InfoContext(ctx, "ai: embedding every org's records", "reason", "ai:embed")
+			ctx = rowfilter.Unfiltered(ctx)
 			fs := flag.NewFlagSet("ai:embed", flag.ContinueOnError)
 			if err := args.Parse(fs); err != nil {
 				return err

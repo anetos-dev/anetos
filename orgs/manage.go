@@ -4,6 +4,7 @@ package orgs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,18 +53,25 @@ func Create(ctx context.Context, slug, name string) (*Org, error) {
 	} else if taken {
 		return nil, fmt.Errorf("%w: %q", ErrSlugTaken, slug)
 	}
-	org := &Org{Slug: slug, Name: name, CreatedBy: user}
-	err = db.Tx(ctx, func(ctx context.Context) error {
+	return create(ctx, &Org{Slug: slug, Name: name, CreatedBy: user}, user)
+}
+
+// create stores org with owner as its owner.
+func create(ctx context.Context, org *Org, owner string) (*Org, error) {
+	err := db.Tx(ctx, func(ctx context.Context) error {
 		if err := db.Create(ctx, org); err != nil {
 			return err
 		}
-		return assign(ctx, org, user, org.Scope(), []string{OwnerRole}, user)
+		if err := notifyCtx(ctx, org, "created", map[string]any{"name": org.Name, "personal": org.IsPersonal()}, OrgCreated{Org: *org, Personal: org.IsPersonal()}); err != nil {
+			return err
+		}
+		return assign(ctx, org, owner, org.Scope(), []string{OwnerRole}, owner)
 	})
 	if err != nil {
 		// Two creations at once: the unique index refused the second (its
 		// transaction is over, so this reads afresh).
-		if taken, _ := db.Query[Org](context.WithoutCancel(ctx)).Where(colSlug.Eq(slug)).Exists(); taken && !db.InTx(ctx) {
-			return nil, fmt.Errorf("%w: %q", ErrSlugTaken, slug)
+		if taken, _ := db.Query[Org](context.WithoutCancel(ctx)).Where(colSlug.Eq(org.Slug)).Exists(); taken && !db.InTx(ctx) {
+			return nil, fmt.Errorf("%w: %q", ErrSlugTaken, org.Slug)
 		}
 		return nil, err
 	}
@@ -107,7 +115,19 @@ func Rename(ctx context.Context, org *Org, name string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Query[Org](ctx).Where(colID.Eq(org.ID)).Update(colName.Set(name)); err != nil {
+	old := org.Name
+	if name == old {
+		return nil
+	}
+	err = db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := db.Query[Org](ctx).Where(colID.Eq(org.ID)).Update(colName.Set(name)); err != nil {
+			return err
+		}
+		renamed := *org
+		renamed.Name = name
+		return notifyCtx(ctx, &renamed, "renamed", map[string]any{"name": name, "from": old}, OrgRenamed{Org: renamed, From: old})
+	})
+	if err != nil {
 		return err
 	}
 	org.Name = name
@@ -203,10 +223,47 @@ func assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, role
 	if err := lock(ctx, org); err != nil {
 		return err
 	}
+	before, err := userRoles(ctx, userID, scope)
+	if err != nil {
+		return err
+	}
 	if err := rbac.Assign(tenantgate.Open(ctx), userID, scope, roles...); err != nil {
 		return err
 	}
-	return seat(ctx, org, userID, by)
+	if err := seat(ctx, org, userID, by); err != nil {
+		return err
+	}
+	var added []string
+	for _, r := range roles {
+		if !slices.Contains(before, r) && !slices.Contains(added, r) {
+			added = append(added, r)
+		}
+	}
+	return rolesChanged(ctx, org, userID, scope, added, nil)
+}
+
+// userRoles returns the roles the user has in exactly scope.
+func userRoles(ctx context.Context, userID string, scope rbac.Scope) ([]string, error) {
+	given, err := rbac.GivenTo(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, g := range given {
+		if g.Scope == scope && g.Role != "" {
+			out = append(out, g.Role)
+		}
+	}
+	return out, nil
+}
+
+// rolesChanged notifies a change of the user's roles, if any.
+func rolesChanged(ctx context.Context, org *Org, userID string, scope rbac.Scope, added, removed []string) error {
+	if len(added) == 0 && len(removed) == 0 {
+		return nil
+	}
+	return notifyCtx(ctx, org, "roles_changed", map[string]any{"user": userID, "scope": string(scope), "added": added, "removed": removed},
+		RolesChanged{Org: *org, UserID: userID, Scope: scope, Added: added, Removed: removed})
 }
 
 // Unassign takes roles of the user away in scope, as rbac.Unassign does;
@@ -226,7 +283,20 @@ func Unassign(ctx context.Context, org *Org, userID string, scope rbac.Scope, ro
 				return err
 			}
 		}
+		before, err := userRoles(ctx, userID, scope)
+		if err != nil {
+			return err
+		}
 		if err := rbac.Unassign(tenantgate.Open(ctx), userID, scope, roles...); err != nil {
+			return err
+		}
+		var removed []string
+		for _, r := range roles {
+			if slices.Contains(before, r) && !slices.Contains(removed, r) {
+				removed = append(removed, r)
+			}
+		}
+		if err := rolesChanged(ctx, org, userID, scope, nil, removed); err != nil {
 			return err
 		}
 		return unseat(ctx, org, userID)
@@ -252,7 +322,25 @@ func Sync(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles 
 				return err
 			}
 		}
+		before, err := userRoles(ctx, userID, scope)
+		if err != nil {
+			return err
+		}
 		if err := rbac.Sync(tenantgate.Open(ctx), userID, scope, roles...); err != nil {
+			return err
+		}
+		var added, removed []string
+		for _, r := range roles {
+			if !slices.Contains(before, r) && !slices.Contains(added, r) {
+				added = append(added, r)
+			}
+		}
+		for _, r := range before {
+			if !slices.Contains(roles, r) {
+				removed = append(removed, r)
+			}
+		}
+		if err := rolesChanged(ctx, org, userID, scope, added, removed); err != nil {
 			return err
 		}
 		if len(roles) > 0 {
@@ -281,18 +369,33 @@ func RemoveMember(ctx context.Context, org *Org, userID string) error {
 		if err := keepOwner(ctx, org, userID); err != nil {
 			return err
 		}
+		teams, err := TeamsOf(ctx, org, userID)
+		if err != nil {
+			return err
+		}
 		if err := rbac.RemoveUserIn(tenantgate.Open(ctx), userID, org.Scope()); err != nil {
 			return err
 		}
-		_, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Delete()
-		return err
+		if _, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Delete(); err != nil {
+			return err
+		}
+		if err := leftTeams(ctx, org, teams, userID); err != nil {
+			return err
+		}
+		return notifyCtx(ctx, org, "member_removed", map[string]any{"user": userID}, MemberRemoved{Org: *org, UserID: userID})
 	})
 }
 
 // RemoveUser takes the user out of every org, then rbac.RemoveUser: call
 // it when deleting a user. It refuses ([ErrLastOwner]) while the user is
-// the last owner of an org, which must be transferred or deleted first.
+// the last owner of an org, which must be transferred or deleted first,
+// and ([ErrPersonalOrg]) while they have a personal org.
 func RemoveUser(ctx context.Context, userID string) error {
+	if _, err := Personal(ctx, userID); err == nil {
+		return fmt.Errorf("%w: delete it first", ErrPersonalOrg)
+	} else if !errors.Is(err, db.ErrNotFound) {
+		return err
+	}
 	return db.Tx(ctx, func(ctx context.Context) error {
 		ids, err := db.Pluck(db.Query[memberRow](ctx).Where(colUserID.Eq(userID)).ForUpdate(), colOrgID)
 		if err != nil {
@@ -309,8 +412,22 @@ func RemoveUser(ctx context.Context, userID string) error {
 				return fmt.Errorf("%w (%s)", err, orgs[i].Slug)
 			}
 		}
+		left := make([][]Team, len(orgs))
+		for i := range orgs {
+			if left[i], err = TeamsOf(ctx, &orgs[i], userID); err != nil {
+				return err
+			}
+		}
 		if _, err := db.Query[memberRow](ctx).Where(colUserID.Eq(userID)).Delete(); err != nil {
 			return err
+		}
+		for i := range orgs {
+			if err := leftTeams(ctx, &orgs[i], left[i], userID); err != nil {
+				return err
+			}
+			if err := notifyCtx(ctx, &orgs[i], "member_removed", map[string]any{"user": userID}, MemberRemoved{Org: orgs[i], UserID: userID}); err != nil {
+				return err
+			}
 		}
 		return rbac.RemoveUser(tenantgate.Open(ctx), userID)
 	})
@@ -337,8 +454,12 @@ func lock(ctx context.Context, org *Org) error {
 // committed, whatever this one read before (MySQL's snapshot), and kept
 // until it ends.
 func keepOwner(ctx context.Context, org *Org, userID string) error {
-	if err := lock(ctx, org); err != nil {
+	cur, err := db.Query[Org](ctx).Where(colID.Eq(org.ID)).ForUpdate().First() // the lock, and the row as stored
+	if err != nil {
 		return err
+	}
+	if cur.PersonalFor != nil && *cur.PersonalFor == userID {
+		return fmt.Errorf("%w: its user stays its owner", ErrPersonalOrg)
 	}
 	owners, err := tenantgate.RoleHolders(ctx, string(org.Scope()), OwnerRole)
 	if err != nil {
@@ -369,7 +490,10 @@ func seat(ctx context.Context, org *Org, userID, by string) error {
 	if by == userID {
 		by = ""
 	}
-	return db.Create(ctx, &memberRow{OrgID: org.ID, UserID: userID, JoinedAt: anetos.Now(ctx), InvitedBy: by})
+	if err := db.Create(ctx, &memberRow{OrgID: org.ID, UserID: userID, JoinedAt: anetos.Now(ctx), InvitedBy: by}); err != nil {
+		return err
+	}
+	return notifyCtx(ctx, org, "member_added", map[string]any{"user": userID, "by": by}, MemberAdded{Org: *org, UserID: userID, By: by})
 }
 
 // unseat takes the user's seat away once they have no grant and no group
@@ -381,8 +505,11 @@ func unseat(ctx context.Context, org *Org, userID string) error {
 	if has, err := tenantgate.HasAccess(ctx, string(org.Scope()), userID); err != nil || has {
 		return err
 	}
-	_, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Delete()
-	return err
+	n, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Delete()
+	if err != nil || n == 0 {
+		return err
+	}
+	return notifyCtx(ctx, org, "member_removed", map[string]any{"user": userID}, MemberRemoved{Org: *org, UserID: userID})
 }
 
 // resourceIn returns db.ErrNotFound if scope is a chain to a resource of
@@ -435,14 +562,52 @@ func RemoveResource(ctx context.Context, org *Org, scope rbac.Scope) error {
 		if err != nil {
 			return err
 		}
+		roles := make([][]string, len(users))
+		for i, u := range users {
+			if roles[i], err = userRoles(ctx, u, scope); err != nil {
+				return err
+			}
+		}
+		teams, err := rbac.GroupAssignments(ctx, scope)
+		if err != nil {
+			return err
+		}
 		if err := rbac.RemoveScope(tenantgate.Open(ctx), scope); err != nil {
 			return err
 		}
-		for _, u := range users {
+		for i, u := range users {
+			if err := rolesChanged(ctx, org, u, scope, nil, roles[i]); err != nil {
+				return err
+			}
 			if err := unseat(ctx, org, u); err != nil {
+				return err
+			}
+		}
+		byTeam := map[int64][]string{}
+		var ids []int64
+		for _, a := range teams {
+			if byTeam[a.GroupID] == nil {
+				ids = append(ids, a.GroupID)
+			}
+			byTeam[a.GroupID] = append(byTeam[a.GroupID], a.Role)
+		}
+		for _, id := range ids {
+			if err := notifyCtx(ctx, org, "roles_changed", map[string]any{"team": id, "scope": string(scope), "removed": byTeam[id]},
+				RolesChanged{Org: *org, TeamID: id, Scope: scope, Removed: byTeam[id]}); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// leftTeams notifies that the user left teams.
+func leftTeams(ctx context.Context, org *Org, teams []Team, userID string) error {
+	for _, t := range teams {
+		if err := notifyCtx(ctx, org, "team_members_changed", map[string]any{"team": t.ID, "removed": []string{userID}},
+			TeamMembersChanged{Org: *org, Team: t, Removed: []string{userID}}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

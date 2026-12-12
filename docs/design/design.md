@@ -3003,8 +3003,7 @@ discussion in the project's `orgs-teams-discussion.md`, the plan in
 `orgs-plan.md`). v0.8 builds the foundations (rbac, the data layer,
 package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
 (RB1, D440–D445), the data layer's filter mechanism (DF1,
-D446–D451) and the core of package `orgs` (OR1a, D452–D460; OR1b
-follows).
+D446–D451) and package `orgs` (OR1a, D452–D460; OR1b, D461–D464).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3277,11 +3276,55 @@ u, err := orgs.URL(ctx, org, "projects.index") // a link into an org from outsid
   index) and a unique `(org_id, id)`; `orgs.References(t, "project_id",
   "projects")` the composite foreign key `(org_id, project_id)`, so the
   database refuses a link across orgs (D459).
-- **OR1b:** teams, personal orgs, events, audit, commands, and the
-  framework's own code with filters on: embeddings, `search:reindex`,
-  seeders and factories, and the admin, where staff holding
-  `orgs.EnterAny` see every org's rows with an org column, unfiltered,
-  logged (Samiul's choice; others are refused) until AD2 (D460).
+- **The admin until AD2:** staff holding `orgs.EnterAny` see every
+  org's records of an org-owned model, with an Org column, unfiltered
+  and logged; others don't see the resource, nor the activity entries
+  about orgs and their records (Samiul's choice). Records of an
+  org-owned model aren't created there until AD2 asks for the org (D460).
+
+**The rest of `orgs`** (OR1b, D461–D464; Samiul's choices):
+
+```go
+team, err := orgs.CreateTeam(ctx, org, "Auditors")
+err = orgs.AddToTeam(ctx, org, team.ID, carl)                 // members only
+err = orgs.AssignTeam(ctx, org, team.ID, project.Scope(), "viewer")
+personal, err := orgs.CreatePersonal(ctx, userID, "Personal") // at sign-up
+err = db.Create(orgs.In(ctx, org), &Project{Name: "Seeded"})  // seeders, commands
+```
+
+- **Personal orgs** are created by the app when a user registers
+  (`orgs.CreatePersonal`, which `make:auth` will call in v0.9), and for
+  users from before by `orgs:personal`, which walks the users the app
+  gives (`o.SetUsers`); `ORGS_PERSONAL=false` turns them off. The slug
+  is generated (`u-` and ten random letters and digits; other orgs can't
+  take a `u-` slug). Its user always stays its owner: others may join
+  it, even as owners, but can't remove or demote them. A personal org
+  is deleted with its user in OR3, with the purge; until then
+  `orgs.RemoveUser` refuses a user who has one, so the admin can't delete
+  such users (D461).
+- **Teams** are rbac groups whose tenant is the org, managed only
+  through `orgs` (`CreateTeam`, `RenameTeam`, `DeleteTeam`, `AddToTeam`,
+  `RemoveFromTeam`, `AssignTeam`, `UnassignTeam`, `SyncTeam`, `Teams`,
+  `TeamsOf`, `TeamMembers`) by those holding `orgs.ManageTeams` on the
+  org (owners and admins; the app can give it in a role). Only members
+  join a team directly; a team can't be an owner; a member whose last
+  access was a team loses their seat with it (D462).
+- **Events and audit:** every change emits an event (`OrgCreated`,
+  `OrgRenamed`, `MemberAdded`, `MemberRemoved`, `RolesChanged`,
+  `TeamCreated`, `TeamRenamed`, `TeamDeleted`, `TeamMembersChanged`,
+  `StaffEntered`, once per session and org) when the app has an event
+  bus, and is written to the audit log (`orgs.<what>`, the org as
+  subject, `orgs.As`'s user the actor outside requests) in the change's
+  transaction when it has one; a change that changes nothing emits
+  nothing, and an On listener's error undoes the change (D463).
+- **The framework's own code with filters on:** `ai:embed` embeds every
+  org's records (upkeep, unfiltered); `search:reindex` rebuilds index
+  columns through the schema, untouched by the filters; seeders,
+  factories and commands work in an org with `orgs.In` (no user, no
+  visibility limit, as `Each`); the admin as D460 says, its deletion of
+  a user through `orgs.RemoveUser`, and roles in an org's scope refused
+  in its user pages with a message until AD2; the commands `orgs:list`,
+  `orgs:show`, `orgs:assign`, `orgs:unassign`, `orgs:personal` (D464).
 
 **Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
 "team" now means a group in an org); `examples/orgs` shows orgs, teams,
@@ -4315,6 +4358,10 @@ unless new information arrives), **Open**, **Superseded**.
 | D458 | Outside requests: `orgs.As` (an org and a user), `orgs.Each` (each org, no user, no visibility limit), `orgs.Unfiltered(ctx, reason)` (logged with the caller); jobs and async listeners carry the org and the user, who must still have a seat (or hold `orgs.EnterAny`) when they run, and whose grants are read again (an API token's abilities aren't carried) | Accepted | Seeders, tests, commands and scheduled tasks say which org they act in; the escape hatch leaves a trace (D446) |
 | D459 | `orgs.OwnedColumns(t)` and `orgs.References(t, column, table)` write `org_id` with its foreign key, index and a unique `(org_id, id)`, and composite foreign keys `(org_id, column)` | Accepted | The database refuses links across orgs, under the filters (D429); written by hand in v0.8, by the generators in v0.9 |
 | D460 | Until AD2, the admin shows staff holding `orgs.EnterAny` every org's rows of an org-owned model, with an org column, unfiltered and logged; others are refused (OR1b) | Accepted (Samiul's choice) | Staff need the admin before it learns orgs; the permission that lets them into an org gates it |
+| D461 | Personal orgs are created by the app at sign-up (`orgs.CreatePersonal`) and by `orgs:personal` for users from before (the app gives its users with `o.SetUsers`), with generated slugs (`u-`, reserved); their user always stays their owner; deleting one with its user waits for OR3's purge, and `orgs.RemoveUser` refuses a user who has one until then | Accepted (Samiul's choices: created by the app at sign-up; deletion in OR3) | One explicit place, tested like the rest of registration; one purge for every deletion rather than two versions of it |
+| D462 | Teams are the org's rbac groups, managed through `orgs` by holders of `orgs.ManageTeams` on the org; only members join directly; a team can't be an owner; seats follow team membership | Accepted (Samiul's choice: the permission only, no team maintainers) | One place decides who manages teams; owners stay people; team maintainers can come later |
+| D463 | `orgs` emits an event for every change when the app has an event bus, and writes an audit entry (`orgs.<what>`) in the change's transaction when it has an audit log | Accepted (Samiul's choice: audit entries written by `orgs`) | Staff entries were to be audited (O1); apps get the rest without wiring it themselves |
+| D464 | The framework's own code with filters on: `ai:embed` unfiltered (upkeep), `search:reindex` untouched, `orgs.In` for seeders and commands, the admin's owned resources for staff only (D460), its user deletion through `orgs.RemoveUser`, roles in an org's scope refused in its user pages until AD2; `orgs:*` commands | Accepted | Upkeep acts on every org; everything else works in an org or fails closed with a message |
 
 ---
 
@@ -4462,3 +4509,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-11 | RB1 (rbac for organizations) designed and built: §15.1's rbac part rewritten; D440–D445 added (D440 replaces D420's `AuthorizeOn` names with chains as scopes) |
 | 2026-12-12 | DF1 (the data layer's filter mechanism) designed and built: §15.1's filter paragraph and D446–D451 added; after review101, `Similar`'s candidates, `WhereHas` in the running query's context, pivot links to hidden rows, `Upsert` on any filter and on primary keys, and pruning unfiltered |
 | 2026-12-12 | OR1a (package `orgs`'s core) designed: D452–D460, OR1 split in two (Samiul's choices: the split, owners' and admins' powers, the admin until AD2) |
+| 2026-12-12 | OR1b (the rest of package `orgs`) designed and built: D461–D464 (Samiul's choices: personal orgs created by the app, deleted in OR3; teams managed with a permission; audit entries by `orgs`) |

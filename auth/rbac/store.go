@@ -293,7 +293,9 @@ func RemoveUserIn(ctx context.Context, userID string, tenant Scope) error {
 		if _, err := db.Query[grant](ctx).Where(colUserID.Eq(userID), colTenant.Eq(string(tenant))).Delete(); err != nil {
 			return err
 		}
-		ids, err := db.Pluck(db.Query[groupRow](ctx).Where(colTenant.Eq(string(tenant))), colID)
+		// A locking read: the groups other transactions created since this
+		// one's snapshot (MySQL) too.
+		ids, err := db.Pluck(db.Query[groupRow](ctx).Where(colTenant.Eq(string(tenant))).ForUpdate(), colID)
 		if err != nil || len(ids) == 0 {
 			return err
 		}

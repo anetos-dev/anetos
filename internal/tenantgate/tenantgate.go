@@ -38,3 +38,7 @@ var HasAccess func(ctx context.Context, tenant, userID string) (bool, error)
 // ScopeUsers returns the users given roles or permissions in exactly
 // scope, a chain from the tenant. Set by package auth/rbac.
 var ScopeUsers func(ctx context.Context, scope string) ([]string, error)
+
+// GroupMembers returns the members of the group, with a locking read.
+// Set by package auth/rbac.
+var GroupMembers func(ctx context.Context, groupID int64) ([]string, error)
