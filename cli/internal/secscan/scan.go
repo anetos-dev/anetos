@@ -14,9 +14,13 @@ import (
 	"strconv"
 	"strings"
 
+	"go/token"
+
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
+
+	"anetos.dev/anetos/internal/securitycheck"
 )
 
 // Options says what Scan checks.
@@ -33,6 +37,9 @@ type Options struct {
 type Report struct {
 	Rules    []Rule    `json:"rules"`
 	Findings []Finding `json:"findings"`
+	// Sites are places in the code the app's rules judge (SQL written by
+	// hand, orgs.Unfiltered calls), at every level.
+	Sites []securitycheck.Site `json:"sites"`
 }
 
 // Scan runs the source rules, the search for secrets and (with
@@ -44,11 +51,12 @@ func Scan(ctx context.Context, opts Options) (Report, error) {
 		return Report{}, err
 	}
 	rep := Report{Rules: ruleList(opts.Level), Findings: []Finding{}}
-	code, err := source(ctx, dir)
+	code, sites, err := source(ctx, dir)
 	if err != nil {
 		return Report{}, err
 	}
 	rep.Findings = append(rep.Findings, code...)
+	rep.Sites = sites
 	sec, err := secrets(dir)
 	if err != nil {
 		return Report{}, err
@@ -65,8 +73,8 @@ func Scan(ctx context.Context, opts Options) (Report, error) {
 }
 
 // source runs the source rules on the project's packages (not their
-// tests).
-func source(ctx context.Context, dir string) ([]Finding, error) {
+// tests), and returns their findings and sites.
+func source(ctx context.Context, dir string) ([]Finding, []securitycheck.Site, error) {
 	cfg := &packages.Config{
 		Context: ctx,
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
@@ -75,7 +83,7 @@ func source(ctx context.Context, dir string) ([]Finding, error) {
 	}
 	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {
-		return nil, fmt.Errorf("the project's packages don't load: %w", err)
+		return nil, nil, fmt.Errorf("the project's packages don't load: %w", err)
 	}
 	var errs []error
 	for _, p := range pkgs {
@@ -84,26 +92,29 @@ func source(ctx context.Context, dir string) ([]Finding, error) {
 		}
 	}
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("the project doesn't build: %w", errors.Join(errs...))
+		return nil, nil, fmt.Errorf("the project doesn't build: %w", errors.Join(errs...))
 	}
 	graph, err := checker.Analyze([]*analysis.Analyzer{Analyzer}, pkgs, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var out []Finding
+	out, sites := []Finding{}, []securitycheck.Site{}
 	for _, act := range graph.Roots {
 		if act.Err != nil {
-			return nil, fmt.Errorf("%s: %w", act.Package.PkgPath, act.Err)
+			return nil, nil, fmt.Errorf("%s: %w", act.Package.PkgPath, act.Err)
 		}
-		found, _ := act.Result.([]found)
+		res, _ := act.Result.(*result)
+		if res == nil {
+			continue
+		}
 		label := pkgLabel(act.Package)
-		for _, f := range found {
+		place := func(fnName string, p, e token.Pos) (string, string, int) {
 			where := label
-			if f.where != "" {
-				where += "." + f.where
+			if fnName != "" {
+				where += "." + fnName
 			}
-			pos := act.Package.Fset.Position(f.pos)
-			end := act.Package.Fset.Position(f.end)
+			pos := act.Package.Fset.Position(p)
+			end := act.Package.Fset.Position(e)
 			file, line := pos.Filename, pos.Line
 			if strings.HasSuffix(file, "_templ.go") {
 				file, line = templLine(file, pos.Offset, end.Offset, line)
@@ -111,10 +122,19 @@ func source(ctx context.Context, dir string) ([]Finding, error) {
 			if rel, err := filepath.Rel(dir, file); err == nil && !strings.HasPrefix(rel, "..") {
 				file = filepath.ToSlash(rel)
 			}
+			return where, file, line
+		}
+		for _, f := range res.found {
+			where, file, line := place(f.where, f.pos, f.end)
 			out = append(out, Finding{Rule: f.rule, Severity: f.severity, Where: where, File: file, Line: line, Message: f.message})
 		}
+		for _, st := range res.sites {
+			where, file, line := place(st.where, st.pos, st.pos)
+			sites = append(sites, securitycheck.Site{Kind: st.kind, Where: where, File: file, Line: line, Call: st.call,
+				Tables: st.tables, Constant: st.constant, Reason: st.reason, Marked: st.marked, Unfiltered: st.unfilt})
+		}
 	}
-	return out, nil
+	return out, sites, nil
 }
 
 // pkgLabel names a package in reports: its path in the module

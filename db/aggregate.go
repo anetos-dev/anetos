@@ -123,6 +123,11 @@ func Select[R, T any](q *Q[T], terms ...string) ([]R, error) {
 	if len(terms) == 0 {
 		terms = []string{"*"}
 	}
+	if q.filterDone {
+		if err := d.guardSQL(q.ctx, terms...); err != nil {
+			return nil, err
+		}
+	}
 	b := q.selectSQL(d.dialect, terms)
 	if b.err != nil {
 		return nil, b.err

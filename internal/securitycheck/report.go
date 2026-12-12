@@ -176,6 +176,11 @@ func ReadIgnores(path string, named bool, loc *time.Location) ([]*IgnoreEntry, e
 type ToolFindings struct {
 	Rules    []Rule    `json:"rules"`
 	Findings []Finding `json:"findings"`
+	// Sites are places in the code the app's rules judge ([Site]).
+	Sites []Site `json:"sites"`
+	// Read says the file was read (a --findings file was given): the
+	// app's rules then know the code was checked.
+	Read bool `json:"-"`
 }
 
 // ReadToolFindings reads a --findings file.
@@ -188,6 +193,7 @@ func ReadToolFindings(path string) (ToolFindings, error) {
 	if err := json.Unmarshal(b, &t); err != nil {
 		return t, fmt.Errorf("%s: %w", path, err)
 	}
+	t.Read = true
 	for _, f := range t.Findings {
 		if !RuleID.MatchString(f.Rule) {
 			return t, fmt.Errorf("%s: a finding's rule %q isn't a rule's name", path, f.Rule)

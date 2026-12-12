@@ -17,8 +17,9 @@ import (
 // Row filters (internal/rowfilter, design D446): package orgs installs a
 // resolver on the database, which gives each model's filter. Every read,
 // count, aggregate, bulk write, write by row, relation, pivot, validation
-// rule and vector chunk of a filtered model goes through it; Raw, Exec
-// and a Join's own SQL don't.
+// rule and vector chunk of a filtered model goes through it. SQL written
+// by hand (Raw, Exec, a Join's or WhereRaw's SQL) can't be filtered: an
+// installed guard checks it, and refuses it on an owned table (D483).
 
 func init() {
 	rowfilter.Model = func(typ reflect.Type) (rowfilter.ModelInfo, error) {
@@ -41,6 +42,18 @@ func init() {
 			exprs = append(exprs, inExpr{c.Column, c.Values, false})
 		}
 		return rowExists(ctx, table, exprs, false)
+	}
+	rowfilter.SetGuard = func(d any, g rowfilter.Guard) error {
+		db, ok := d.(*DB)
+		if !ok || db == nil {
+			return fmt.Errorf("rowfilter: %T isn't a *db.DB", d)
+		}
+		if g == nil {
+			db.guard.Store(nil)
+		} else {
+			db.guard.Store(&g)
+		}
+		return nil
 	}
 	rowfilter.SetResolver = func(d any, r rowfilter.Resolver) error {
 		db, ok := d.(*DB)
@@ -78,6 +91,87 @@ type filterEntry struct {
 
 // filtering reports whether d has a resolver.
 func (d *DB) filtering() bool { return d.filter.Load() != nil }
+
+// guarding reports whether SQL written by hand is checked in ctx: a
+// guard is installed and ctx isn't unfiltered.
+func (d *DB) guarding(ctx context.Context) bool {
+	return d.guard.Load() != nil && !rowfilter.Off(ctx)
+}
+
+// guardSQL checks SQL written by hand with the installed guard, unless
+// ctx is unfiltered.
+func (d *DB) guardSQL(ctx context.Context, sqls ...string) error {
+	g := d.guard.Load()
+	if g == nil || rowfilter.Off(ctx) {
+		return nil
+	}
+	for _, s := range sqls {
+		if err := (*g)(ctx, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// handSQL adds the SQL written by hand in e (db.SQL, WhereRaw, at any
+// depth of And, Or, Not and WhereHas's conditions) to out. The
+// framework's own fragments (a filter's subquery, search) aren't the
+// app's and aren't collected.
+func handSQL(e Expr, out *[]string) {
+	switch e := e.(type) {
+	case rawExpr:
+		*out = append(*out, e.sql)
+	case logicExpr:
+		for _, p := range e.parts {
+			handSQL(p, out)
+		}
+	case notExpr:
+		handSQL(e.e, out)
+	case hasExpr:
+		for _, c := range slices.Concat(e.s.wheres, e.conds) { // the relation's own Where too
+			handSQL(c, out)
+		}
+	}
+}
+
+// guardAssignments checks the SQL of a bulk update's assignments
+// (SetRaw) with the guard.
+func (q *Q[T]) guardAssignments(as []Assignment) error {
+	d, err := From(q.ctx)
+	if err != nil || !d.guarding(q.ctx) {
+		return nil //nolint:nilerr // update reports a missing database
+	}
+	var raws []string
+	for _, a := range as {
+		handSQL(a.expr, &raws)
+	}
+	return d.guardSQL(q.ctx, raws...)
+}
+
+// handWritten returns the query's SQL written by hand: its joins, as
+// one FROM clause (Join(", tasks") adds a table to it), its conditions'
+// and HAVING's SQL fragments (db.SQL, WhereRaw) and OrderRaw terms.
+// GROUP BY's terms are quoted as columns.
+func (q *Q[T]) handWritten() []string {
+	var raws, joins []string
+	for _, e := range q.joins {
+		handSQL(e, &joins)
+	}
+	if len(joins) > 0 {
+		raws = append(raws, "SELECT 1 FROM anetos_query "+strings.Join(joins, " "))
+	}
+	for _, groups := range [][]Expr{q.wheres, q.havings} {
+		for _, e := range groups {
+			handSQL(e, &raws)
+		}
+	}
+	for _, o := range q.orders {
+		if o.raw != nil {
+			handSQL(o.raw, &raws)
+		}
+	}
+	return raws
+}
 
 // filterOf returns the filter of the model of type typ (nil: known by
 // table only) and table, resolved once; nil without a resolver.
@@ -273,6 +367,12 @@ func (q *Q[T]) filtered() *Q[T] {
 	}
 	c := q.clone()
 	c.filterDone = true
+	if d.guarding(q.ctx) {
+		if err := d.guardSQL(q.ctx, q.handWritten()...); err != nil {
+			c.err = err
+			return c
+		}
+	}
 	conds, err := d.filterConds(q.ctx, q.m, q.m.table)
 	if err != nil {
 		c.err = err

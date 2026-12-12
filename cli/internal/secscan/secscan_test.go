@@ -3,6 +3,7 @@
 package secscan
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -164,10 +165,13 @@ func TestScan(t *testing.T) {
 		"main.go": `package main
 
 import (
+	"context"
 	"net/http"
 	"os"
+	"time"
 
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/web"
 )
 
@@ -183,6 +187,54 @@ func search(c *web.Ctx) error {
 
 func file(w http.ResponseWriter, r *http.Request) {
 	_, _ = os.ReadFile(r.FormValue("name"))
+}
+
+func export(ctx context.Context, reason string) error {
+	_, err := db.Raw[Post](ctx, "SELECT * FROM tasks")
+	//anetos:unfiltered nightly cleanup of every org's tasks
+	_, _ = db.Exec(ctx, "DELETE FROM tasks WHERE done")
+	_, _ = db.Exec(ctx, "DELETE FROM notes") //anetos:unfiltered
+	_, _ = db.Raw[Post](orgs.Unfiltered(ctx, "the export"), "SELECT * FROM tasks JOIN notes ON 1")
+	_ = orgs.Unfiltered(ctx, reason)
+	all := orgs.Unfiltered(ctx, "the counts")
+	_, _ = db.Query[Post](all).Join("JOIN notes ON 1").Count()
+	_, _ = db.Query[Post](ctx).WhereRaw("LOWER(title) = ?", "x").Get()
+	return err
+}
+
+// cleanup: contexts the check must follow, both ways (review108).
+func cleanup(ctx context.Context, admin bool) {
+	if admin {
+		ctx = orgs.Unfiltered(ctx, "admin")
+	}
+	_, _ = db.Raw[Post](ctx, "SELECT * FROM tasks")
+	all := orgs.Unfiltered(ctx, "all")
+	_ = db.Tx(all, func(ctx context.Context) error {
+		_, err := db.Exec(ctx, "DELETE FROM projects")
+		return err
+	})
+	tctx, cancel := context.WithTimeout(all, time.Second)
+	defer cancel()
+	_, _ = db.Raw[Post](tctx, "SELECT * FROM notes")
+	_, _ = db.Query[Post](all).Where(db.SQL("id IN (SELECT 1 FROM tags)")).Get()
+	_, _ = db.Query[Post](ctx).
+		Join("JOIN labels ON 1"). //anetos:unfiltered the labels of every org
+		Get()
+}
+
+// sweep sets its parameter from orgs.Unfiltered before using it.
+func sweep(ctx context.Context) {
+	ctx = orgs.Unfiltered(ctx, "the sweep")
+	_, _ = db.Exec(ctx, "DELETE FROM sweeps")
+}
+
+// chains: a copy taken before Unfiltered, and WithContext after a join
+// (review109).
+func chains(ctx context.Context) {
+	before := ctx
+	ctx = orgs.Unfiltered(ctx, "later")
+	_, _ = db.Raw[Post](before, "SELECT * FROM copies")
+	_, _ = db.Query[Post](orgs.Unfiltered(ctx, "x")).Join("JOIN rewrapped ON 1").WithContext(before).Get()
 }
 
 func main() {}
@@ -206,13 +258,54 @@ func main() {}
 	for _, f := range rep.Findings {
 		got[f.Rule] = f.Severity + " " + f.Where + " " + f.File + ":" + strconv.Itoa(f.Line)
 	}
-	want := map[string]string{"source.sql": "problem main.search main.go:17", "source.secret": "problem config/stripe.yaml config/stripe.yaml:1"}
+	want := map[string]string{"source.sql": "problem main.search main.go:20", "source.secret": "problem config/stripe.yaml config/stripe.yaml:1"}
 	if len(got) != len(want) {
 		t.Errorf("findings: %v", got)
 	}
 	for r, w := range want {
 		if got[r] != w {
 			t.Errorf("%s: %q, want %q", r, got[r], w)
+		}
+	}
+	// SQL written by hand and orgs.Unfiltered calls, for the app's rules.
+	var sites []string
+	for _, st := range rep.Sites {
+		if st.Where != "main.export" {
+			continue
+		}
+		sites = append(sites, fmt.Sprintf("%s %s %s:%d %s %v %v %q %v %v", st.Kind, st.Where, st.File, st.Line, st.Call, st.Tables, st.Constant, st.Reason, st.Marked, st.Unfiltered))
+	}
+	wantSites := []string{
+		`sql main.export main.go:29 db.Raw [tasks] true "" false false`,
+		`sql main.export main.go:31 db.Exec [tasks] true "nightly cleanup of every org's tasks" true false`,
+		`sql main.export main.go:32 db.Exec [notes] true "" true false`,
+		`sql main.export main.go:33 db.Raw [tasks notes] true "" false true`,
+		`unfiltered main.export main.go:33 orgs.Unfiltered [] true "the export" false false`,
+		`unfiltered main.export main.go:34 orgs.Unfiltered [] false "" false false`,
+		`unfiltered main.export main.go:35 orgs.Unfiltered [] true "the counts" false false`,
+		`sql main.export main.go:36 db.Q.Join [notes] true "" false true`,
+	}
+	if !slices.Equal(sites, wantSites) {
+		t.Errorf("sites:\n%s\nwant\n%s", strings.Join(sites, "\n"), strings.Join(wantSites, "\n"))
+	}
+	byTable := map[string]string{}
+	for _, st := range rep.Sites {
+		if (st.Where == "main.cleanup" || st.Where == "main.sweep" || st.Where == "main.chains") && st.Kind == "sql" {
+			byTable[st.Tables[0]] = fmt.Sprintf("%s unfiltered=%v marked=%v line=%d", st.Call, st.Unfiltered, st.Marked, st.Line)
+		}
+	}
+	for table, want := range map[string]string{
+		"tasks":     "db.Raw unfiltered=false marked=false line=46", // a parameter set only in an if
+		"projects":  "db.Exec unfiltered=true marked=false line=49", // db.Tx's function literal
+		"notes":     "db.Raw unfiltered=true marked=false line=54",  // context.WithTimeout
+		"tags":      "db.SQL unfiltered=true marked=false line=55",  // in a Where of an unfiltered query
+		"labels":    "db.Q.Join unfiltered=false marked=true line=57",
+		"sweeps":    "db.Exec unfiltered=true marked=false line=64", // a parameter set first
+		"copies":    "db.Raw unfiltered=false marked=false line=72",
+		"rewrapped": "db.Q.Join unfiltered=false marked=false line=73",
+	} {
+		if byTable[table] != want {
+			t.Errorf("cleanup's SQL on %s: %q, want %q", table, byTable[table], want)
 		}
 	}
 	rep, err = Scan(t.Context(), Options{Dir: dir, Level: Advanced})

@@ -170,6 +170,9 @@ func (a *App) securityCheck(ctx context.Context, level SecurityLevel, ignorePath
 		found = append(found, run()...)
 	}
 	base := a.Context(ctx)
+	if extra.Read {
+		base = securitycheck.WithSites(base, extra.Sites)
+	}
 	for _, c := range checks {
 		safely(c.Name, func() []SecurityFinding {
 			var out []SecurityFinding

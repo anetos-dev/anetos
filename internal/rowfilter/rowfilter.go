@@ -72,12 +72,33 @@ var SetResolver func(d any, r Resolver) error = func(any, Resolver) error {
 	return errors.New("rowfilter: package db isn't linked")
 }
 
+// Guard checks SQL written by hand (Raw, Exec, a query's Join or
+// WhereRaw…) before it runs in a context with filters on, and returns an
+// error to refuse it: package orgs refuses SQL naming an org-owned table,
+// which no filter can cover (design D483).
+type Guard func(ctx context.Context, sql string) error
+
+// SetGuard installs g on database d (a *db.DB), replacing any; nil
+// removes it. Package db sets this function.
+var SetGuard func(d any, g Guard) error = func(any, Guard) error {
+	return errors.New("rowfilter: package db isn't linked")
+}
+
 type unfilteredKey struct{}
 
 // Unfiltered returns ctx in which no filter applies. Package orgs will
 // log why before calling it, and security:check will report its callers.
 func Unfiltered(ctx context.Context) context.Context {
 	return context.WithValue(ctx, unfilteredKey{}, true)
+}
+
+// Filtered returns ctx in which filters apply again, made from one by
+// [Unfiltered]: package orgs's As, In and Each act as their org and user.
+func Filtered(ctx context.Context) context.Context {
+	if !Off(ctx) {
+		return ctx
+	}
+	return context.WithValue(ctx, unfilteredKey{}, false)
 }
 
 // Off reports whether ctx was made by [Unfiltered].

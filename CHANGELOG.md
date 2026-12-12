@@ -113,10 +113,25 @@ All notable changes to this project are documented here. The format follows
   owner can't start or approve a transfer or deletion, and after an
   owner's removal none can start, for `ORGS_CHANGE_TTL`
   (`orgs.ErrOwnersChanged`; not with `ORGS_CHANGE_APPROVAL=false`).
+- Checks for organizations (SC1): SQL written by hand (`db.Raw`,
+  `db.Exec`, a query's `Join`, `WhereRaw`, `db.SQL`, `OrderRaw`,
+  `db.Select`'s terms, `SetRaw`) that names an org-owned
+  table is refused at run time outside `orgs.Unfiltered`
+  (`orgs.ErrRawSQL`). `security:check` reports such SQL in the code
+  (`orgs.raw-sql`) unless the line says why (`//anetos:unfiltered
+  <reason>`) or its context comes from `orgs.Unfiltered`, and lists
+  every `orgs.Unfiltered` call and marked line with its reason
+  (`orgs.unfiltered`, notes). `doctor` checks members against their
+  grants, the orgs' owners and the org-owned tables' `org_id` and
+  unique keys (`orgs`). `source.owner` skips models embedding
+  `orgs.Owned`. `orgs.As`, `In` and `Each` filter again inside
+  `orgs.Unfiltered`.
 
 ### Changed
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind
   `global` (RB1).
+- Migrations run without row filters (SC1): a migration's queries and
+  SQL act on every org's rows.
 - `rbac.GivenTo`, `rbac.Holders` and `g.Scopes` give a resource's scope
   as its chain; `g.Roles`, `g.HasRoleIn`, `g.CanIn`, `rbac.UsersWith`
   count what the user's groups were given (RB1).

@@ -2226,6 +2226,7 @@ pkg anetos.dev/anetos/orgs, var ErrNoUser error
 pkg anetos.dev/anetos/orgs, var ErrNotMember error
 pkg anetos.dev/anetos/orgs, var ErrOwnersChanged error
 pkg anetos.dev/anetos/orgs, var ErrPersonalOrg error
+pkg anetos.dev/anetos/orgs, var ErrRawSQL error
 pkg anetos.dev/anetos/orgs, var ErrSlugMismatch error
 pkg anetos.dev/anetos/orgs, var ErrSlugTaken error
 pkg anetos.dev/anetos/orgs, var ErrTeamOwner error

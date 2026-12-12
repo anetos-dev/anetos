@@ -292,6 +292,11 @@ var (
 	// ErrSlugMismatch is returned when the slug typed to confirm a
 	// transfer or a deletion isn't the org's (422).
 	ErrSlugMismatch error = &statusError{"orgs: the slug typed isn't the org's", http.StatusUnprocessableEntity}
+	// ErrRawSQL is returned for SQL written by hand (db.Raw, db.Exec, a
+	// query's Join or WhereRaw…) that names an org-owned table, outside
+	// [Unfiltered]: the row filters can't cover it (500, a programming
+	// error).
+	ErrRawSQL error = &statusError{"orgs: SQL written by hand names an org-owned table", http.StatusInternalServerError}
 	// ErrOwnersChanged is returned for a transfer or a deletion started
 	// within ORGS_CHANGE_TTL of an owner's removal by someone else, or
 	// approved by an owner of less than ORGS_CHANGE_TTL: owners are told

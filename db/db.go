@@ -19,6 +19,7 @@ import (
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/config"
 	"anetos.dev/anetos/internal/netaddr"
+	"anetos.dev/anetos/internal/rowfilter"
 	"anetos.dev/anetos/internal/secret"
 )
 
@@ -358,7 +359,8 @@ type DB struct {
 	watches  map[string][]watch // Watch: table → watchers
 	watching atomic.Bool        // any watcher at all
 
-	filter atomic.Pointer[filterState] // row filters (filter.go)
+	filter atomic.Pointer[filterState]     // row filters (filter.go)
+	guard  atomic.Pointer[rowfilter.Guard] // checks SQL written by hand (filter.go)
 }
 
 // Option configures a [DB] created with [Open] or [New].

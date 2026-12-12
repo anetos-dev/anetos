@@ -15,6 +15,7 @@ import (
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/internal/rowfilter"
+	"anetos.dev/anetos/internal/sqlscan"
 )
 
 // model is an org-owned model listed with Own.
@@ -82,7 +83,58 @@ func (o *Orgs) Own(models ...any) error {
 	if err := rowfilter.SetResolver(o.db, o.resolve); err != nil {
 		errs = append(errs, err)
 	}
+	if err := rowfilter.SetGuard(o.db, o.guard); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
+}
+
+// guard refuses SQL written by hand (db.Raw, db.Exec, a query's Join,
+// WhereRaw and db.SQL conditions, OrderRaw, Select's terms, SetRaw) that
+// names an org-owned table, outside [Unfiltered]: no filter can cover it
+// (D483). Package sqlscan reads where it names one, as the database
+// reads the SQL.
+func (o *Orgs) guard(_ context.Context, sql string) error {
+	tables := o.sqlTables(sql)
+	if len(tables) == 0 {
+		return nil
+	}
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	for _, t := range tables {
+		if m := o.tables[tableKey(t)]; m != nil {
+			return fmt.Errorf("%w: %q names %s, which no row filter can cover: use the query builder (db.Query, WhereHas), "+
+				"or orgs.Unfiltered(ctx, reason) and filter by org_id yourself", ErrRawSQL, snippet(sql), m.table)
+		}
+	}
+	return nil
+}
+
+// sqlTables returns the tables sql names, read as the database reads
+// it; kept for the next time (the framework's SQL and most apps' is
+// constant), up to sqlCacheSize statements.
+func (o *Orgs) sqlTables(sql string) []string {
+	if v, ok := o.sqlCache.Load(sql); ok {
+		return v.([]string)
+	}
+	tables := sqlscan.TablesIn(o.db.Dialect().Name(), sql)
+	if len(sql) <= 4096 && o.sqlCached.Add(1) <= sqlCacheSize {
+		o.sqlCache.Store(sql, tables)
+	}
+	return tables
+}
+
+// sqlCacheSize is how many statements sqlTables keeps.
+const sqlCacheSize = 4096
+
+// snippet is the start of sql for an error message: one line, at most
+// 80 characters.
+func snippet(sql string) string {
+	sql = strings.Join(strings.Fields(sql), " ")
+	if r := []rune(sql); len(r) > 80 {
+		return string(r[:77]) + "..."
+	}
+	return sql
 }
 
 // tableKey is a table's name as the filters look it up: in lowercase,

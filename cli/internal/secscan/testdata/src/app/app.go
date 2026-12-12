@@ -19,6 +19,7 @@ import (
 
 	"anetos.dev/anetos/auth"
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/web"
 	"github.com/a-h/templ"
 )
@@ -114,6 +115,20 @@ func session() {
 func (h *Posts) Show(c *web.Ctx) error {
 	id, _ := strconv.ParseInt(c.Param("id"), 10, 64)
 	_, _ = db.Find[Post](c.Request().Context(), id) // want `source.owner warning`
+	return nil
+}
+
+// Task is org-owned: the org filters check access to it.
+type Task struct {
+	orgs.Owned
+	Title string
+}
+
+type taskRow struct{ Task }
+
+func (h *Posts) ShowTask(c *web.Ctx) error {
+	_, _ = db.Find[Task](c.Request().Context(), c.Param("id"))
+	_, _ = db.Find[*taskRow](c.Request().Context(), c.Param("id"))
 	return nil
 }
 

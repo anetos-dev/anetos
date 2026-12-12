@@ -42,6 +42,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"anetos.dev/anetos"
@@ -221,6 +222,8 @@ type Orgs struct {
 	mu         sync.RWMutex
 	models     map[reflect.Type]*model // Own
 	tables     map[string]*model
+	sqlCache   sync.Map                                                             // SQL written by hand → the tables it names (guard)
+	sqlCached  atomic.Int64                                                         // how many sqlCache holds
 	users      Users                                                                // SetUsers
 	contacts   Contacts                                                             // SetContacts
 	inviteMail func(ctx context.Context, m InvitationMail) (mailer.Mailable, error) // SetInvitationMail
@@ -290,6 +293,7 @@ func New(app *anetos.App) (*Orgs, error) {
 		return nil, err
 	}
 	app.Use(scheduler{o}) // schedule.New may come later
+	o.addChecks(app)
 	app.AddContextValue(orgsKey{}, o)
 	anetos.Provide(app, o)
 	return o, nil

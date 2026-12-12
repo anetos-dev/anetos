@@ -47,7 +47,8 @@ const (
 type stOProject struct {
 	ID int64 `db:"id,pk"`
 	orgs.Owned
-	Name string `db:"name"`
+	Name  string    `db:"name"`
+	Tasks []stOTask `rel:"has_many,fk=project_id"` // for WhereHas (orgsql.go)
 }
 
 func (stOProject) TableName() string { return "st_o_projects" }
@@ -122,6 +123,7 @@ func testOrgs(t *testing.T, ctx context.Context) {
 				t.ID()
 				orgs.OwnedColumns(t)
 				t.String("name", 50)
+				t.String("code", 20).Nullable() // for doctor's unique keys (orgchecks.go)
 			}),
 			// A project's tag: a foreign key between owned tables, without
 			// a cascade, which the purge must delete in order.
@@ -512,6 +514,12 @@ func testOrgs(t *testing.T, ctx context.Context) {
 
 	// Invitations.
 	testOrgInvitations(t, ctx, o, acme, globex)
+
+	// SQL written by hand on owned tables.
+	testOrgRawSQL(t, ctx, acme)
+
+	// The doctor check and the security check's rules.
+	testOrgChecks(t, ctx, app, acme)
 
 	// Transfers, deletion, deleting users.
 	testOrgChanges(t, ctx, app, o)

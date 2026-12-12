@@ -53,7 +53,8 @@ func Current(ctx context.Context) (*Org, bool) {
 // seeders, tests, commands and code outside requests. The user's grants
 // decide what they see; [As] checks nothing else. In a request logged in
 // with an API token limited to a resource ([LimitTo]), or in work it
-// started, the limit stays.
+// started, the limit stays. From a context of [Unfiltered], the filters
+// apply again.
 func As(ctx context.Context, org *Org, userID string) context.Context {
 	st := &state{org: org, user: userID}
 	if cur := stateOf(ctx); cur != nil {
@@ -62,14 +63,15 @@ func As(ctx context.Context, org *Org, userID string) context.Context {
 	if tok, ok := auth.CurrentToken(ctx); ok && tok.LimitedTo != "" {
 		st.limit = tok.LimitedTo
 	}
-	return context.WithValue(ctx, stateKey{}, st)
+	return context.WithValue(rowfilter.Filtered(ctx), stateKey{}, st) // filtered, even from an Unfiltered context
 }
 
 // Each calls fn with ctx in each org in turn, by ID (deleted ones left
 // out), for scheduled tasks
 // and commands that act on every org: in fn, package db shows the org's
-// rows, every one of them (there is no user to limit what's visible).
-// It stops at fn's first error.
+// rows, every one of them (there is no user to limit what's visible),
+// filtered even when ctx comes from [Unfiltered]. It stops at fn's
+// first error.
 func Each(ctx context.Context, fn func(ctx context.Context, org *Org) error) error {
 	var after int64
 	for {
@@ -79,7 +81,7 @@ func Each(ctx context.Context, fn func(ctx context.Context, org *Org) error) err
 		}
 		for i := range batch {
 			org := batch[i]
-			if err := fn(context.WithValue(ctx, stateKey{}, &state{org: &org, each: true}), &org); err != nil {
+			if err := fn(context.WithValue(rowfilter.Filtered(ctx), stateKey{}, &state{org: &org, each: true}), &org); err != nil {
 				return err
 			}
 			after = org.ID
@@ -94,14 +96,18 @@ func Each(ctx context.Context, fn func(ctx context.Context, org *Org) error) err
 // org, as [Each] does. For seeders, factories, tests and commands that
 // act on one org's data as a whole. Like [Each] and [Unfiltered], it
 // lifts the limit of a limited API token ([LimitTo]): call it only where
-// the app means to.
+// the app means to. From a context of [Unfiltered], the filters apply
+// again.
 func In(ctx context.Context, org *Org) context.Context {
-	return context.WithValue(ctx, stateKey{}, &state{org: org, each: true})
+	return context.WithValue(rowfilter.Filtered(ctx), stateKey{}, &state{org: org, each: true})
 }
 
 // Unfiltered returns ctx in which package db filters no org-owned model:
-// every org's rows, as for upkeep across orgs. It logs reason and the
-// caller's place, which security:check lists; reason is required.
+// every org's rows, as for upkeep across orgs. SQL written by hand may
+// name org-owned tables in it ([ErrRawSQL] otherwise). It logs reason
+// and the caller's place; security:check lists each call (rule
+// orgs.unfiltered), so write reason as a constant string; it is
+// required.
 //
 //	ctx = orgs.Unfiltered(ctx, "nightly billing run")
 func Unfiltered(ctx context.Context, reason string) context.Context {

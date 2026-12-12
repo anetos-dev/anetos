@@ -445,8 +445,78 @@ named like a check (`CanEdit`, `authorizeOwner`, `postPolicy`), and no
 comparison of an owner field (`note.UserID != user.ID`). Getting the
 current user isn't a check. Any logged-in user can open any record by
 changing the ID. Fine when every user may see every record, as `make:crud`'s
-handlers assume. **Fix:** check access, or scope the query to
-the user. Warning; A01:2025.
+handlers assume. A model embedding `orgs.Owned` isn't reported: the
+org filters already let only those who may see a record load it.
+**Fix:** check access, or scope the query to the user. Warning;
+A01:2025.
+
+### `orgs.raw-sql`
+
+Since v0.8, in apps with organizations (package `orgs`). SQL written by
+hand that names an org-owned table (one listed with `o.Own`): `db.Raw`,
+`db.Exec`, `db.SQL`, `db.OrderRaw`, `WhereRaw`, `Join`, `db.Select`'s
+terms, `SetRaw`, or `database/sql`'s methods, with SQL written as a
+constant. The org filters cover every query the query builder makes,
+but not SQL written by hand: such a statement reads or writes every
+org's rows. Package `db` refuses it at run time too (`orgs.ErrRawSQL`)
+outside `orgs.Unfiltered`, so this finding is what a test would hit,
+found before it runs; SQL run through `database/sql` directly (`d.SQL()`)
+bypasses package `db`, and this rule is its only check. Migrations
+aren't checked: they act on whole tables, and run without the
+filters.
+
+**Fix:** use the query builder (`db.Query`, `WhereHas`), which the
+filters cover. For work that must act on every org (a nightly cleanup,
+an export), run it in `orgs.Unfiltered(ctx, reason)`, filter by
+`org_id` yourself where it matters, and say why on the line, or the
+line above:
+
+```go
+// illustrative: purgeDone's caller passes a context from orgs.Unfiltered
+func purgeDone(ctx context.Context, cutoff time.Time) error {
+	//anetos:unfiltered nightly cleanup of every org's finished tasks
+	_, err := db.Exec(ctx, "DELETE FROM tasks WHERE done AND updated_at < ?", cutoff)
+	return err
+}
+```
+
+SQL whose context comes from `orgs.Unfiltered` in the same function
+needs no mark: the call gives the reason. That is a context passed
+straight (`db.Raw[T](orgs.Unfiltered(ctx, reason), …)`), a variable
+declared in the function and set only from it (or from a
+`context.With…` of it), the context of a function literal given to a
+call with one (`db.Tx(ctx, func(ctx context.Context) error {…})`), and
+a migration's (`s.Context()`). A function's parameter isn't, since its
+caller's context could be anything, unless the function sets it first
+(`ctx = orgs.Unfiltered(ctx, reason)` in its body, not under an `if`). A mark is read on any line of the
+call, or alone on the line above it. A mark without a reason is still
+a problem.
+Problem; A01:2025.
+
+The tool reads SQL written as a constant (a literal, a `const`, or
+constants joined with `+`); SQL built at run time is caught by the
+run-time refusal. It finds tables where SQL names them: every table of
+a `FROM`, `USING` or `UPDATE` clause (its list, its joins, tables in
+parentheses), and those after `JOIN`, `INTO`, `INSERT`, `REPLACE`,
+`TRUNCATE`, `COPY`, `HANDLER` and `TABLE`, reading strings and
+comments as the database does (the run-time refusal as the app's
+database, MySQL in its default mode and with `ANSI_QUOTES` and
+`NO_BACKSLASH_ESCAPES`; this check as all three), and the SQL a string
+runs (`PREPARE … FROM '…'`, `DO $$…$$`, `query_to_xml('…')`). A column
+named after one of those keywords (`EXTRACT(DAY FROM due)`), or listed
+in a join's `USING (…)`, is taken for a table. Both checks catch
+mistakes in the app's own SQL; neither is a sandbox for SQL from
+elsewhere, which `source.sql` keeps out.
+
+### `orgs.unfiltered`
+
+Since v0.8. Each place that steps outside the org filters, with its
+reason: every `orgs.Unfiltered(ctx, reason)` call, and every line of
+SQL on an org-owned table marked `//anetos:unfiltered <reason>`. Notes,
+at every level, so a review sees them all: they fail nothing. A reason
+that isn't a constant string (a variable) is a warning, since the
+report can't show it. **Fix:** nothing, if the reason holds; write it
+as a constant. A01:2025.
 
 ### `dependency.vuln`
 
@@ -540,6 +610,12 @@ and make renewing automatic. Warning; A04:2025.
 
 - `check.<name>`: a finding of a doctor check marked `Security: true`
   (an app's or a plugin's), with its severity; A02:2025 unless it says.
+  Package `orgs`'s is `check.orgs` (since v0.8): grants or teams in an
+  org without a seat (problem: a member nobody sees in the list), seats
+  without grants (warning), orgs without an owner (problem), org-owned
+  tables without `org_id` (problem), and unique keys of org-owned
+  tables that leave `org_id` out (warning: one org's value keeps the
+  others from using it, and tells them it exists).
 - `check.panic`: a check or a rule panicked, so it didn't check
   anything. Problem.
 - `ignore.expired`, `ignore.unused`: an entry of the ignore file that
@@ -569,7 +645,7 @@ and a doctor check marked `Security: true` has its findings in the
 report too (as `check.<name>`). A rule's `Level` is
 `anetos.SecurityBasic` (the default) or `anetos.SecurityAdvanced`. Name
 your rules after your app or plugin (`billing.…`): `route.`, `setting.`,
-`source.`, `dependency.`, `live.`, `check.` and `ignore.` are the framework's.
+`source.`, `dependency.`, `live.`, `orgs.`, `check.` and `ignore.` are the framework's.
 See the [CLI reference](../reference/cli.md#app-binary-commands).
 
 ## How it works
@@ -578,7 +654,10 @@ The tool builds the app, loads the project's packages (not their
 tests) with their types, and runs its rules about the code, as an
 analyzer on each function; it searches the project's files for
 secrets, and runs govulncheck. It writes what it found to a file, which
-the app's `security:check` reads (`--findings`). The app's command boots the app, as other commands do, then runs the
+the app's `security:check` reads (`--findings`), with the places only
+the app can judge: SQL written by hand with the tables it names, and
+`orgs.Unfiltered` calls, which the `orgs.*` rules compare with the
+tables the app lists as org-owned. The app's command boots the app, as other commands do, then runs the
 doctor's checks and keeps their findings about security (those with a
 rule), and runs the security rules: web's about routes read
 `route:list`'s information, each middleware by name

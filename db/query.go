@@ -104,7 +104,9 @@ func (q *Q[T]) WhereRaw(sql string, args ...any) *Q[T] { return q.Where(SQL(sql,
 //	q.Join("JOIN users ON users.id = posts.author_id").Where(db.C("users.active").Eq(true))
 //
 // The query still selects only T's columns; qualify column names that
-// exist in both tables.
+// exist in both tables. No row filter applies to the joined table: in an
+// app with organizations, a join naming an org-owned table is refused
+// (orgs.ErrRawSQL) outside orgs.Unfiltered; use [Q.WhereHas].
 func (q *Q[T]) Join(sql string, args ...any) *Q[T] {
 	c := q.clone()
 	c.joins = append(c.joins, SQL(sql, args...))
@@ -601,6 +603,9 @@ func (q *Q[T]) update(op Op, assignments []Assignment) (int64, error) {
 		cols[i] = col
 	}
 	if err := q.checkAssignments(cols); err != nil {
+		return 0, err
+	}
+	if err := q.guardAssignments(assignments); err != nil {
 		return 0, err
 	}
 	if q.m.updatedAt >= 0 {

@@ -3495,6 +3495,50 @@ change, err = orgs.StartDeletion(c, org, in.Slug)         // nil change: deleted
   `ORGS_CHANGE_APPROVAL=false`, which has no approval to bypass. Code
   without an acting user (seeders, commands) is unchanged (D482).
 
+**Checks** (SC1, D483–D488; Samiul's choices):
+
+- **SQL written by hand is refused at run time** when it names an
+  org-owned table, outside `orgs.Unfiltered`: `db.Raw`, `db.Exec`, and a
+  query's own SQL (`Join`, `WhereRaw` and `db.SQL` conditions at any
+  depth, `OrderRaw`, `db.Select`'s terms, `SetRaw`), with or without a
+  current org (`orgs.ErrRawSQL`). `orgs` installs a guard with its
+  resolver (`rowfilter.Guard`); `internal/sqlscan` finds the tables
+  where SQL names them: every table reference of a `FROM`, `USING` or
+  `UPDATE` clause (its list, joins, parentheses), and the table after
+  `JOIN`, `INTO`, `INSERT`/`REPLACE` (MySQL's `INTO` is optional),
+  `TRUNCATE`, `COPY` and the statement `TABLE`, reading strings,
+  comments and quotes as the app's database does (MySQL's `/*! … */`,
+  `-- ` and `#`; Postgres's dollar quotes and `E''`; SQLite's
+  brackets). The results are kept per statement (4,096 of them). DDL
+  (`CREATE`, `ALTER`, `DROP`) names no table there. A column named
+  after a keyword (`EXTRACT(DAY FROM due)`) is taken for a table: a
+  refusal names it. Strings that are SQL are read too (`PREPARE … FROM
+  '…'`, `DO $$…$$`, `EXECUTE '…'`, Postgres's `*_to_xml` and `dblink`
+  functions), and MySQL also with `ANSI_QUOTES` and
+  `NO_BACKSLASH_ESCAPES`. It catches mistakes in the app's SQL, not
+  SQL written to get past it. Migrations run without filters, so the
+  guard too; seeders keep them (`orgs.In`) (D483).
+- `orgs.As`, `In` and `Each` filter again, even from a context of
+  `orgs.Unfiltered` (D488).
+- **The static check** (D429): the tool's analyzer records each SQL
+  sink whose SQL is constant, with the tables it names, its line's mark
+  (`//anetos:unfiltered <reason>`, on the line or alone on the line
+  above) and whether its context comes from `orgs.Unfiltered` in the
+  function, and each `orgs.Unfiltered` call with its reason; it passes
+  them to the app in the findings file (`sites`, internal). The app's
+  `orgs.raw-sql` rule compares them with `o.OwnedTables()`: unmarked SQL
+  on an owned table is a problem (D484).
+- **Escape hatches are notes at every level** (`orgs.unfiltered`): each
+  `orgs.Unfiltered` call and each marked line on an owned table, with
+  its reason; a reason that isn't a constant is a warning (D485).
+- **doctor's `orgs` check** (booted, security): grants or team
+  memberships in a live org without a seat (problem), seats without
+  either (warning), live orgs without an owner (problem), owned tables
+  without `org_id` (problem), unique keys of owned tables without
+  `org_id`, primary keys apart (warning, D448) (D486).
+- `source.owner` skips models embedding `orgs.Owned`: the filters check
+  access (D487).
+
 **Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
 "team" now means a group in an org); `examples/orgs` shows orgs, teams,
 projects and tasks.
@@ -3906,7 +3950,10 @@ Secure by default, opt-out only when you mean it. Reviewed in M7
   check the running site (headers, cookies, TLS, HTTPS, exposed files,
   stack traces; advanced: CORS, `TRACE`, versions, expiry), only on
   `APP_URL`'s host or localhost unless allowed (SC1c, D330). The report
-  says a clean result isn't a secure app.
+  says a clean result isn't a secure app. With organizations (v0.8), the
+  tool also passes the app the SQL written by hand it found and the
+  `orgs.Unfiltered` calls, which the `orgs.raw-sql` and
+  `orgs.unfiltered` rules judge with the owned tables (D484, D485).
 - govulncheck in CI on the minimum and latest Go releases, each at its
   latest patch (go.mod's `go 1.26.0` would report the standard
   library's advisories fixed since, which a user who updates Go doesn't
@@ -4549,6 +4596,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D480 | `orgs` emails each step (`orgs.Notice`: transfer started, offered, approved, accepted, confirmed, canceled, completed; deletion started, canceled; org deleted, restored), from the framework's catalog in the actor's language, to the owners and admins, a transfer's recipient where they take part, every member of a deleted org (not those deleted with their only member); the owners and the user when an owner is added or removed (D482); `SetNoticeMail` replaces them; sent after the transaction commits (`db.AfterCommit`); a failure is logged and the step stands | Accepted (Samiul's choice: orgs, replaceable) | Everyone concerned hears of each step, as D435 asks, without the app writing thirteen mailables |
 | D481 | `RemoveUser` locks the user's orgs by ID, deletes their personal org (purged at the next run) and the orgs where they are the only member (restorable for the grace, by staff with `orgs:restore --owner=…`), ends the changes they take part in, and still refuses the last owner of an org with others (`ErrLastOwner`) | Accepted (Samiul's choice: sole orgs deleted with the user) | Deleting an account doesn't leave orgs no one can reach, nor take away others' org |
 | D482 | Changing another user's owner role (adding: `Assign`, `Sync`, an invitation; taking it away: `Unassign`, `Sync`, `RemoveMember`) needs the acting user's `auth.Reauthenticate` in the request (refused through `orgs.As`; leaving needs none; code without an acting user unchanged) and emails every owner and the user (`owner_added`, `owner_removed`; not when the user is the only owner); an owner who joined an org that had one (`org_members.owner_since`) can neither start nor approve a change for `ORGS_CHANGE_TTL`, and an approval needs its starter settled too; taking another's owner role away (`orgs.owner_removed_at`) stops transfers and deletions from starting for as long (until the removed owner's `owner_since` plus the TTL if that is sooner) (`orgs.ErrOwnersChanged`, 409); off with `ORGS_CHANGE_APPROVAL=false` | Accepted (Samiul's choice: proof, cooldown, emails) | Review: an owner could demote the others, or add an accomplice owner, and then transfer or delete without a real approval; now the others are told and have `ORGS_CHANGE_TTL` to act |
+| D483 | SQL written by hand (`db.Raw`, `db.Exec`, a query's `Join`, `WhereRaw`/`db.SQL` conditions, `OrderRaw`, `db.Select`'s terms, `SetRaw`) that names an org-owned table is refused before it runs, outside `orgs.Unfiltered` (`orgs.ErrRawSQL`, 500): `orgs` installs a `rowfilter.Guard` with its resolver, and `internal/sqlscan` finds the table references of `FROM`, `USING` and `UPDATE` clauses and the tables after `JOIN`, `INTO`, `INSERT`, `REPLACE`, `TRUNCATE`, `COPY` and `TABLE`, read as the app's database reads SQL (the static check reads it as all three); migrations run without filters or the guard, seeders with them | Accepted | Samiul's choice (2026-12-12): the static check only reads constant SQL in the app's code; the refusal catches SQL built at run time and in dependencies, and fails in tests. A column named after a keyword (`FROM due`) is taken for a table, and the error names it |
+| D484 | The tool records the constant SQL of each SQL sink (the tables it names), its line's `//anetos:unfiltered <reason>` mark (on the line, or alone on the line above), whether its context is `orgs.Unfiltered`'s in the function (passed straight, or a variable set only from it), and each `orgs.Unfiltered` call, and passes them to the app (`securitycheck.Site`, internal); the app's `orgs.raw-sql` rule reports unmarked SQL on an owned table as a problem; migrations' SQL isn't recorded | Accepted | Only the app knows which tables are owned (`o.Own`); the tool knows the code. D429's mark stays; a context from `orgs.Unfiltered` gives its own reason |
+| D485 | `orgs.unfiltered` lists each `orgs.Unfiltered` call and each marked line of SQL on an owned table, with the reason, as notes at every level; a reason that isn't a constant is a warning | Accepted | Samiul's choice (2026-12-12): every escape hatch shows in every report (the exit criterion) without failing it |
+| D486 | doctor's `orgs` check (booted; its findings in security:check as `check.orgs`): grants or teams in a live org without a seat (problem), seats without grants or teams (warning), live orgs without an owner (problem), owned tables without `org_id` (problem), unique keys of owned tables without `org_id`, primary keys apart (warning) | Accepted | Samiul's choice (2026-12-12): seats, grants and schema; a deleted org's rows wait for the purge and aren't checked |
+| D487 | `source.owner` doesn't report a `Find` of a model embedding `orgs.Owned` | Accepted | The org filters let only those who may see a record load it |
+| D488 | `orgs.As`, `In` and `Each` turn the filters back on in a context of `orgs.Unfiltered` (`rowfilter.Filtered`) | Accepted | Review: acting as a user or an org inside unfiltered upkeep saw every org's rows |
 
 ---
 
@@ -4700,3 +4753,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | TK1 (API tokens limited to a resource) designed and built: D465–D468 (Samiul's choices: a resource only, none of the org's own data, deleted when the member leaves) |
 | 2026-12-12 | OR2 (invitations) designed and built: D469–D474 (Samiul's choices: orgs sends the email, replaceable; the invitee's endpoints; an `orgs.invite` permission; the list by verified address) |
 | 2026-12-12 | OR3 (transfer and deletion) designed and built: D475–D482 (Samiul's choices: proof in the step's own request, orgs sends the emails, sole orgs deleted with their user; after the review, proof, cooldown and emails for changes of owners) |
+| 2026-12-12 | SC1 (checks for organizations) designed and built: D483–D488 (Samiul's choices: refuse SQL on owned tables at run time too, doctor checks seats, grants and schema, escape hatches as notes) |

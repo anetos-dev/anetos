@@ -31,6 +31,7 @@ const (
 	webPkg     = "anetos.dev/anetos/web"
 	dbPkg      = "anetos.dev/anetos/db"
 	migratePkg = "anetos.dev/anetos/db/migrate"
+	orgsPkg    = "anetos.dev/anetos/orgs"
 	templPkg   = "github.com/a-h/templ"
 )
 

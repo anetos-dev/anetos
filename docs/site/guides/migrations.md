@@ -199,6 +199,13 @@ usual way to change a column safe: create the new table, copy the rows,
 drop the old table, rename the new one. The drop doesn't cascade to the
 tables that reference it.
 
+In an app with organizations (package `orgs`), migrations run without
+the org filters (since v0.8): a migration's queries and SQL read and
+write every org's rows, as a data migration must. A row a migration
+creates in an org-owned table gets the `OrgID` the migration sets, none
+from a current org. Seeders run with the filters: give them an org with
+`orgs.In`.
+
 Migrations are Go code compiled into the binary, so a deploy ships exactly
 the migrations its code expects, and no migration files need to be copied
 to the server.

@@ -24,9 +24,16 @@ import (
 // Write parameters as ? on every database (?? for a literal ?), or as
 // :name with a single [Named] argument. Native placeholders ($1) also work
 // when the query has no ?.
+//
+// No row filter applies to SQL written by hand: in an app with
+// organizations, SQL that names an org-owned table is refused
+// (orgs.ErrRawSQL) unless the context comes from orgs.Unfiltered.
 func Raw[T any](ctx context.Context, query string, args ...any) ([]T, error) {
 	d, c, err := handle(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.guardSQL(ctx, query); err != nil {
 		return nil, err
 	}
 	q, a, err := rebind(d.dialect, query, args)
@@ -51,10 +58,13 @@ func RawFirst[T any](ctx context.Context, query string, args ...any) (T, error) 
 }
 
 // Exec runs a SQL statement that returns no rows, with the same parameter
-// forms as [Raw].
+// forms, and the same refusal of org-owned tables, as [Raw].
 func Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	d, c, err := handle(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.guardSQL(ctx, query); err != nil {
 		return nil, err
 	}
 	q, a, err := rebind(d.dialect, query, args)

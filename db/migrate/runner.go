@@ -21,6 +21,7 @@ import (
 	"anetos.dev/anetos/cmd"
 	"anetos.dev/anetos/config"
 	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/internal/rowfilter"
 	"anetos.dev/anetos/supervisor"
 )
 
@@ -375,8 +376,11 @@ func (r *Runner) up(ctx context.Context) ([]Result, error) {
 }
 
 // apply runs one migration up or down and updates its record, in a
-// transaction where the database supports transactional DDL.
+// transaction where the database supports transactional DDL. Migrations
+// act on whole tables: they run without row filters (package orgs's), so
+// a data migration reads and writes every org's rows (D483).
 func (r *Runner) apply(ctx context.Context, e entry, up bool, batch int) error {
+	ctx = rowfilter.Unfiltered(ctx)
 	work := func(ctx context.Context) error {
 		s := &Schema{ctx: ctx, d: r.d, dialect: r.dialect}
 		if up {
