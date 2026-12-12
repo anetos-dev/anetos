@@ -121,6 +121,55 @@ type StaffEntered struct {
 	UserID string
 }
 
+// InvitationCreated is emitted when someone is invited into an org, an
+// earlier invitation of their address replaced (orgs.invitation_created).
+type InvitationCreated struct {
+	// Org is the org.
+	Org Org
+	// Invitation is the invitation (its token isn't in it).
+	Invitation Invitation
+}
+
+// InvitationAccepted is emitted when an invitation is accepted
+// (orgs.invitation_accepted), with the seat and grants it gave.
+type InvitationAccepted struct {
+	// Org is the org.
+	Org Org
+	// Invitation is the invitation, now used up.
+	Invitation Invitation
+	// UserID is the user who accepted it.
+	UserID string
+}
+
+// InvitationResent is emitted when an invitation gets a new token and
+// its email again (orgs.invitation_resent).
+type InvitationResent struct {
+	// Org is the org.
+	Org Org
+	// Invitation is the invitation, with its new expiry.
+	Invitation Invitation
+	// By is who resent it.
+	By string
+}
+
+// InvitationDeclined is emitted when an invitation is declined
+// (orgs.invitation_declined).
+type InvitationDeclined struct {
+	// Org is the org.
+	Org Org
+	// Invitation is the invitation, now deleted.
+	Invitation Invitation
+}
+
+// InvitationRevoked is emitted when an invitation is revoked
+// (orgs.invitation_revoked).
+type InvitationRevoked struct {
+	// Org is the org.
+	Org Org
+	// Invitation is the invitation, now deleted.
+	Invitation Invitation
+}
+
 // notify writes what happened to the audit log, if the app has one, and
 // emits e, if the app has an event bus.
 func (o *Orgs) notify(ctx context.Context, org *Org, action string, props map[string]any, e any) error {

@@ -442,6 +442,9 @@ Read by `orgs.New` into `orgs.Config`. Since v0.8.
 | `ORGS_PATH_PREFIX` | string | `orgs` | The first segment of an org's paths with the path strategy (`w`, `workspaces`): lowercase letters, digits and hyphens, a letter first |
 | `ORGS_RESERVED_SLUGS` | list | empty | Words no org may take as its slug, comma-separated, besides the package's own (`admin`, `api`, `www`, `new`, `settings`, …) |
 | `ORGS_PERSONAL` | bool | `true` | Whether users have a personal org: `orgs.CreatePersonal`, which the app calls when a user registers, does nothing when it's `false` |
+| `ORGS_INVITE_TTL` | duration | `168h` | How long an invitation into an org can be accepted (`orgs.Invite`): 1h to 720h |
+| `ORGS_INVITE_URL` | string | `/invitations#{token}` | The app's page an invitation's email links to, with `{token}` once: a path on `APP_URL`, or an absolute URL for an SPA on another origin. Keep the token after `#`, which browsers don't send: in the path or the query it reaches the access log and referrers |
+| `ORGS_INVITE_ANY_EMAIL` | bool | `false` | Whether any logged-in user may accept an invitation with its link, not only one whose verified email address is the invited one |
 
 ## Admin
 

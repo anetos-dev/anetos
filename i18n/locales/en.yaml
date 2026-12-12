@@ -115,6 +115,15 @@ auth:
 ai:
   usage_limit: "You've reached your AI usage limit. Try again in {wait}."
 
+orgs:
+  invitation:
+    subject: "You're invited to join {org}"
+    invited_by: "{inviter} invited you to join {org}."
+    invited: "You're invited to join {org}."
+    action: "Accept the invitation"
+    expires: "The invitation expires on {date}."
+    ignore: "If you didn't expect it, you can ignore this email."
+
 # Formats (CLDR): names and patterns for i18n.Date, Time, DateTime,
 # Format and Currency. A language's catalog brings its own.
 format:

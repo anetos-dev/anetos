@@ -73,6 +73,25 @@ All notable changes to this project are documented here. The format follows
   and is deleted when its user leaves the org or the resource is removed
   (`auth.RevokeTokensIn`). auth's second migration adds
   `api_tokens.limited_to`; the admin shows each token's limit.
+- Invitations into an org (OR2): `orgs.Invite` gives one target (roles
+  on the org or a resource, or a team) to an address, by holders of the
+  new `orgs.invite` permission (`orgs.InviteMembers`) who could give it
+  themselves, checked again at acceptance; a single-use token in the
+  email's link, stored as a hash (`ORGS_INVITE_TTL`, `ORGS_INVITE_URL`);
+  accepted by a logged-in user whose verified address is the invited one
+  (`orgs.AcceptInvitation`, `AcceptInvitationByID`,
+  `ORGS_INVITE_ANY_EMAIL`), declined with the link
+  (`orgs.DeclineInvitation`); `orgs.LookupInvitation`,
+  `orgs.InvitationsFor`, `orgs.InvitedEmail`, `ResendInvitation`,
+  `RevokeInvitation`, `Invitations`, `PruneInvitations` and
+  `orgs:invitations:prune`; the users' addresses from `o.SetContacts`
+  (with it, creating an org needs a verified address); the email
+  (`orgs.InvitationMail`, translated), replaceable with
+  `o.SetInvitationMail`; the invitee's JSON endpoints
+  (`o.InvitationRoutes`); events `orgs.InvitationCreated`,
+  `InvitationResent`, `InvitationAccepted`, `InvitationDeclined`,
+  `InvitationRevoked`, and
+  audit entries. rbac: `g.AuthorizeRole`, `g.AuthorizeGroup`.
 
 ### Changed
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind

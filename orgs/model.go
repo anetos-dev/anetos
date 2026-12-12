@@ -75,7 +75,8 @@ var (
 )
 
 // Migrations returns the migrations creating the package's tables (orgs,
-// org_members), for migrate.New. They need rbac's ([rbac.Migrations]).
+// org_members, org_invitations), for migrate.New. They need rbac's
+// ([rbac.Migrations]).
 func Migrations() *migrate.Set {
 	s := migrate.NewSet("orgs")
 	s.AddFunc("2026_12_12_000100_create_orgs_tables",
@@ -125,6 +126,32 @@ func Migrations() *migrate.Set {
 			t.DropColumn("personal_for")
 		})
 	})
+	s.AddFunc("2026_12_12_000300_create_org_invitations_table", func(s *migrate.Schema) error {
+		if err := s.Create("org_invitations", func(t *migrate.Table) {
+			t.ID()
+			t.ForeignID("org_id").References("orgs").CascadeOnDelete()
+			t.String("email", 254)
+			t.String("email_key", 254)
+			t.String("scope", 100).Default("")
+			t.JSON("roles")
+			t.ForeignID("team_id").Nullable().References("rbac_groups").CascadeOnDelete()
+			t.String("invited_by", 100)
+			t.String("token_hash", 64).Unique()
+			t.Timestamp("expires_at")
+			t.Timestamps()
+			t.Unique("org_id", "email_key")
+			t.Index("email_key")
+			t.Index("expires_at")
+		}); err != nil {
+			return err
+		}
+		if s.Dialect() == "mysql" {
+			// Compared byte for byte, as rbac's: an address or a scope
+			// differing only in case or accents is another one.
+			return s.Exec("ALTER TABLE org_invitations MODIFY invited_by VARBINARY(400) NOT NULL, MODIFY email_key VARBINARY(1016) NOT NULL, MODIFY scope VARBINARY(400) NOT NULL DEFAULT ''")
+		}
+		return nil
+	}, func(s *migrate.Schema) error { return s.Drop("org_invitations") })
 	return s
 }
 
@@ -181,6 +208,20 @@ var (
 	// ErrPersonalOrg is returned by [RemoveUser] for a user who has a
 	// personal org, which is deleted with its data first (409).
 	ErrPersonalOrg error = &statusError{"orgs: the user has a personal org", http.StatusConflict}
+	// ErrInvitationInvalid is returned for an invitation that doesn't
+	// exist, has expired, was used or revoked, or whose inviter can no
+	// longer give what it gives (404).
+	ErrInvitationInvalid error = &statusError{"orgs: the invitation is invalid or has expired", http.StatusNotFound}
+	// ErrWrongEmail is returned when a user accepts an invitation for
+	// another email address than their verified one (403).
+	ErrWrongEmail error = &statusError{"orgs: the invitation is for another email address", http.StatusForbidden}
+	// ErrEmailNotVerified is returned when a user without a verified
+	// email address creates an org or invites, with [Orgs.SetContacts]
+	// set (403).
+	ErrEmailNotVerified error = &statusError{"orgs: verify your email address first", http.StatusForbidden}
+	// ErrInvalidEmail is returned for an invitation to something that
+	// isn't an email address (422).
+	ErrInvalidEmail error = &statusError{"orgs: invalid email address", http.StatusUnprocessableEntity}
 )
 
 type statusError struct {

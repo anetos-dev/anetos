@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/auth/rbac"
@@ -34,20 +35,34 @@ func TestSlugs(t *testing.T) {
 }
 
 func TestConfigValidate(t *testing.T) {
-	good := Config{Strategy: StrategyPath, PathPrefix: "orgs"}
-	if err := good.Validate(); err != nil {
-		t.Error(err)
+	good := Config{Strategy: StrategyPath, PathPrefix: "orgs", InviteTTL: 168 * time.Hour, InviteURL: "/invitations/{token}"}
+	for _, ok := range []Config{good, with(good, func(c *Config) { c.InviteURL = "https://app.example.com/join#{token}" })} {
+		if err := ok.Validate(); err != nil {
+			t.Error(err)
+		}
 	}
 	for _, c := range []Config{
-		{Strategy: "header", PathPrefix: "orgs"},
-		{Strategy: StrategyPath, PathPrefix: "/orgs"},
-		{Strategy: StrategyPath, PathPrefix: "Orgs"},
-		{Strategy: StrategyPath, PathPrefix: "orgs", ReservedSlugs: "ok, not a slug"},
+		with(good, func(c *Config) { c.Strategy = "header" }),
+		with(good, func(c *Config) { c.PathPrefix = "/orgs" }),
+		with(good, func(c *Config) { c.PathPrefix = "Orgs" }),
+		with(good, func(c *Config) { c.ReservedSlugs = "ok, not a slug" }),
+		with(good, func(c *Config) { c.InviteTTL = time.Minute }),
+		with(good, func(c *Config) { c.InviteTTL = 1000 * time.Hour }),
+		with(good, func(c *Config) { c.InviteURL = "/invitations" }),
+		with(good, func(c *Config) { c.InviteURL = "/a/{token}/{token}" }),
+		with(good, func(c *Config) { c.InviteURL = "//evil.example/{token}" }),
+		with(good, func(c *Config) { c.InviteURL = "javascript:{token}" }),
+		with(good, func(c *Config) { c.InviteURL = "invitations/{token}" }),
 	} {
 		if err := c.Validate(); err == nil {
 			t.Errorf("%+v: no error", c)
 		}
 	}
+}
+
+func with(c Config, change func(*Config)) Config {
+	change(&c)
+	return c
 }
 
 func TestSubdomain(t *testing.T) {

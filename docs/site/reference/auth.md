@@ -200,6 +200,7 @@ unless it has `*`.
 | `g.Permissions(scope)` | The permissions allowed in `scope` (with global grants), in declaration order |
 | `g.Scopes(kind)` | The scopes of `kind` where the user has a role or a declared permission, sorted: their teams (a resource's as its chain) |
 | `g.Visible(tenant, kind)` | Which resources of a declared kind the user sees in the tenant: `all` (an open kind, or the kind's view permission on the tenant) or the IDs of those whose chain allows it; `rbac.ErrInvalidScope` for an undeclared kind. Since v0.8 |
+| `g.AuthorizeRole(ctx, scope, role)`, `g.AuthorizeGroup(ctx, id)` | `rbac.AuthorizeRole` and `rbac.AuthorizeGroup` for the grants' user rather than the request's: for a check made again later on someone's behalf (an invitation's inviter, when it is accepted). Since v0.8 |
 | `g.LimitTo(resource)`, `g.Limit()` | The grants limited to one resource's chain, as for an API token limited to it: nothing outside the chain and the scopes under it (no global check, none on the tenant), `Visible` lists at most that resource, and within it the user's own grants, never more; a scope that isn't a declared resource's chain allows nothing. `Limit` returns the resource and whether the grants are limited. Since v0.8 |
 
 ### Changing grants

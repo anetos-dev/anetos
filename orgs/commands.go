@@ -16,8 +16,8 @@ import (
 	"anetos.dev/anetos/db"
 )
 
-// addCommands adds orgs:list, orgs:show, orgs:assign, orgs:unassign and
-// orgs:personal.
+// addCommands adds orgs:list, orgs:show, orgs:assign, orgs:unassign,
+// orgs:personal and orgs:invitations:prune.
 func (o *Orgs) addCommands() error {
 	for _, c := range []cmd.Command{
 		{
@@ -51,6 +51,21 @@ func (o *Orgs) addCommands() error {
 					return cmd.Usagef("orgs:personal takes no arguments")
 				}
 				return o.createPersonals(ctx, args)
+			},
+		},
+		{
+			Name:        "orgs:invitations:prune",
+			Description: "Delete the invitations that have expired (run it daily)",
+			Run: func(ctx context.Context, args *cmd.Args) error {
+				if len(args.Args) > 0 {
+					return cmd.Usagef("orgs:invitations:prune takes no arguments")
+				}
+				n, err := PruneInvitations(ctx)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(args.Stdout, "Deleted %d expired invitations.\n", n)
+				return err
 			},
 		},
 	} {

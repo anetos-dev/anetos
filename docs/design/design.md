@@ -3004,7 +3004,8 @@ discussion in the project's `orgs-teams-discussion.md`, the plan in
 package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
 (RB1, D440–D445), the data layer's filter mechanism (DF1,
 D446–D451), package `orgs` (OR1a, D452–D460; OR1b, D461–D464) and
-tokens limited to a resource (TK1, D465–D468).
+tokens limited to a resource (TK1, D465–D468) and invitations (OR2,
+D469–D474).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3368,6 +3369,57 @@ plain, _, err := a.CreateToken(ctx, u, "deploy", []string{"deploy"}, 90*24*time.
   async listeners (the filters stay limited), and queued AI replies keep
   it with the token's abilities (`auth.WithLimitTo`); checks by
   `rbac.Of` in a job aren't limited, as abilities aren't (D458) (D468).
+
+**Invitations** (OR2, D469–D474; Samiul's choices):
+
+```go
+o.SetContacts(func(ctx context.Context, id string) (orgs.Contact, error) { … }) // addresses: auth doesn't know them
+inv, err := orgs.Invite(c, org, "ada@example.com", orgs.Target{Scope: rbac.ChainOf(org.Scope(), project.Scope()), Roles: []string{"editor"}})
+o.InvitationRoutes(api) // POST /invitations/lookup, accept, decline; GET /invitations
+```
+
+- **An invitation** gives one target (roles on the org or a resource, or
+  a team), to one address, in `org_invitations`: a 32-byte token in the
+  email's link (after `#` by default, `ORGS_INVITE_URL`, so it stays out
+  of access logs and referrers), stored as its SHA-256, single-use,
+  expiring after `ORGS_INVITE_TTL` (7 days); a second invitation of the
+  address into the org replaces the first, if the inviter could revoke
+  it. Addresses compare with ASCII letters in lowercase and every other
+  character as it is (Unicode folding would match other addresses).
+  `orgs` doesn't know a member by their address, so a member who accepts
+  just gets the target (D469).
+- **Who invites:** holders of the new `orgs.invite` permission
+  (`InviteMembers`; owners and admins, and roles the app gives it, a
+  project's lead on that project), checked where the target is, who could
+  give it themselves (rbac's new `Grants.AuthorizeRole` and
+  `AuthorizeGroup`, D173) and have a verified address. The same checks
+  run again at acceptance, on the inviter's grants then (Samiul's choice)
+  (D470).
+- **Accepting** needs a logged-in user whose verified address is the
+  invited one (`ORGS_INVITE_ANY_EMAIL` lifts it for the link); it gives
+  the seat (invited by the inviter) and the target in one transaction,
+  the invitation read again locked, so it is used once. Declining needs
+  only the link. The app gives the users' addresses (`o.SetContacts`);
+  with them, creating an org needs a verified address too, and a user
+  sees their pending invitations by address (`orgs.InvitationsFor`,
+  accepted or declined by ID, any other ID "not found"; Samiul's
+  choice). `orgs.InvitedEmail` lets a registration through the link mark
+  the address verified, which makes the link work for whoever holds it
+  while the address has no account (D471).
+- **The email** is `orgs`' own (`orgs.InvitationMail`, the framework's
+  catalog `orgs.invitation.*` in the inviter's language), queued when the
+  app has a queue, linking to `ORGS_INVITE_URL`; `o.SetInvitationMail`
+  replaces it (Samiul's choice) (D472).
+- **The invitee's endpoints** (`o.InvitationRoutes`): the token in the
+  body, rate-limited per client IP, `no-referrer`; managing an org's
+  invitations (`Invite`, `ResendInvitation`, `RevokeInvitation`,
+  `Invitations`) stays Go functions until v0.9 generates its pages
+  (Samiul's choice) (D473).
+- **The rest:** events and audit entries (`orgs.invitation_*`, resending
+  included, never the token; a queued email's job holds the link until
+  it is sent), `orgs:invitations:prune`, invitations deleted with their
+  resource or team, refused to a token limited to a resource; OR3 ends an
+  org's pending invitations at transfer and deletion (D474).
 
 **Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
 "team" now means a group in an org); `examples/orgs` shows orgs, teams,
@@ -4409,6 +4461,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D466 | A limited token's user is refused (`auth.ErrTokenScope`, 403) by `auth.Current`, `CurrentID` and `User` outside its org's routes, which `orgs.Group` enters; `a.Require` and `auth.RequireAbilities` let it through; another org's routes answer 404, staff's entry never applies; rbac limits its grants to the resource's chain (`Grants.LimitTo`), `Visible` lists only it; the filters show the resource and its children and none of the org's own data, refuse new resources, rows of the org's own and children without the resource; `orgs.As` keeps the limit, `orgs.Create` refuses it; a token it creates is limited to the same resource, with none of abilities it lacks and expiring no later; `orgs.LimitTo` locks the user's seat, to be called with `CreateToken` in one transaction | Accepted (Samiul's choice: none of the org's own data) | Fails closed: code that asks for the user, rbac and the filters each refuse what's outside the resource. What it doesn't cover: `Require` runs before the org's middleware, so it can't know the org, and a handler behind it that serves the same data to every logged-in user without asking who they are answers a limited token anywhere; within the org, the limit applies to permission checks and org-owned models, not to code that only asks who the user is |
 | D467 | Limited tokens are deleted with their user's seat in the org and with the resource (`auth.RevokeTokensIn`, from `RemoveMember`, the seat's other ways out, `RemoveUser` and `RemoveResource`; OR3's transfer and deletion too); a member who loses the resource but keeps a seat keeps the token, which allows nothing meanwhile | Accepted (Samiul's choice: deleted on leaving) | Rejoining starts clean; checks at use already stop a token whose access is gone |
 | D468 | Work a limited token's request starts stays limited: the org's carrier keeps the limit for jobs and async listeners (and never lets it in as staff once its user has left), queued AI replies keep it with the abilities (`auth.WithLimitTo`); checks by `rbac.Of` in a job aren't limited, as abilities aren't (D458) | Accepted | An export job started by a project's token must not read the rest of the org |
+| D469 | An invitation gives one target (roles on the org or a resource, or a team) to one address, in `org_invitations`: a 32-byte token in the link, stored as its SHA-256, single-use, expiring after `ORGS_INVITE_TTL` (7 days); one pending invitation per org and address (a second replaces the first); addresses compared in lowercase; a member who accepts gets the target, as `orgs` can't tell a member by address | Accepted (D434) | The token is stored only in the email (and a queued email's job), never in the table or the logs; replacing keeps one live link per person, and can't revoke what the inviter couldn't; ASCII-only case folding, as `İ` and the Kelvin sign fold into ASCII letters |
+| D470 | Inviting takes the new `orgs.invite` permission (`InviteMembers`) where the target is (the org, for a team), being able to give the target (`Grants.AuthorizeRole`, `Grants.AuthorizeGroup`, new in rbac) and a verified address; the checks run again at acceptance on the inviter's grants then (still in the org, or staff) | Accepted (Samiul's choice: a permission of its own) | Bringing people in is its own power, which an app can give a project's lead on their project; an inviter who has left or lost the right can't still let someone in |
+| D471 | Accepting needs a logged-in user whose verified address is the invited one (`ORGS_INVITE_ANY_EMAIL` lifts it for the link), in one transaction with the org locked and the invitation read again locked; the seat is invited by the inviter; declining needs only the link; the app gives addresses with `o.SetContacts` (with it, `Create` needs a verified address); `InvitationsFor` lists a user's by verified address, accepted or declined by ID; `InvitedEmail` for a registration through the link | Accepted (Samiul's choice: the list by address) | A forwarded link can't be used by someone with another verified address; but where `InvitedEmail` verifies a registration, the link works for whoever registers the invited address first: keep it private. A wrong invitation ID is "not found", so IDs reveal nothing. Auth stores no addresses; the app's users table does |
+| D472 | `orgs` sends the invitation's email (`InvitationMail`, the framework's catalog in the inviter's language), queued when the app has a queue, linking to `ORGS_INVITE_URL`; `SetInvitationMail` replaces it (nil sends none); the email goes once the invitation is stored, and a failure returns the invitation with the error | Accepted (Samiul's choice: orgs sends it, replaceable) | v0.8 works without the app writing a mailable; v0.9's generators can write their own |
+| D473 | `o.InvitationRoutes`: `POST /invitations/lookup`, `accept`, `decline` with the token in the body, 10 a minute and 100 an hour per client IP, `no-referrer` and `no-store`, marked public for `security:check`; `GET /invitations` for the logged-in user; managing an org's invitations stays Go functions until v0.9 | Accepted (Samiul's choice: the invitee's side only) | The security-sensitive endpoints are the same in every app; the management pages are each app's |
+| D474 | Invitations emit events and audit entries (`orgs.invitation_created`, `_resent`, `_accepted`, `_declined`, `_revoked`, never the token); `orgs:invitations:prune` deletes expired ones; deleted with their resource (`RemoveResource`) or team; refused to a token limited to a resource; OR3 ends an org's pending invitations | Accepted | The org's record shows who invited whom, and nothing outlives what it points at |
 
 ---
 
@@ -4558,3 +4616,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | OR1a (package `orgs`'s core) designed: D452–D460, OR1 split in two (Samiul's choices: the split, owners' and admins' powers, the admin until AD2) |
 | 2026-12-12 | OR1b (the rest of package `orgs`) designed and built: D461–D464 (Samiul's choices: personal orgs created by the app, deleted in OR3; teams managed with a permission; audit entries by `orgs`) |
 | 2026-12-12 | TK1 (API tokens limited to a resource) designed and built: D465–D468 (Samiul's choices: a resource only, none of the org's own data, deleted when the member leaves) |
+| 2026-12-12 | OR2 (invitations) designed and built: D469–D474 (Samiul's choices: orgs sends the email, replaceable; the invitee's endpoints; an `orgs.invite` permission; the list by verified address) |

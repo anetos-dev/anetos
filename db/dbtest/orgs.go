@@ -101,7 +101,7 @@ type stOStray struct {
 
 func (stOStray) TableName() string { return "st_o_tags" }
 
-var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_tags", "st_o_projects", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
+var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_tags", "st_o_projects", "org_invitations", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
 
 // testOrgs checks package orgs on the database: orgs and their members,
 // grants only through orgs, the last owner, the filters between orgs and
@@ -178,6 +178,11 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	check(t, events.On(bus, func(_ context.Context, e orgs.TeamDeleted) error { note("team_deleted"); return nil }))
 	check(t, events.On(bus, func(_ context.Context, e orgs.TeamMembersChanged) error { note("team_members"); return nil }))
 	check(t, events.On(bus, func(_ context.Context, e orgs.StaffEntered) error { note("staff_entered"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.InvitationCreated) error { note("invitation_created"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.InvitationAccepted) error { note("invitation_accepted"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.InvitationDeclined) error { note("invitation_declined"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.InvitationResent) error { note("invitation_resent"); return nil }))
+	check(t, events.On(bus, func(_ context.Context, e orgs.InvitationRevoked) error { note("invitation_revoked"); return nil }))
 	check(t, reg.DeclareResource("project", orgs.Kind, soView))
 	if err := o.Own(stOProject{}, stOTask{}, stOTag{}, stONote{}); err != nil {
 		t.Fatal(err)
@@ -496,9 +501,13 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	// API tokens limited to a resource.
 	testOrgTokens(t, ctx, app, o, acme, globex)
 
+	// Invitations.
+	testOrgInvitations(t, ctx, o, acme, globex)
+
 	// Events for every change, and audit entries.
 	mu.Lock()
-	for _, name := range []string{"created", "renamed", "member_added", "member_removed", "roles_changed", "team_created", "team_deleted", "team_members", "staff_entered"} {
+	for _, name := range []string{"created", "renamed", "member_added", "member_removed", "roles_changed", "team_created", "team_deleted", "team_members", "staff_entered",
+		"invitation_created", "invitation_accepted", "invitation_declined", "invitation_revoked", "invitation_resent"} {
 		if emitted[name] == 0 {
 			t.Errorf("no %s event", name)
 		}
@@ -510,7 +519,8 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	for _, e := range entries {
 		actions[e.Action] = true
 	}
-	for _, a := range []string{"orgs.created", "orgs.renamed", "orgs.member_added", "orgs.member_removed", "orgs.roles_changed", "orgs.team_created", "orgs.staff_entered"} {
+	for _, a := range []string{"orgs.created", "orgs.renamed", "orgs.member_added", "orgs.member_removed", "orgs.roles_changed", "orgs.team_created", "orgs.staff_entered",
+		"orgs.invitation_created", "orgs.invitation_accepted", "orgs.invitation_declined", "orgs.invitation_revoked"} {
 		if !actions[a] {
 			t.Errorf("no audit entry %s (have %v)", a, actions)
 		}

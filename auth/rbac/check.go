@@ -104,11 +104,20 @@ func HasRoleIn(ctx context.Context, scope Scope, role string) bool {
 // members, with a permission of the app's, and, before changing a user's
 // roles, [AuthorizeRolesOf].
 func AuthorizeRole(ctx context.Context, scope Scope, role string) error {
-	r, err := FindRole(ctx, role)
+	g, err := Current(ctx)
 	if err != nil {
 		return err
 	}
-	g, err := Current(ctx)
+	return g.AuthorizeRole(ctx, scope, role)
+}
+
+// AuthorizeRole is [AuthorizeRole] for the grants' user: nil if they may
+// give the role in scope, [auth.ErrForbidden] or [ErrUnknownRole]
+// otherwise. For checks of a user other than the request's, such as one
+// made again later on their behalf (an invitation's inviter, when it is
+// accepted).
+func (g *Grants) AuthorizeRole(ctx context.Context, scope Scope, role string) error {
+	r, err := FindRole(ctx, role)
 	if err != nil {
 		return err
 	}

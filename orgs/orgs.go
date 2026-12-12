@@ -42,6 +42,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/auth/rbac"
@@ -50,6 +51,7 @@ import (
 	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/internal/rowfilter"
 	"anetos.dev/anetos/internal/tenantgate"
+	"anetos.dev/anetos/mailer"
 )
 
 // Kind is the rbac scope kind of an org: its scope is "org:<ID>"
@@ -74,6 +76,11 @@ const (
 	Delete rbac.Permission = "orgs.delete"
 	// Transfer allows transferring the org: its owners only.
 	Transfer rbac.Permission = "orgs.transfer"
+	// InviteMembers allows inviting people into the org ([Invite]), on
+	// the org or, given on a resource, to that resource; inviting also
+	// takes being allowed to give what the invitation gives
+	// (rbac.Grants.AuthorizeRole).
+	InviteMembers rbac.Permission = "orgs.invite"
 )
 
 // The roles orgs declares, given only on an org.
@@ -109,6 +116,20 @@ type Config struct {
 	// Personal is whether users have a personal org ([CreatePersonal]).
 	// ORGS_PERSONAL, default true.
 	Personal bool `env:"ORGS_PERSONAL" default:"true"`
+	// InviteTTL is how long an invitation can be accepted ([Invite]).
+	// ORGS_INVITE_TTL, default 168h (7 days); 1h to 720h.
+	InviteTTL time.Duration `env:"ORGS_INVITE_TTL" default:"168h"`
+	// InviteURL is the app's page an invitation's email links to, with
+	// {token} where the token goes: a path on APP_URL (the default,
+	// /invitations#{token}) or an absolute URL, for an SPA on another
+	// origin. Keep the token in the fragment (after #), which browsers
+	// don't send: in the path or query it reaches the access log and
+	// referrers. ORGS_INVITE_URL.
+	InviteURL string `env:"ORGS_INVITE_URL" default:"/invitations#{token}"`
+	// InviteAnyEmail lets any logged-in user accept an invitation with
+	// its link, not only one whose verified email address is the invited
+	// one. ORGS_INVITE_ANY_EMAIL, default false.
+	InviteAnyEmail bool `env:"ORGS_INVITE_ANY_EMAIL" default:"false"`
 }
 
 var prefixRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
@@ -122,12 +143,34 @@ func (c Config) Validate() error {
 	if !prefixRe.MatchString(c.PathPrefix) {
 		errs = append(errs, fmt.Errorf("orgs: ORGS_PATH_PREFIX is %q: use lowercase letters, digits and hyphens, a letter first", c.PathPrefix))
 	}
+	if c.InviteTTL < time.Hour || c.InviteTTL > 720*time.Hour {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_INVITE_TTL is %s: use 1h to 720h", c.InviteTTL))
+	}
+	if strings.Count(c.InviteURL, "{token}") != 1 {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_INVITE_URL is %q: it needs {token}, once", c.InviteURL))
+	} else if !validInviteURL(c.InviteURL) {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_INVITE_URL is %q: use a path starting with / or an http(s) URL", c.InviteURL))
+	}
 	for _, w := range c.reserved() {
 		if !slugRe.MatchString(w) && !prefixRe.MatchString(w) {
 			errs = append(errs, fmt.Errorf("orgs: ORGS_RESERVED_SLUGS has %q, which isn't a slug", w))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validInviteURL reports whether s is a path on the app's host or an
+// http(s) URL.
+func validInviteURL(s string) bool {
+	u, err := url.Parse(strings.Replace(s, "{token}", "t", 1))
+	switch {
+	case err != nil:
+		return false
+	case u.Scheme == "" && u.Host == "":
+		return strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//")
+	default:
+		return (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+	}
 }
 
 func (c Config) reserved() []string {
@@ -149,10 +192,12 @@ type Orgs struct {
 	log  *slog.Logger
 	base *url.URL // APP_URL, for the subdomain strategy and its URLs
 
-	mu     sync.RWMutex
-	models map[reflect.Type]*model // Own
-	tables map[string]*model
-	users  Users // SetUsers
+	mu         sync.RWMutex
+	models     map[reflect.Type]*model // Own
+	tables     map[string]*model
+	users      Users                                                                // SetUsers
+	contacts   Contacts                                                             // SetContacts
+	inviteMail func(ctx context.Context, m InvitationMail) (mailer.Mailable, error) // SetInvitationMail
 }
 
 type orgsKey struct{}
@@ -192,7 +237,7 @@ func New(app *anetos.App) (*Orgs, error) {
 			return nil, errors.New("orgs: ORGS_STRATEGY=subdomain can't be used with APP_LOCALE_STRATEGY=subdomain: put one of them in the path")
 		}
 	}
-	if err := reg.Declare(EnterAny, Manage, ManageMembers, ManageTeams, Delete, Transfer); err != nil {
+	if err := reg.Declare(EnterAny, Manage, ManageMembers, ManageTeams, Delete, Transfer, InviteMembers); err != nil {
 		return nil, fmt.Errorf("orgs: %w", err)
 	}
 	if err := reg.DeclareTenant(Kind, EnterAny); err != nil {

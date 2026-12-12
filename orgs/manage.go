@@ -31,8 +31,9 @@ func actor(ctx context.Context) string {
 
 // Create creates an org with slug and name, its owner the acting user
 // (the request's, or [As]'s): [ErrInvalidSlug], [ErrSlugTaken],
-// [ErrInvalidName]. Check what the app requires first (a verified email
-// address, a limit on orgs). An API token limited to a resource
+// [ErrInvalidName]. With [Orgs.SetContacts], the user needs a verified
+// email address ([ErrEmailNotVerified]). Check what else the app requires
+// first (a limit on orgs). An API token limited to a resource
 // ([LimitTo]) creates none (auth.ErrTokenScope).
 func Create(ctx context.Context, slug, name string) (*Org, error) {
 	o, err := from(ctx)
@@ -45,6 +46,9 @@ func Create(ctx context.Context, slug, name string) (*Org, error) {
 	user := actor(ctx)
 	if user == "" {
 		return nil, auth.ErrUnauthenticated
+	}
+	if err := o.verified(ctx, user); err != nil && !errors.Is(err, errNoContacts) {
+		return nil, err
 	}
 	if err := o.checkSlug(slug); err != nil {
 		return nil, err
@@ -561,8 +565,8 @@ func resourceIn(ctx context.Context, org *Org, scope rbac.Scope) error {
 // RemoveResource takes every role and permission given in scope (a
 // resource's chain in the org) away, from every user and team, as
 // rbac.RemoveScope does, and the seats of those left with nothing in the
-// org, and the API tokens limited to it ([LimitTo]): call it when
-// deleting a resource.
+// org, the API tokens limited to it ([LimitTo]) and the invitations to
+// it: call it when deleting a resource.
 func RemoveResource(ctx context.Context, org *Org, scope rbac.Scope) error {
 	if err := inOrg(org, scope); err != nil {
 		return err
@@ -592,6 +596,9 @@ func RemoveResource(ctx context.Context, org *Org, scope rbac.Scope) error {
 			return err
 		}
 		if err := revokeTokens(ctx, scope); err != nil {
+			return err
+		}
+		if err := removeInvitationsTo(ctx, org, scope); err != nil {
 			return err
 		}
 		for i, u := range users {

@@ -481,6 +481,16 @@ func AuthorizeGroup(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	return g.AuthorizeGroup(ctx, id)
+}
+
+// AuthorizeGroup is [AuthorizeGroup] for the grants' user: nil if they
+// could give everything the group has, where it has it;
+// [auth.ErrForbidden] or [ErrUnknownGroup] otherwise.
+func (g *Grants) AuthorizeGroup(ctx context.Context, id int64) error {
+	if _, err := FindGroup(ctx, id); err != nil {
+		return err
+	}
 	given, err := GivenToGroup(ctx, id)
 	if err != nil {
 		return err
