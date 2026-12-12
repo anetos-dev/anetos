@@ -18,7 +18,7 @@ with package `auth/rbac`.
 - Run the migrations of `rbac.Migrations()` (the `rbac_grants` and
   `rbac_roles` tables) with your own.
 
-The code here comes from [`examples/teams`](../../../examples/teams), a
+The code here comes from [`examples/rbac`](../../../examples/rbac), a
 JSON API where users work in teams.
 
 ## Steps
@@ -59,7 +59,7 @@ var roles = []rbac.Role{
 func teamScope(id int64) rbac.Scope { return rbac.ScopeOf("team", id) }
 ```
 
-(Copied from [`examples/teams/permissions.go`](../../../examples/teams/permissions.go), region `permissions`.)
+(Copied from [`examples/rbac/permissions.go`](../../../examples/rbac/permissions.go), region `permissions`.)
 
 Permission and role names are lowercase letters, digits and `. _ : -`.
 A super role (`Super: true`) has every permission. `teamScope` makes the
@@ -74,7 +74,7 @@ if _, err := rbac.New(app, permissions, roles...); err != nil {
 }
 ```
 
-(Copied from [`examples/teams`](../../../examples/teams/main.go), region `setup`.)
+(Copied from [`examples/rbac`](../../../examples/rbac/main.go), region `setup`.)
 
 `rbac.New` checks them (a role can only hold declared permissions)
 and adds the `rbac:*` commands. Pass `rbac.Migrations()` to
@@ -117,7 +117,7 @@ func (Handlers) CreateTeam(c *web.Ctx, in NewTeam) (Team, error) {
 }
 ```
 
-(Copied from [`examples/teams`](../../../examples/teams/main.go), region `create-team`.)
+(Copied from [`examples/rbac`](../../../examples/rbac/main.go), region `create-team`.)
 
 `rbac.Sync` makes a list the user's only roles in a scope (an empty list
 removes them from it), `rbac.Unassign` takes one away, and
@@ -158,7 +158,7 @@ api.Get("/roles", web.H(h.Roles))
 api.With(rbac.Require(ManageRoles)).Post("/roles", web.H(h.CreateRole)).Status(http.StatusCreated)
 ```
 
-(Copied from [`examples/teams`](../../../examples/teams/main.go), region `routes`.)
+(Copied from [`examples/rbac`](../../../examples/rbac/main.go), region `routes`.)
 
 A guest gets 401 and a user without the permission 403. A global grant
 applies in every scope: an administrator passes every team's checks,
@@ -205,7 +205,7 @@ func (Handlers) Teams(c *web.Ctx, _ struct{}) ([]Team, error) {
 }
 ```
 
-(Copied from [`examples/teams`](../../../examples/teams/main.go), region `list-teams`.)
+(Copied from [`examples/rbac`](../../../examples/rbac/main.go), region `list-teams`.)
 
 ### 6. Let users manage members
 
@@ -246,7 +246,7 @@ func (Handlers) SetMember(c *web.Ctx, in SetMemberInput) (web.Empty, error) {
 }
 ```
 
-(Copied from [`examples/teams`](../../../examples/teams/main.go), region `set-member`.)
+(Copied from [`examples/rbac`](../../../examples/rbac/main.go), region `set-member`.)
 
 Give roles only in scopes that exist: a grant in team 7 before team 7
 exists would apply to the team that later gets that ID. For the same
@@ -274,7 +274,7 @@ func (Handlers) CreateRole(c *web.Ctx, in NewRole) (rbac.Role, error) {
 }
 ```
 
-(Copied from [`examples/teams`](../../../examples/teams/main.go), region `create-role`.)
+(Copied from [`examples/rbac`](../../../examples/rbac/main.go), region `create-role`.)
 
 `rbac.UpdateRole` changes one, `rbac.DeleteRole` deletes it and takes it
 from everyone, and `rbac.Roles` lists them all, after the code's.
@@ -329,7 +329,10 @@ if err := rbac.AuthorizeIn(c, project.Scope(), EditProjects); err != nil {
 ```
 
 A global role doesn't reach into an org unless its user holds
-`EnterAnyOrg`. Grants given before the declaration have no tenant, so
+`EnterAnyOrg` (a super role holds every permission, so it does). With
+package `orgs`, `orgs.New` declares the `org` tenant itself, with
+`orgs.EnterAny`: don't declare it again (see [Add
+organizations](add-organizations.md)). Grants given before the declaration have no tenant, so
 they stop counting in the org until you set it: see [Upgrading to
 v0.8](../upgrade/v0.8.md#grants-given-before-declaring-a-tenant). A role can say where it may be given, so an org's role
 isn't given on a project by mistake: `rbac.Role{Name: "org-admin",
@@ -363,7 +366,7 @@ its user's roles. See [Roles and permissions](../concepts/roles-and-permissions.
 ## Testing it
 
 Give users roles in the test's database, then make requests as them.
-`examples/teams` logs in with API tokens:
+`examples/rbac` logs in with API tokens:
 
 ```go
 // newUser creates a user with a role (none for "") and returns them with
@@ -396,7 +399,7 @@ func as(app *anetostest.App, token string) *anetostest.App {
 }
 ```
 
-(Copied from [`examples/teams/main_test.go`](../../../examples/teams/main_test.go), region `test-helpers`.)
+(Copied from [`examples/rbac/main_test.go`](../../../examples/rbac/main_test.go), region `test-helpers`.)
 
 ```go
 func TestTeamRoles(t *testing.T) {
@@ -415,7 +418,7 @@ func TestTeamRoles(t *testing.T) {
 }
 ```
 
-(Copied from [`examples/teams/main_test.go`](../../../examples/teams/main_test.go), region `test-roles`.)
+(Copied from [`examples/rbac/main_test.go`](../../../examples/rbac/main_test.go), region `test-roles`.)
 
 A token's abilities narrow its user's permissions:
 
@@ -432,7 +435,7 @@ func TestTokenAbilities(t *testing.T) {
 }
 ```
 
-(Copied from [`examples/teams/main_test.go`](../../../examples/teams/main_test.go), region `test-tokens`.)
+(Copied from [`examples/rbac/main_test.go`](../../../examples/rbac/main_test.go), region `test-tokens`.)
 
 ## Common problems
 
@@ -451,6 +454,8 @@ func TestTokenAbilities(t *testing.T) {
 
 ## Next steps
 
+- [Add organizations](add-organizations.md): tenants with members,
+  teams, invitations, and data each sees as its own, on these roles
 - [Authorization](authorization.md): typed policies, for rules about
   the thing acted on ("authors edit their own posts")
 - [Add an admin panel](admin.md): pages for staff, with a permission per

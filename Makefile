@@ -108,7 +108,7 @@ api-update: ## Write the exported API of each module to api/*.txt
 gen-check: ## Check generated model columns (and examples/spa's TypeScript types) are up to date
 	@# The types command runs the app's setup, which needs settings: the
 	@# examples have no .env.
-	@for m in examples/database examples/forms examples/saas examples/tracker examples/tutorial examples/bookmarks examples/spa; do (cd $$m && APP_ENV=development APP_KEY=base64:$$(head -c32 /dev/urandom | base64) $(GO) tool anetos generate --check) || exit 1; done
+	@for m in examples/database examples/forms examples/saas examples/tracker examples/orgs examples/tutorial examples/bookmarks examples/spa; do (cd $$m && APP_ENV=development APP_KEY=base64:$$(head -c32 /dev/urandom | base64) $(GO) tool anetos generate --check) || exit 1; done
 
 tidy: ## go mod tidy
 	@$(EACH) $(GO) mod tidy $(DONE)

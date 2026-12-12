@@ -14,9 +14,12 @@ database. [`tutorial`](tutorial) is the app the
 `anetos new` and `anetos make:auth`: accounts with a password, Google or
 GitHub, a welcome email from a queue job, a pub/sub listener and a
 scheduled task, in one binary that also runs split by process type
-(`run --only=…`), with a test that runs it that way. [`teams`](teams) is
+(`run --only=…`), with a test that runs it that way. [`rbac`](rbac) is
 a JSON API where users have roles in teams and across them
-(`auth/rbac`). [`assistant`](assistant) is a help center with an AI
+(`auth/rbac`). [`orgs`](orgs) is a web app with organizations (package
+`orgs`, by hand): personal orgs, members, teams, projects with tasks,
+invitations, transfer and deletion, and a test of every route proving no
+row crosses orgs, on every database. [`assistant`](assistant) is a help center with an AI
 assistant: stored conversations, answers streamed with htmx, replies
 from queue jobs and daily budgets. [`i18n`](i18n) speaks English and
 Bangla: catalogs, plurals, dates, prices and relative times, a language

@@ -2975,7 +2975,7 @@ if err := auth.Authorize(c, policies.Post.Update, &post); err != nil { return ni
   logged-in user, loaded by ID when first asked for, with no session or
   token: `auth.Current`, policies, `rbac` checks and AI tools see them. Checking an undeclared permission is an error, not
   a no (D174). Commands: `rbac:roles`, `rbac:user`, `rbac:assign`,
-  `rbac:unassign`. `examples/teams` shows team and global roles.
+  `rbac:unassign`. `examples/rbac` (`examples/teams` before v0.8) shows team and global roles.
 - **Scaffolding** (B14, D145–D147, D150): `anetos make:auth` generates the
   `User` model (with `models.Users`), `handlers.Accounts` (and
   `handlers.SocialUser`), templ pages and emails (`app/mailers`),
@@ -3539,9 +3539,45 @@ change, err = orgs.StartDeletion(c, org, in.Slug)         // nil change: deleted
 - `source.owner` skips models embedding `orgs.Owned`: the filters check
   access (D487).
 
-**Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
-"team" now means a group in an org); `examples/orgs` shows orgs, teams,
-projects and tasks.
+**Examples and docs** (E8, D489–D494; Samiul's choices):
+
+- `examples/teams` becomes `examples/rbac`, unchanged (rbac by hand;
+  "team" now means a group in an org) (D489).
+- `examples/orgs` is a web app: `anetos new` and `make:auth`, then
+  package `orgs` by hand, with templ pages and plain forms: personal
+  orgs made at registration, the user's orgs page (invitations,
+  transfer offers, deleted orgs to restore), projects (made with
+  `make:crud`, moved into the org) and their tasks, members, teams,
+  invitations into the org, a team or a project, the link's page posting
+  the token after `#`, transfer and deletion with the password in each
+  step's request, a token limited to a project and its API routes, a
+  demo seeder. `isolation_test.go` calls every route of an org's as
+  another org's owner (404 at the org's URL, and at their own with its
+  IDs), a member without the grant (403, or 404 for a project they can't
+  see) and one with it, and fails for a route of the org's it doesn't
+  list; `flows_test.go` runs invitations, transfers (canceled at each
+  step) and deletions (restored, purged) end to end; both on SQLite,
+  PostgreSQL and MySQL, in CI too (Samiul's choice: web pages; the JSON
+  side is the docs reader's) (D490).
+- The docs: the concept page (`concepts/organizations.md`), three guides
+  in a group of their own (`add-organizations.md`,
+  `org-invitations.md`, `org-transfer-and-deletion.md`), the reference
+  (`reference/orgs.md`), the glossary's words (org, member and seat,
+  owned/resource/child, team, personal org, current org) and the
+  upgrade guide's section on adding orgs to an app (Samiul's choice:
+  three guides) (D491).
+- Exit check: two docs-only readers, one building a small org API from
+  the guides on the three databases, one upgrading a v0.7 app that uses
+  rbac by `upgrade/v0.8.md`; then an audit (Samiul's choice) (D492).
+- A new org's first owner takes no proof: `orgs.CreatePersonal` in a
+  request of another user (an administrator creating accounts, a
+  logged-in user registering someone) no longer fails with
+  `auth.ErrNotReauthenticated`, as no one else's owner role changes
+  (reader 1) (D493).
+- doctor's `orgs` check reports an owned table's `org_id` that takes
+  NULL (problem: no one sees a row without an org) or lacks its foreign
+  key to `orgs` (warning); the upgrade guide shows the three migrations
+  that make an existing table org-owned (reader 2) (D494).
 
 ---
 
@@ -4602,6 +4638,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D486 | doctor's `orgs` check (booted; its findings in security:check as `check.orgs`): grants or teams in a live org without a seat (problem), seats without grants or teams (warning), live orgs without an owner (problem), owned tables without `org_id` (problem), unique keys of owned tables without `org_id`, primary keys apart (warning) | Accepted | Samiul's choice (2026-12-12): seats, grants and schema; a deleted org's rows wait for the purge and aren't checked |
 | D487 | `source.owner` doesn't report a `Find` of a model embedding `orgs.Owned` | Accepted | The org filters let only those who may see a record load it |
 | D488 | `orgs.As`, `In` and `Each` turn the filters back on in a context of `orgs.Unfiltered` (`rowfilter.Filtered`) | Accepted | Review: acting as a user or an org inside unfiltered upkeep saw every org's rows |
+| D489 | `examples/teams` becomes `examples/rbac`, its code and behavior unchanged | Accepted (D439) | "Team" now names a group of an org's members; the rbac example keeps its own word for its scope |
+| D490 | `examples/orgs` is a web app (`anetos new`, `make:auth`, then `orgs` by hand with templ pages), with a test of every route of an org's that fails for a route it doesn't list, and the flows end to end, on the three databases and in CI | Accepted (Samiul's choice: web pages) | The exit criterion needs every entry point proven; pages show the whole flow (the link's page, the password per step) that v0.9 will generate; the JSON side gets a docs reader |
+| D491 | The orgs docs are a concept page, three guides (add organizations; invitations; transfer and deletion), a reference page and the glossary's words | Accepted (Samiul's choice) | One guide per task a reader comes with; the setup guide stays readable |
+| D492 | v0.8's exit check: a docs-only reader builds an org API from the guides on SQLite, PostgreSQL and MySQL, another upgrades a v0.7 rbac app by the upgrade guide, then an audit | Accepted (Samiul's choice) | The two ways people meet v0.8: a new app, and an existing one |
+| D493 | A new org's first owner (`Create`, `CreatePersonal`) is made without D482's proof, whoever acts | Accepted | Reader 1: a personal org created in a logged-in user's request (an administrator, a test registering a second user) failed; D482 guards changes to an existing org's owners, and a new org has none |
+| D494 | doctor reports an owned table's nullable `org_id` (problem) and a missing foreign key to `orgs` (warning) | Accepted | Reader 2: an existing table made org-owned in steps, stopped halfway, left rows no one could see without a word from doctor |
 
 ---
 
@@ -4754,3 +4796,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | OR2 (invitations) designed and built: D469–D474 (Samiul's choices: orgs sends the email, replaceable; the invitee's endpoints; an `orgs.invite` permission; the list by verified address) |
 | 2026-12-12 | OR3 (transfer and deletion) designed and built: D475–D482 (Samiul's choices: proof in the step's own request, orgs sends the emails, sole orgs deleted with their user; after the review, proof, cooldown and emails for changes of owners) |
 | 2026-12-12 | SC1 (checks for organizations) designed and built: D483–D488 (Samiul's choices: refuse SQL on owned tables at run time too, doctor checks seats, grants and schema, escape hatches as notes) |
+| 2026-12-13 | E8 (v0.8's example, docs and exit check) designed and built: §15.1's examples and docs, D489–D494 (Samiul's choices: a web example, three guides, two readers and an audit) |

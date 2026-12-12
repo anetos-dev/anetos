@@ -1,4 +1,4 @@
-module anetos.dev/anetos/examples/teams
+module anetos.dev/anetos/examples/rbac
 
 go 1.26.0
 

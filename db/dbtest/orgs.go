@@ -94,6 +94,15 @@ type stORefs struct {
 	Name    string `validate:"unique:st_o_projects,name"`
 }
 
+// stOLoose is an owned table that orgchecks.go creates, for doctor's
+// checks of its org_id column.
+type stOLoose struct {
+	ID int64 `db:"id,pk"`
+	orgs.Owned
+}
+
+func (stOLoose) TableName() string { return "st_o_loose" }
+
 // stOStray embeds orgs.Owned but isn't listed with Own.
 type stOStray struct {
 	ID int64 `db:"id,pk"`
@@ -102,7 +111,7 @@ type stOStray struct {
 
 func (stOStray) TableName() string { return "st_o_tags" }
 
-var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_projects", "st_o_tags", "org_changes", "org_invitations", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
+var orgsTables = []string{"st_o_loose", "st_o_notes", "st_o_tasks", "st_o_projects", "st_o_tags", "org_changes", "org_invitations", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "audit_bulk_items", "audit_bulk", "audit_log", "st_orgs_migrations"}
 
 // testOrgs checks package orgs on the database: orgs and their members,
 // grants only through orgs, the last owner, the filters between orgs and
@@ -524,7 +533,9 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	// Transfers, deletion, deleting users.
 	testOrgChanges(t, ctx, app, o)
 	defer func() {
-		// Last: every migration's down, orgs' included.
+		// Last: every migration's down, orgs' included, once orgchecks.go's
+		// table, which isn't a migration's, no longer points at orgs.
+		_, _ = db.Exec(orgs.Unfiltered(context.WithoutCancel(ctx), "the test's own table"), "DROP TABLE IF EXISTS st_o_loose")
 		_, err := r.Reset(context.WithoutCancel(ctx))
 		check(t, err)
 		if _, err := db.Exec(context.WithoutCancel(ctx), "SELECT 1 FROM org_changes"); err == nil {
@@ -644,6 +655,14 @@ func testOrgTeams(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.Or
 	}
 	if found, err := orgs.Personal(ctx, "kim"); err != nil || found.ID != kim.ID {
 		t.Errorf("Personal: %v, %v", found, err)
+	}
+	// Made by another user (an administrator, a logged-in user's request
+	// registering someone): its user is its first owner, which takes no
+	// proof, as no one else's owner role changes.
+	if noa, err := orgs.CreatePersonal(orgs.As(ctx, nil, "ada"), "noa", "Personal"); err != nil || noa == nil {
+		t.Errorf("a personal org made by another user: %v, %v", noa, err)
+	} else if ms, err := orgs.Members(ctx, noa); err != nil || len(ms) != 1 || ms[0].UserID != "noa" || ms[0].Roles[0] != orgs.OwnerRole {
+		t.Errorf("noa's personal org's members: %+v, %v", ms, err)
 	}
 	// Its user stays its owner, whoever else is.
 	check(t, orgs.Assign(ctx, kim, "mal", kim.Scope(), orgs.OwnerRole))

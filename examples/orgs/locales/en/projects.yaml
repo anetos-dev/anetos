@@ -1,0 +1,49 @@
+# The projects pages' English text (anetos make:crud): yours to change.
+# Translate it with a file of the same keys in another locale's folder
+# (locales/bn/projects.yaml).
+projects:
+  title: "Projects"
+  one: "Project #{id}"
+  new: "New project"
+  editing: "Edit project"
+  edit: "Edit"
+  delete: "Delete"
+  save: "Save"
+  cancel: "Cancel"
+  back: "All projects"
+  empty: "No projects yet."
+  actions: "Actions"
+  pages: "Pages"
+  previous: "Previous"
+  next: "Next"
+  page: "Page {page} of {pages}"
+  created: "Project created."
+  updated: "Project saved."
+  deleted: "Project deleted."
+  created_at: "Created"
+  people:
+    title: "People"
+    empty: "No one has a role on this project; the organization's owners and admins see it."
+    who: "Member or team"
+    role: "Role"
+    give: "Give the role"
+    given: "Role given."
+    remove: "Remove"
+    removed: "Role taken away."
+  invite:
+    title: "Invite someone to this project"
+    send: "Send the invitation"
+  token:
+    title: "API token"
+    text: "A token for this project only: it works in this organization's API, with your roles on this project, for 90 days."
+    create: "Create a token"
+    shown_once: "Your new token, shown once:"
+  fields:
+    "name": "Name"
+    "description": "Description"
+  # The fields' names in validation messages ("The title field is
+  # required."): the inputs' label tags.
+  labels:
+    "name": "name"
+    "description": "description"
+    "token": "token name"

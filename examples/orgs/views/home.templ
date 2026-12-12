@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package views
+
+import (
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/web"
+
+	"anetos.dev/anetos/examples/orgs/app/models"
+	"anetos.dev/anetos/examples/orgs/views/ui"
+)
+
+// Home is the home page. Its text is in locales/en/app.yaml.
+templ Home() {
+	@Layout(i18n.T(ctx, "home.title")) {
+		@ui.PageHeader(i18n.T(ctx, "home.welcome"), i18n.T(ctx, "home.lead"))
+		@ui.Card("") {
+			if _, ok := auth.User[*models.User](ctx); ok {
+				@ui.LinkButton(web.MustURL(ctx, "orgs.index"), ui.Primary) {
+					{ i18n.T(ctx, "home.orgs") }
+				}
+			} else {
+				@ui.Cluster() {
+					@ui.LinkButton(web.MustURL(ctx, "register"), ui.Primary) {
+						{ i18n.T(ctx, "auth.register.title") }
+					}
+					@ui.LinkButton(web.MustURL(ctx, "login"), ui.Secondary) {
+						{ i18n.T(ctx, "auth.login.title") }
+					}
+				}
+			}
+		}
+	}
+}

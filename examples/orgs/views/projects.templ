@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package views
+
+import (
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/view"
+	"anetos.dev/anetos/web"
+
+	"anetos.dev/anetos/examples/orgs/app/access"
+	"anetos.dev/anetos/examples/orgs/app/models"
+	"anetos.dev/anetos/examples/orgs/views/ui"
+)
+
+// The projects pages (anetos make:crud, moved into the org). Their text
+// is in locales/en/projects.yaml.
+
+// ProjectsPage lists a page of the projects the user may view.
+templ ProjectsPage(page db.Page[models.Project]) {
+	@Layout(i18n.T(ctx, "projects.title")) {
+		@ui.PageHeader(i18n.T(ctx, "projects.title"), org(ctx).Name) {
+			if can(ctx, org(ctx).Scope(), access.CreateProjects) {
+				@ui.LinkButton(web.MustURL(ctx, "projects.new"), ui.Primary) {
+					{ i18n.T(ctx, "projects.new") }
+				}
+			}
+		}
+		if page.Total == 0 {
+			@ui.Empty(i18n.T(ctx, "projects.empty"))
+		} else {
+			@ui.Table() {
+				<thead>
+					<tr>
+						<th>{ i18n.T(ctx, "projects.fields.name") }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range page.Data {
+						<tr>
+							<td><a href={ web.URL(ctx, "projects.show", row.ID) }>{ row.Name }</a></td>
+						</tr>
+					}
+				</tbody>
+			}
+			if page.LastPage > 1 {
+				@ui.Pagination(ui.PagesOf(ctx, page, i18n.T(ctx, "projects.pages"), i18n.T(ctx, "projects.page", "page", page.CurrentPage, "pages", page.LastPage), i18n.T(ctx, "projects.previous"), i18n.T(ctx, "projects.next")))
+			}
+		}
+	}
+}
+
+// ProjectPage shows a project: its tasks, who has a role on it, and the
+// forms the user's roles allow.
+templ ProjectPage(row models.Project, tasks []models.Task, people ProjectPeople) {
+	@Layout(row.Name) {
+		@ui.PageHeader(row.Name, row.Description) {
+			@ui.Cluster() {
+				if can(ctx, row.Scope(), access.EditProjects) {
+					@ui.LinkButton(web.MustURL(ctx, "projects.edit", row.ID), ui.Secondary) {
+						{ i18n.T(ctx, "projects.edit") }
+					}
+				}
+				if can(ctx, row.Scope(), access.DeleteProjects) {
+					@ui.PostButton(web.MustURL(ctx, "projects.delete", row.ID), "DELETE", ui.Danger) {
+						{ i18n.T(ctx, "projects.delete") }
+					}
+				}
+			}
+		}
+		@ui.Card(i18n.T(ctx, "tasks.title")) {
+			if len(tasks) == 0 {
+				@ui.Empty(i18n.T(ctx, "tasks.empty"))
+			} else {
+				@ui.Table() {
+					<tbody>
+						for _, t := range tasks {
+							<tr>
+								<td>
+									if t.Done {
+										<s>{ t.Title }</s>
+									} else {
+										{ t.Title }
+									}
+								</td>
+								@ui.ActionsCell() {
+									if can(ctx, row.Scope(), access.EditTasks) {
+										@ui.PostButton(web.MustURL(ctx, "tasks.update", row.ID, t.ID), "PUT", ui.Secondary, ui.Small) {
+											if t.Done {
+												{ i18n.T(ctx, "tasks.reopen") }
+											} else {
+												{ i18n.T(ctx, "tasks.done") }
+											}
+										}
+										@ui.PostButton(web.MustURL(ctx, "tasks.delete", row.ID, t.ID), "DELETE", ui.Danger, ui.Small) {
+											{ i18n.T(ctx, "tasks.delete") }
+										}
+									}
+								}
+							</tr>
+						}
+					</tbody>
+				}
+			}
+			if can(ctx, row.Scope(), access.EditTasks) {
+				@ui.Form(web.MustURL(ctx, "tasks.create", row.ID), "POST", nil) {
+					@ui.Field("title", i18n.T(ctx, "tasks.fields.title"), "") {
+						@ui.Input("title", "", view.Old(ctx, "title", ""), nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "tasks.add") }
+						}
+					}
+				}
+			}
+		}
+		@ui.Card(i18n.T(ctx, "projects.people.title")) {
+			if len(people.Grants) == 0 {
+				@ui.Empty(i18n.T(ctx, "projects.people.empty"))
+			} else {
+				@ui.Table() {
+					<tbody>
+						for _, g := range people.Grants {
+							<tr>
+								<td>
+									if g.Team {
+										{ i18n.T(ctx, "orgs.members.team", "team", g.Name) }
+									} else {
+										{ g.Name }
+									}
+								</td>
+								<td>{ roleName(ctx, g.Role) }</td>
+								@ui.ActionsCell() {
+									if can(ctx, row.Scope(), access.ManagePeople) && (!g.Team || can(ctx, org(ctx).Scope(), orgs.ManageTeams)) {
+										@ui.InlineForm(web.MustURL(ctx, "projects.people.remove", row.ID), "POST", nil) {
+											<input type="hidden" name="who" value={ g.Who }/>
+											@ui.Button(ui.Danger, nil, ui.Small) {
+												{ i18n.T(ctx, "projects.people.remove") }
+											}
+										}
+									}
+								}
+							</tr>
+						}
+					</tbody>
+				}
+			}
+			if can(ctx, row.Scope(), access.ManagePeople) {
+				@ui.Form(web.MustURL(ctx, "projects.people.give", row.ID), "POST", nil) {
+					@ui.Field("who", i18n.T(ctx, "projects.people.who"), "") {
+						@ui.Select("who", choiceOptions(ctx, people.Choices), "", nil)
+					}
+					@ui.Field("role", i18n.T(ctx, "projects.people.role"), "") {
+						@ui.Select("role", projectRoles(ctx), access.Contributor, nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "projects.people.give") }
+						}
+					}
+				}
+			}
+		}
+		if can(ctx, row.Scope(), orgs.InviteMembers) {
+			@ui.Card(i18n.T(ctx, "projects.invite.title")) {
+				@ui.Form(web.MustURL(ctx, "projects.invite", row.ID), "POST", nil) {
+					@ui.Field("email", i18n.T(ctx, "orgs.fields.email"), "") {
+						@ui.Input("email", "email", view.Old(ctx, "email", ""), nil)
+					}
+					@ui.Field("role", i18n.T(ctx, "projects.people.role"), "") {
+						@ui.Select("role", projectRoles(ctx), access.Contributor, nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "projects.invite.send") }
+						}
+					}
+				}
+			}
+		}
+		if can(ctx, row.Scope(), access.EditProjects) {
+			@ui.Card(i18n.T(ctx, "projects.token.title")) {
+				if token := view.Flash(ctx, "token"); token != "" {
+					@ui.Note() {
+						{ i18n.T(ctx, "projects.token.shown_once") }
+						<code>{ token }</code>
+					}
+				}
+				<p>{ i18n.T(ctx, "projects.token.text") }</p>
+				@ui.Form(web.MustURL(ctx, "projects.tokens.create", row.ID), "POST", nil) {
+					@ui.Field("name", i18n.T(ctx, "projects.labels.token"), "") {
+						@ui.Input("name", "", "", nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Secondary, nil) {
+							{ i18n.T(ctx, "projects.token.create") }
+						}
+					}
+				}
+			}
+		}
+		<p><a href={ web.URL(ctx, "projects.index") }>{ i18n.T(ctx, "projects.back") }</a></p>
+	}
+}
+
+// ProjectForm creates a project, or edits one when its ID is set. After a
+// failed post, view.Old refills the fields and view.Errors has the
+// messages.
+templ ProjectForm(row models.Project) {
+	if row.ID == 0 {
+		@Layout(i18n.T(ctx, "projects.new")) {
+			@ui.Narrow() {
+				<h1>{ i18n.T(ctx, "projects.new") }</h1>
+				@ui.Card("") {
+					@ui.Form(web.MustURL(ctx, "projects.create"), "POST", nil) {
+						@projectFields(row)
+					}
+				}
+			}
+		}
+	} else {
+		@Layout(i18n.T(ctx, "projects.editing")) {
+			@ui.Narrow() {
+				<h1>{ i18n.T(ctx, "projects.editing") }</h1>
+				@ui.Card("") {
+					@ui.Form(web.MustURL(ctx, "projects.update", row.ID), "PUT", nil) {
+						@projectFields(row)
+					}
+				}
+			}
+		}
+	}
+}
+
+// projectFields are the form's fields and buttons.
+templ projectFields(row models.Project) {
+	@ui.Field("name", i18n.T(ctx, "projects.fields.name"), "") {
+		@ui.Input("name", "", view.Old(ctx, "name", row.Name), nil)
+	}
+	@ui.Field("description", i18n.T(ctx, "projects.fields.description"), "") {
+		@ui.Textarea("description", view.Old(ctx, "description", row.Description), templ.Attributes{"rows": "6"})
+	}
+	@ui.Actions() {
+		@ui.Button(ui.Primary, nil) {
+			{ i18n.T(ctx, "projects.save") }
+		}
+		if row.ID == 0 {
+			<a href={ web.URL(ctx, "projects.index") }>{ i18n.T(ctx, "projects.cancel") }</a>
+		} else {
+			<a href={ web.URL(ctx, "projects.show", row.ID) }>{ i18n.T(ctx, "projects.cancel") }</a>
+		}
+	}
+}

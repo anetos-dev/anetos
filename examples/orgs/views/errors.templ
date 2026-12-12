@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package views
+
+import (
+	"maps"
+	"slices"
+
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/web"
+
+	"anetos.dev/anetos/examples/orgs/views/ui"
+)
+
+// ErrorPage is the page of an error, such as a 404, in the app's layout
+// (routes.Register sets it with ErrorPages). Debug mode (APP_DEBUG) shows
+// a server error's details on the framework's page instead. A URL that
+// matches no route runs only the global middleware, so its page has no
+// session: the header shows the links of a guest.
+templ ErrorPage(e web.ErrorPage) {
+	@Layout(e.Title) {
+		@ui.Narrow() {
+			@ui.Stack() {
+				@ui.PageHeader(e.Title, e.Detail)
+				if len(e.Errors) > 0 {
+					@ui.Card("") {
+						<ul>
+							for _, field := range slices.Sorted(maps.Keys(e.Errors)) {
+								<li><strong>{ field }</strong>: { e.Errors[field] }</li>
+							}
+						</ul>
+					}
+				}
+				<p>
+					@ui.LinkButton(web.MustURL(ctx, "home"), ui.Primary) {
+						{ i18n.T(ctx, "errors.home") }
+					}
+				</p>
+				if e.RequestID != "" {
+					@ui.Note() {
+						<small>{ i18n.T(ctx, "http.request_id", "id", e.RequestID) }</small>
+					}
+				}
+			}
+		}
+	}
+}

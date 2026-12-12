@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package views
+
+import (
+	"strings"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/view"
+	"anetos.dev/anetos/web"
+
+	"anetos.dev/anetos/examples/orgs/app/models"
+	"anetos.dev/anetos/examples/orgs/public"
+	"anetos.dev/anetos/examples/orgs/views/ui"
+)
+
+// Layout is the page shell: the header with the app's links, the flash
+// message, then the page, which passes its content as children, and the
+// footer, with links to the page in the app's other languages once it
+// has some. Its markup is views/ui's components, styled by
+// public/static/app.css.
+templ Layout(title string) {
+	<!DOCTYPE html>
+	<html lang={ i18n.Locale(ctx) } dir={ i18n.Dir(ctx) }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title } · Orgs</title>
+			for _, a := range web.Alternates(ctx) {
+				<link rel="alternate" hreflang={ a.Locale } href={ a.URL }/>
+			}
+			<link rel="icon" href={ public.Assets.URL("favicon.svg") } type="image/svg+xml"/>
+			@ui.Head()
+			<script src={ public.Assets.URL("htmx.min.js") } defer></script>
+		</head>
+		<body hx-headers={ `{"X-CSRF-Token": "` + view.CSRFToken(ctx) + `"}` }>
+			@ui.Header("Orgs", web.MustURL(ctx, "home")) {
+				@ui.Nav(i18n.T(ctx, "nav.label")) {
+					if o, ok := orgs.Current(ctx); ok {
+						// In an org: its name, which leads back to the user's
+						// orgs, and its pages.
+						@ui.NavLink(web.MustURL(ctx, "orgs.index"), o.Name, false)
+						@orgNav()
+					} else if _, ok := auth.User[*models.User](ctx); ok {
+						@navLink("orgs.index", i18n.T(ctx, "nav.orgs"))
+					} else {
+						@navLink("home", i18n.T(ctx, "nav.home"))
+					}
+				}
+				@AccountMenu()
+			}
+			@ui.Main() {
+				if msg := view.Flash(ctx, "status"); msg != "" {
+					@ui.Flash(ui.Success) {
+						{ msg }
+					}
+				}
+				if msg := view.Flash(ctx, "error"); msg != "" {
+					@ui.Flash(ui.Error) {
+						{ msg }
+					}
+				}
+				{ children... }
+			}
+			@ui.Footer() {
+				<p>Orgs</p>
+				@ui.LanguageSwitcher(i18n.T(ctx, "nav.languages"))
+			}
+		</body>
+	</html>
+}
+
+// navLink links to the named route, marked as the current page when the
+// request is for a route of its group: for posts.index, the routes named
+// posts.something (posts.show, posts.edit…).
+templ navLink(route, label string) {
+	@ui.NavLink(web.MustURL(ctx, route), label, web.RouteIs(ctx, route, strings.TrimSuffix(route, ".index")+".*"))
+}

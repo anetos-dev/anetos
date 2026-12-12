@@ -171,5 +171,6 @@ grant, and denying a permission a role allows are out of scope.
 ## See also
 
 - [Roles and permissions](../guides/roles-and-permissions.md)
+- [Organizations](organizations.md): tenants built on these roles
 - [Authentication and authorization](authentication.md)
 - [Authentication reference](../reference/auth.md#roles-and-permissions)

@@ -613,7 +613,9 @@ and make renewing automatic. Warning; A04:2025.
   Package `orgs`'s is `check.orgs` (since v0.8): grants or teams in an
   org without a seat (problem: a member nobody sees in the list), seats
   without grants (warning), orgs without an owner (problem), org-owned
-  tables without `org_id` (problem), and unique keys of org-owned
+  tables without `org_id` (problem), an `org_id` that takes NULL
+  (problem: no one sees a row without an org) or has no foreign key to
+  `orgs` (warning), and unique keys of org-owned
   tables that leave `org_id` out (warning: one org's value keeps the
   others from using it, and tells them it exists).
 - `check.panic`: a check or a rule panicked, so it didn't check

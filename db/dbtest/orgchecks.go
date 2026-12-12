@@ -72,6 +72,12 @@ func testOrgChecks(t *testing.T, ctx context.Context, app *anetos.App, acme *org
 	exec("CREATE UNIQUE INDEX st_o_tags_doctor ON st_o_tags (code)")
 	exec("CREATE UNIQUE INDEX st_o_tags_pk ON st_o_tags (id, code)")                // holds the primary key: per org
 	exec("CREATE UNIQUE INDEX st_o_tasks_doctor ON st_o_tasks (project_id, title)") // a child's resource: per org
+	// An owned table whose org_id was added to existing rows, half done:
+	// NULL allowed, no foreign key.
+	o, err := anetos.Resolve[*orgs.Orgs](app)
+	check(t, err)
+	check(t, o.Own(stOLoose{}))
+	exec("CREATE TABLE st_o_loose (id BIGINT PRIMARY KEY, org_id BIGINT NULL)")
 	out, _ = run("doctor")
 	for _, want := range []string{
 		"problem orgs: user sneak has grants or teams in acme but no seat",
@@ -80,13 +86,15 @@ func testOrgChecks(t *testing.T, ctx context.Context, app *anetos.App, acme *org
 		"warning orgs: and 3 more like it", // ghost10, ghost11, and dan in lonely-co
 		"problem orgs: lonely-co has no owner",
 		"warning orgs: the unique key st_o_tags_doctor of the org-owned table st_o_tags (code) leaves org_id out",
+		"problem orgs: the org_id column of the org-owned table st_o_loose takes NULL",
+		"warning orgs: the org_id column of the org-owned table st_o_loose has no foreign key to orgs",
 	} {
 		if !slices.ContainsFunc(orgsLines(out), func(l string) bool { return strings.HasPrefix(l, want) }) {
 			t.Errorf("doctor: no %q in\n%s", want, out)
 		}
 	}
-	if n := len(orgsLines(out)); n != 14 {
-		t.Errorf("doctor: %d orgs findings, want 14:\n%s", n, out)
+	if n := len(orgsLines(out)); n != 16 {
+		t.Errorf("doctor: %d orgs findings, want 16:\n%s", n, out)
 	}
 
 	// The security check: the tool's sites, judged with the owned tables.
@@ -149,6 +157,8 @@ func testOrgChecks(t *testing.T, ctx context.Context, app *anetos.App, acme *org
 			exec("DROP INDEX " + ix[0])
 		}
 	}
+	exec("DROP TABLE st_o_loose")
+	exec("CREATE TABLE st_o_loose (id BIGINT PRIMARY KEY, org_id BIGINT NOT NULL, FOREIGN KEY (org_id) REFERENCES orgs (id))")
 	out, _ = run("doctor")
 	if got := orgsLines(out); !slices.Equal(got, []string{"ok orgs"}) {
 		t.Errorf("doctor, put back:\n%s", out)

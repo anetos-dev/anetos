@@ -38,7 +38,7 @@ will still change before v1.
   servers) and Gemini: typed calls, tools that run as the user, agents,
   stored conversations, streaming, budgets and a test fake
   ([`examples/assistant`](examples/assistant)); roles and permissions,
-  global and per team ([`examples/teams`](examples/teams));
+  global and per team ([`examples/rbac`](examples/rbac));
   internationalization, with Bangla, French and Spanish translations of
   the framework ([`examples/i18n`](examples/i18n)); an audit log and
   soft deletes ([`examples/audit`](examples/audit)); the admin (module

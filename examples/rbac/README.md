@@ -1,6 +1,9 @@
-# Teams: roles and permissions
+# RBAC: roles and permissions
 
-A JSON API where users work in teams, made with package `auth/rbac`:
+A JSON API where users work in teams, made with package `auth/rbac` by
+hand. Its teams are a scope of rbac's (`team:42`) that the app keeps in
+its own table; for organizations with members, teams, invitations and
+transfer, see [`orgs`](../orgs):
 
 - **Permissions in code** ([`permissions.go`](permissions.go)): view,
   create and delete projects, manage members, delete teams, manage roles,

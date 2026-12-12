@@ -166,7 +166,8 @@ func (o *Orgs) doctor(ctx context.Context) []anetos.Finding {
 	return append(out, o.schemaFindings(ctx)...)
 }
 
-// schemaFindings checks each owned table has org_id, and that its
+// schemaFindings checks each owned table has org_id, NOT NULL with its
+// foreign key to orgs, and that its
 // unique keys are unique per org (D448): a key unique across orgs tells
 // one org what another has, and keeps it from using the value. A key
 // with org_id, the primary key, or a child's resource column (whose
@@ -190,10 +191,24 @@ func (o *Orgs) schemaFindings(ctx context.Context) []anetos.Finding {
 			continue // not migrated yet: migrate's check says so
 		}
 		t := tables[i]
-		if !slices.ContainsFunc(t.Columns, func(c migrate.ColumnInfo) bool { return strings.EqualFold(c.Name, "org_id") }) {
+		col := slices.IndexFunc(t.Columns, func(c migrate.ColumnInfo) bool { return strings.EqualFold(c.Name, "org_id") })
+		if col < 0 {
 			out = append(out, anetos.Finding{Severity: anetos.Problem, Message: fmt.Sprintf(
 				"the org-owned table %s has no org_id column: add it in a migration (orgs.OwnedColumns)", name)})
 			continue
+		}
+		// An org_id added to a table that had rows, half done: NULL is no
+		// org's, so those rows are no one's; without the foreign key, a
+		// row can name an org that doesn't exist.
+		if t.Columns[col].Nullable {
+			out = append(out, anetos.Finding{Severity: anetos.Problem, Message: fmt.Sprintf(
+				"the org_id column of the org-owned table %s takes NULL, and no one sees a row without an org: set every row's org, then make it NOT NULL", name)})
+		}
+		if !slices.ContainsFunc(t.ForeignKeys, func(f migrate.ForeignKeyInfo) bool {
+			return len(f.Columns) == 1 && strings.EqualFold(f.Columns[0], "org_id") && tableKey(f.Table) == tableKey("orgs")
+		}) {
+			out = append(out, anetos.Finding{Severity: anetos.Warning, Message: fmt.Sprintf(
+				"the org_id column of the org-owned table %s has no foreign key to orgs: add it as orgs.OwnedColumns does", name)})
 		}
 		perOrg := []string{"org_id"}
 		o.mu.RLock()

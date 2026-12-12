@@ -96,13 +96,15 @@ jobs:
       - name: examples on PostgreSQL and MySQL
         if: matrix.part == 'modules'
         run: |
-          for e in tracker assistant; do
+          for e in tracker assistant orgs; do
             PGPASSWORD=secret psql -h 127.0.0.1 -U postgres -qc "CREATE DATABASE ${e}_test"
             (cd examples/$e && DB_DRIVER=postgres DB_URL="postgres://postgres:secret@127.0.0.1:5432/${e}_test?sslmode=disable" go test -count=1 ./...)
           done
           # MySQL 8 can't search vectors: the assistant refuses it.
-          mysql -h 127.0.0.1 -u root -psecret -e "CREATE DATABASE tracker_test"
-          (cd examples/tracker && DB_DRIVER=mysql DB_URL="root:secret@tcp(127.0.0.1:3306)/tracker_test?parseTime=true" go test -count=1 ./...)
+          for e in tracker orgs; do
+            mysql -h 127.0.0.1 -u root -psecret -e "CREATE DATABASE ${e}_test"
+            (cd examples/$e && DB_DRIVER=mysql DB_URL="root:secret@tcp(127.0.0.1:3306)/${e}_test?parseTime=true" go test -count=1 ./...)
+          done
       - if: matrix.part == 'core'
         run: make bench-check
 

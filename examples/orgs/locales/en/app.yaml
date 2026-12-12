@@ -1,0 +1,19 @@
+# The app's English text. Translate it with the same keys in another
+# locale's folder (locales/bn/app.yaml).
+nav:
+  label: "Main"
+  home: "Home"
+  orgs: "Organizations"
+  projects: "Projects"
+  members: "Members"
+  teams: "Teams"
+  settings: "Settings"
+  languages: "Languages"
+  menu: "Menu"
+errors:
+  home: "Go to the home page"
+home:
+  title: "Home"
+  welcome: "Orgs"
+  lead: "Organizations with members, teams and projects: each sees only its own."
+  orgs: "Your organizations"

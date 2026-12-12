@@ -299,7 +299,8 @@ var (
 	ErrRawSQL error = &statusError{"orgs: SQL written by hand names an org-owned table", http.StatusInternalServerError}
 	// ErrOwnersChanged is returned for a transfer or a deletion started
 	// within ORGS_CHANGE_TTL of an owner's removal by someone else, or
-	// approved by an owner of less than ORGS_CHANGE_TTL: owners are told
+	// started or approved by an owner of less than ORGS_CHANGE_TTL (with
+	// ORGS_CHANGE_APPROVAL on, in an org that had an owner): owners are told
 	// of each change and have that long to act (409).
 	ErrOwnersChanged error = &statusError{"orgs: the org's owners changed recently", http.StatusConflict}
 	// ErrChangePending is returned when an org already has a transfer or

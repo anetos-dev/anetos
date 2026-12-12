@@ -127,7 +127,26 @@ All notable changes to this project are documented here. The format follows
   `orgs.Owned`. `orgs.As`, `In` and `Each` filter again inside
   `orgs.Unfiltered`.
 
+- `examples/orgs` (E8): a web app with organizations added by hand to a
+  `make:auth` project: personal orgs, members, teams, projects with
+  tasks, invitations (into the org, a team or a project), transfer and
+  deletion, tokens limited to a project; a test of every entry point
+  proving no row crosses orgs or reaches a user without a grant, on
+  SQLite, PostgreSQL and MySQL. The guides
+  [Add organizations](docs/site/guides/add-organizations.md),
+  [Invite people to an org](docs/site/guides/org-invitations.md) and
+  [Transfer and delete orgs](docs/site/guides/org-transfer-and-deletion.md),
+  the concept page [Organizations](docs/site/concepts/organizations.md)
+  and the [orgs reference](docs/site/reference/orgs.md).
+  `orgs.CreatePersonal` asks no proof of a request's other user (an
+  administrator creating accounts): its user is its first owner.
+  `doctor`'s `orgs` check reports an owned table's `org_id` that takes
+  NULL (problem) or has no foreign key to `orgs` (warning), as a table
+  made org-owned in steps leaves it until the last.
+
 ### Changed
+- `examples/teams` is now `examples/rbac`, unchanged (E8): "team" means
+  a group of an org's members.
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind
   `global` (RB1).
 - Migrations run without row filters (SC1): a migration's queries and

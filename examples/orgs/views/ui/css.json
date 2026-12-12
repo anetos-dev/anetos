@@ -1,0 +1,13 @@
+{
+	"framework": "anetos",
+	"anetos": "(devel)",
+	"files": {
+		"public/static/app.css": "ab6c34b8152120389f33cbf7c49a275120dd2bd0045d4816c6d718df2de359d2",
+		"views/ui/classes.go": "9c2b1edec2539a90629a66503ef427611bdf6040ea674b6295ee7d41a0760d19",
+		"views/ui/data.templ": "aef5daece60840128553ddbeaa4019341a75d23b5b6e65e8cc448458621983eb",
+		"views/ui/form.templ": "a88f71c7567fdaae87f0bf9b19a054a1481f349410de2c59daa88dc32f963736",
+		"views/ui/page.templ": "f2ddf6b5384b07cabba1d1b9f292bf68d55b1b2fe444e91380a751e3a84b41de",
+		"views/ui/shell.templ": "172af327742b91a4c0fd01780b8727dc4e40e7f2af2bc9b7d57795fe8008034f",
+		"views/ui/ui.go": "78a437541058b93a3c7fde23abcc0a1a4eba36334dc4484b3f0c712a49c7f5c0"
+	}
+}

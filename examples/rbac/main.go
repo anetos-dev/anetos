@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command teams is a JSON API where users work in teams, with roles in
+// Command rbac is a JSON API where users work in teams, with roles in
 // each team (owner, member, guest) and across all of them (admin,
 // support), and roles administrators add: package auth/rbac. Users log
 // in with API tokens; seed creates some.

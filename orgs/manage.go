@@ -73,7 +73,10 @@ func create(ctx context.Context, org *Org, owner string) (*Org, error) {
 		if err := notifyCtx(ctx, org, "created", map[string]any{"name": org.Name, "personal": org.IsPersonal()}, OrgCreated{Org: *org, Personal: org.IsPersonal()}); err != nil {
 			return err
 		}
-		return assign(ctx, org, owner, org.Scope(), []string{OwnerRole}, owner)
+		// The new org's first owner: nobody else's owner role changes, so
+		// no proof is asked of an acting user creating it for them (a
+		// personal org made at a sign-up by an administrator).
+		return assignRoles(ctx, org, owner, org.Scope(), []string{OwnerRole}, owner, false)
 	})
 	if err != nil {
 		// Two creations at once: the unique index refused the second (its
@@ -232,6 +235,12 @@ func Assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, role
 }
 
 func assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles []string, by string) error {
+	return assignRoles(ctx, org, userID, scope, roles, by, true)
+}
+
+// assignRoles is assign; proof is whether making the user an owner takes
+// the acting user's proof ([ownerProof]).
+func assignRoles(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles []string, by string, proof bool) error {
 	if err := lock(ctx, org); err != nil {
 		return err
 	}
@@ -240,7 +249,7 @@ func assign(ctx context.Context, org *Org, userID string, scope rbac.Scope, role
 		return err
 	}
 	addsOwner := scope == org.Scope() && slices.Contains(roles, OwnerRole) && !slices.Contains(before, OwnerRole)
-	if addsOwner {
+	if addsOwner && proof {
 		if err := ownerProof(ctx, userID); err != nil {
 			return err
 		}

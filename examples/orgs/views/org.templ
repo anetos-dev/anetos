@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package views
+
+import (
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/view"
+	"anetos.dev/anetos/web"
+
+	"anetos.dev/anetos/examples/orgs/app/models"
+	"anetos.dev/anetos/examples/orgs/views/ui"
+)
+
+// The org's own pages: members, teams, settings. Their links fill {org}
+// from the current org (web.URL(ctx, "members.index")).
+
+// orgNav is the nav of the org's pages, in the layout's header.
+templ orgNav() {
+	@navLink("projects.index", i18n.T(ctx, "nav.projects"))
+	@navLink("members.index", i18n.T(ctx, "nav.members"))
+	@navLink("teams.index", i18n.T(ctx, "nav.teams"))
+	@navLink("orgs.settings", i18n.T(ctx, "nav.settings"))
+}
+
+// MembersPage lists the org's members with their roles on it, the form
+// to change one, the pending invitations and the form to invite.
+templ MembersPage(data MembersData) {
+	@Layout(i18n.T(ctx, "orgs.members.title")) {
+		@ui.PageHeader(i18n.T(ctx, "orgs.members.title"), org(ctx).Name)
+		@ui.Table() {
+			<thead>
+				<tr>
+					<th>{ i18n.T(ctx, "orgs.members.name") }</th>
+					<th>{ i18n.T(ctx, "orgs.members.role") }</th>
+					<th>{ i18n.T(ctx, "orgs.members.joined") }</th>
+					<th>
+						@ui.SROnly(i18n.T(ctx, "orgs.members.actions"))
+					</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, m := range data.Members {
+					<tr>
+						<td>{ userName(data.Users, m.Member.UserID) }</td>
+						<td>
+							if m.OrgRole != "" {
+								{ roleName(ctx, m.OrgRole) }
+							} else {
+								{ i18n.T(ctx, "orgs.members.projects_only") }
+							}
+						</td>
+						<td>{ i18n.Date(ctx, m.Member.JoinedAt) }</td>
+						@ui.ActionsCell() {
+							if can(ctx, org(ctx).Scope(), orgs.ManageMembers) {
+								@ui.InlineForm(web.MustURL(ctx, "members.update", m.Member.UserID), "PUT", nil) {
+									@ui.Select("role", orgRoles(ctx), m.OrgRole, templ.Attributes{"aria-label": i18n.T(ctx, "orgs.members.role")})
+									@inlineProof()
+									@ui.Button(ui.Secondary, nil, ui.Small) {
+										{ i18n.T(ctx, "orgs.members.save") }
+									}
+								}
+								@ui.InlineForm(web.MustURL(ctx, "members.remove", m.Member.UserID), "DELETE", nil) {
+									if m.OrgRole == orgs.OwnerRole {
+										@inlineProof()
+									}
+									@ui.Button(ui.Danger, nil, ui.Small) {
+										{ i18n.T(ctx, "orgs.members.remove") }
+									}
+								}
+							}
+						}
+					</tr>
+				}
+			</tbody>
+		}
+		@ui.FieldError("role")
+		@ui.FieldError("password")
+		@ui.FieldError("code")
+		@ui.PostButton(web.MustURL(ctx, "orgs.leave"), "POST", ui.Secondary, ui.Small) {
+			{ i18n.T(ctx, "orgs.members.leave") }
+		}
+		if can(ctx, org(ctx).Scope(), orgs.InviteMembers) {
+			@ui.Card(i18n.T(ctx, "orgs.members.invite")) {
+				@ui.Form(web.MustURL(ctx, "invitations.create"), "POST", nil) {
+					@ui.Field("email", i18n.T(ctx, "orgs.fields.email"), "") {
+						@ui.Input("email", "email", view.Old(ctx, "email", ""), nil)
+					}
+					@ui.Field("target", i18n.T(ctx, "orgs.members.gives"), "") {
+						@ui.Select("target", inviteTargets(ctx, data.Teams), view.Old(ctx, "target", "role:member"), nil)
+					}
+					@optionalProofFields()
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "orgs.members.send") }
+						}
+					}
+				}
+			}
+			if len(data.Invitations) > 0 {
+				@ui.Card(i18n.T(ctx, "orgs.members.pending")) {
+					@ui.Table() {
+						<tbody>
+							for _, inv := range data.Invitations {
+								<tr>
+									<td>{ inv.Email }</td>
+									<td>{ invitationTarget(ctx, inv, data.Teams) }</td>
+									<td>{ i18n.T(ctx, "orgs.members.expires", "date", i18n.Date(ctx, inv.ExpiresAt)) }</td>
+									@ui.ActionsCell() {
+										@ui.PostButton(web.MustURL(ctx, "invitations.resend", inv.ID), "POST", ui.Secondary, ui.Small) {
+											{ i18n.T(ctx, "orgs.members.resend") }
+										}
+										@ui.PostButton(web.MustURL(ctx, "invitations.revoke", inv.ID), "DELETE", ui.Danger, ui.Small) {
+											{ i18n.T(ctx, "orgs.members.revoke") }
+										}
+									}
+								</tr>
+							}
+						</tbody>
+					}
+				}
+			}
+		}
+	}
+}
+
+// TeamsPage lists the org's teams, with the form of a new one to those
+// who manage them.
+templ TeamsPage(teams []orgs.Team) {
+	@Layout(i18n.T(ctx, "teams.title")) {
+		@ui.PageHeader(i18n.T(ctx, "teams.title"), org(ctx).Name)
+		if len(teams) == 0 {
+			@ui.Empty(i18n.T(ctx, "teams.empty"))
+		} else {
+			<ul>
+				for _, t := range teams {
+					<li><a href={ web.URL(ctx, "teams.show", t.ID) }>{ t.Name }</a></li>
+				}
+			</ul>
+		}
+		if can(ctx, org(ctx).Scope(), orgs.ManageTeams) {
+			@ui.Card(i18n.T(ctx, "teams.new")) {
+				@ui.Form(web.MustURL(ctx, "teams.create"), "POST", nil) {
+					@ui.Field("name", i18n.T(ctx, "teams.fields.name"), "") {
+						@ui.Input("name", "", view.Old(ctx, "name", ""), nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "teams.create") }
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// TeamPage shows a team's members, with the forms to add and remove them,
+// rename the team and delete it.
+templ TeamPage(team orgs.Team, onTeam []string, members []orgs.Member, users map[string]models.User) {
+	@Layout(team.Name) {
+		@ui.PageHeader(team.Name, i18n.T(ctx, "teams.lead")) {
+			if can(ctx, org(ctx).Scope(), orgs.ManageTeams) {
+				@ui.PostButton(web.MustURL(ctx, "teams.delete", team.ID), "DELETE", ui.Danger) {
+					{ i18n.T(ctx, "teams.delete") }
+				}
+			}
+		}
+		if len(onTeam) == 0 {
+			@ui.Empty(i18n.T(ctx, "teams.no_members"))
+		} else {
+			@ui.Table() {
+				<tbody>
+					for _, id := range onTeam {
+						<tr>
+							<td>{ userName(users, id) }</td>
+							@ui.ActionsCell() {
+								if can(ctx, org(ctx).Scope(), orgs.ManageTeams) {
+									@ui.PostButton(web.MustURL(ctx, "teams.members.remove", team.ID, id), "DELETE", ui.Danger, ui.Small) {
+										{ i18n.T(ctx, "teams.remove") }
+									}
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		if can(ctx, org(ctx).Scope(), orgs.ManageTeams) {
+			@ui.Card(i18n.T(ctx, "teams.add")) {
+				@ui.Form(web.MustURL(ctx, "teams.members.add", team.ID), "POST", nil) {
+					@ui.Field("user", i18n.T(ctx, "teams.fields.member"), "") {
+						@ui.Select("user", memberOptions(members, onTeam, users), "", nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "teams.add") }
+						}
+					}
+				}
+			}
+			@ui.Card(i18n.T(ctx, "teams.rename")) {
+				@ui.Form(web.MustURL(ctx, "teams.update", team.ID), "PUT", nil) {
+					@ui.Field("name", i18n.T(ctx, "teams.fields.name"), "") {
+						@ui.Input("name", "", view.Old(ctx, "name", team.Name), nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Secondary, nil) {
+							{ i18n.T(ctx, "teams.save") }
+						}
+					}
+				}
+			}
+		}
+		<p><a href={ web.URL(ctx, "teams.index") }>{ i18n.T(ctx, "teams.back") }</a></p>
+	}
+}
+
+// OrgSettingsPage shows the org's name, and to its owners its transfer and
+// deletion: the pending one's step and the forms of the next, or the
+// forms to start one.
+templ OrgSettingsPage(data OrgSettingsData) {
+	@Layout(i18n.T(ctx, "orgs.settings.title")) {
+		@ui.PageHeader(i18n.T(ctx, "orgs.settings.title"), org(ctx).Name)
+		if can(ctx, org(ctx).Scope(), orgs.Manage) {
+			@ui.Card(i18n.T(ctx, "orgs.settings.name")) {
+				@ui.Form(web.MustURL(ctx, "orgs.rename"), "PUT", nil) {
+					@ui.Field("name", i18n.T(ctx, "orgs.fields.name"), i18n.T(ctx, "orgs.settings.slug_stays", "slug", org(ctx).Slug)) {
+						@ui.Input("name", "", view.Old(ctx, "name", org(ctx).Name), nil)
+					}
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "orgs.settings.save") }
+						}
+					}
+				}
+			}
+		}
+		if data.Change != nil {
+			@changeCard(data)
+		} else {
+			if can(ctx, org(ctx).Scope(), orgs.Transfer) && !org(ctx).IsPersonal() {
+				@ui.Card(i18n.T(ctx, "orgs.settings.transfer")) {
+					<p>{ i18n.T(ctx, "orgs.settings.transfer_text") }</p>
+					@ui.Form(web.MustURL(ctx, "orgs.transfer"), "POST", nil) {
+						@ui.Field("email", i18n.T(ctx, "orgs.fields.recipient"), "") {
+							@ui.Input("email", "email", view.Old(ctx, "email", ""), nil)
+						}
+						@ui.Field("slug", i18n.T(ctx, "orgs.settings.type_slug", "slug", org(ctx).Slug), "") {
+							@ui.Input("slug", "", "", templ.Attributes{"autocomplete": "off"})
+						}
+						@proofFields()
+						@ui.Actions() {
+							@ui.Button(ui.Danger, nil) {
+								{ i18n.T(ctx, "orgs.settings.start_transfer") }
+							}
+						}
+					}
+				}
+			}
+			if can(ctx, org(ctx).Scope(), orgs.Delete) && !org(ctx).IsPersonal() {
+				@ui.Card(i18n.T(ctx, "orgs.settings.delete")) {
+					<p>{ i18n.T(ctx, "orgs.settings.delete_text") }</p>
+					@ui.Form(web.MustURL(ctx, "orgs.delete"), "POST", nil) {
+						@ui.Field("slug", i18n.T(ctx, "orgs.settings.type_slug", "slug", org(ctx).Slug), "") {
+							@ui.Input("slug", "", "", templ.Attributes{"autocomplete": "off"})
+						}
+						@proofFields()
+						@ui.Actions() {
+							@ui.Button(ui.Danger, nil) {
+								{ i18n.T(ctx, "orgs.settings.delete_org") }
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// changeCard is the pending transfer or deletion: who started it, what
+// it waits for, and the forms its next steps take.
+templ changeCard(data OrgSettingsData) {
+	@ui.Card(i18n.T(ctx, "orgs.settings."+data.Change.Kind)) {
+		<p>
+			{ i18n.T(ctx, "orgs.settings.started_by", "name", userName(data.Users, data.Change.StartedBy)) }
+			if data.Change.To != "" {
+				{ " " + i18n.T(ctx, "orgs.settings.to", "name", userName(data.Users, data.Change.To)) }
+			}
+		</p>
+		<p><strong>{ changeStep(ctx, data.Change) }</strong></p>
+		if data.Change.DueAt != nil {
+			<p>{ i18n.T(ctx, "orgs.settings.due", "date", i18n.DateTime(ctx, *data.Change.DueAt)) }</p>
+		}
+		if data.Change.State == orgs.AwaitingApproval && data.Change.StartedBy != data.Me {
+			@ui.Form(web.MustURL(ctx, "orgs.change.approve"), "POST", nil) {
+				@proofFields()
+				@ui.Actions() {
+					@ui.Button(ui.Danger, nil) {
+						{ i18n.T(ctx, "orgs.settings.approve") }
+					}
+				}
+			}
+		}
+		if data.Change.State == orgs.AwaitingConfirmation && data.Change.StartedBy == data.Me {
+			@ui.Form(web.MustURL(ctx, "orgs.transfer.confirm"), "POST", nil) {
+				@proofFields()
+				@ui.Actions() {
+					@ui.Button(ui.Danger, nil) {
+						{ i18n.T(ctx, "orgs.settings.confirm") }
+					}
+				}
+			}
+		}
+		@ui.PostButton(web.MustURL(ctx, "orgs.change.cancel"), "POST", ui.Secondary) {
+			{ i18n.T(ctx, "orgs.settings.cancel") }
+		}
+	}
+}
+
+// inlineProof are a row's password and two-factor code, which making,
+// unmaking or removing an owner takes.
+templ inlineProof() {
+	<input type="password" name="password" autocomplete="current-password" placeholder={ i18n.T(ctx, "orgs.fields.password_owner_hint") } aria-label={ i18n.T(ctx, "orgs.fields.password") }/>
+	<input type="text" name="code" autocomplete="one-time-code" inputmode="numeric" size="8" placeholder={ i18n.T(ctx, "orgs.fields.code") } aria-label={ i18n.T(ctx, "orgs.fields.code") }/>
+}

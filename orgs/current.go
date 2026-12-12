@@ -50,7 +50,8 @@ func Current(ctx context.Context) (*Org, bool) {
 
 // As returns ctx in org, acting for the user with userID: package db
 // shows that user's rows of the org, as in a request of theirs. For
-// seeders, tests, commands and code outside requests. The user's grants
+// seeders, tests, commands and code outside requests. With a nil org it
+// acts for the user outside any org, as for [Create]. The user's grants
 // decide what they see; [As] checks nothing else. In a request logged in
 // with an API token limited to a resource ([LimitTo]), or in work it
 // started, the limit stays. From a context of [Unfiltered], the filters
