@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/internal/rowfilter"
 )
@@ -256,6 +258,10 @@ func (f filter) Where(ctx context.Context) ([]rowfilter.Cond, error) {
 		}
 		return append(conds, rowfilter.Cond{Column: f.m.child, Values: vals, Visibility: true}), nil
 	}
+	if _, limited := limitOf(ctx, st); limited {
+		// A token limited to a resource sees none of the org's other data.
+		return append(conds, rowfilter.Cond{Column: "org_id", Values: []any{}, Visibility: true}), nil
+	}
 	return conds, nil
 }
 
@@ -280,6 +286,16 @@ func visible(ctx context.Context, st *state, kind string, typ reflect.Type) ([]a
 		}
 	}
 	return vals, false, nil
+}
+
+// sameKey reports whether a key's value (an integer or a string, or a
+// pointer to one) is id.
+func sameKey(v any, id string) bool {
+	rv := reflect.ValueOf(v)
+	for rv.IsValid() && rv.Kind() == reflect.Pointer {
+		rv = rv.Elem()
+	}
+	return rv.IsValid() && fmt.Sprint(rv.Interface()) == id
 }
 
 // convert returns id as a value of typ (a key's type: an integer or a
@@ -319,6 +335,23 @@ func (f filter) Write(ctx context.Context, row rowfilter.Row, insert bool) error
 	case have != st.org.ID:
 		return fmt.Errorf("orgs: %s: a row of another org: %w", f.m.typ, db.ErrNotFound)
 	}
+	limit, limited := limitOf(ctx, st)
+	if limited {
+		// Within the resource only: no new resource, no row of the org's
+		// own, no child outside it.
+		switch {
+		case f.m.kind != "" && insert:
+			return fmt.Errorf("orgs: %s: the API token is limited to %s: %w", f.m.typ, limit, auth.ErrTokenScope)
+		case f.m.kind != "":
+			key, _ := row.Get(f.m.key)
+			if f.m.kind != rbac.Scope(limit).Kind() || !sameKey(key, rbac.Scope(limit).ID()) {
+				return fmt.Errorf("orgs: %s: the API token is limited to %s: %w", f.m.typ, limit, auth.ErrTokenScope)
+			}
+			return nil
+		case f.m.child == "":
+			return fmt.Errorf("orgs: %s: the API token is limited to %s: %w", f.m.typ, limit, auth.ErrTokenScope)
+		}
+	}
 	if f.m.child == "" {
 		return nil
 	}
@@ -328,6 +361,9 @@ func (f filter) Write(ctx context.Context, row rowfilter.Row, insert bool) error
 		res = res.Elem()
 	}
 	if !res.IsValid() {
+		if limited {
+			return fmt.Errorf("orgs: %s: the API token is limited to %s: %w", f.m.typ, limit, auth.ErrTokenScope)
+		}
 		return nil // a nil pointer: no resource
 	}
 	key := fmt.Sprint(res.Interface())

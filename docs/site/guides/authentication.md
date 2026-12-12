@@ -432,6 +432,34 @@ example does: a token outlives the session, so someone holding a stolen
 session shouldn't be able to make one without the password. `CreateToken`
 refuses while an admin impersonates the user (403), for the same reason.
 
+In an app with organizations, a token can be limited to one resource
+of an org, such as a project for its deploy script: pass the option
+`orgs.LimitTo` returns, once it has checked that the project is the
+org's and that the user sees it, in the same transaction as the token,
+so that a removal from the org can't come in between:
+
+```go
+var plain string
+err := db.Tx(c, func(ctx context.Context) error {
+	limit, err := orgs.LimitTo(ctx, org, u.AuthID(), project.Scope())
+	if err != nil {
+		return err
+	}
+	plain, _, err = h.auth.CreateToken(ctx, u, in.Name, []string{"projects.view", "deploy"}, 90*24*time.Hour, limit)
+	return err
+})
+```
+
+Such a token works only in that org's routes. There, permission checks
+pass only on the project, with at most its user's permissions on it,
+and the org's data shows only the project and what belongs to it; give
+it the permission that shows the project (`projects.view` here), or it
+sees nothing. Code that only asks who the user is (`auth.Current`, a
+policy, the user's own records outside the org's) still gets the user,
+so keep such routes out of the org's group. Elsewhere, `auth.Current`
+refuses the token (403). It goes when its user leaves the org or the
+project is removed.
+
 An API whose clients log in with tokens, without sessions,
 uses `a.AttemptCredentials(ctx, login, password)`: `Attempt`'s
 check and throttling, returning the user to give a token to. For a user

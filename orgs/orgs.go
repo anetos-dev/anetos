@@ -25,6 +25,10 @@
 // The current org comes from the URL ([Orgs.Group]); outside a request,
 // from [As] or [Each]. Jobs and async event listeners keep the org and
 // the user of the work that started them.
+//
+// A user's API token can be limited to one resource of an org
+// ([LimitTo]): it works only in that org's routes, and sees only the
+// resource and its children there.
 package orgs
 
 import (

@@ -450,6 +450,7 @@ type rolesView struct {
 type tokenView struct {
 	Name      string
 	Abilities string
+	LimitedTo string // the resource it is limited to ("org:3/project:7"), or "Not limited"
 	LastUsed  string
 	Expires   string
 	Created   string
@@ -516,8 +517,11 @@ func (u *userAdmin[T, U, F]) sections(c *web.Ctx, row T) ([]section, error) {
 		tv := tokensView{CSRF: csrfToken(c)}
 		mayRevoke := u.res.can(c, "update") && u.res.allowed(c, row, "tokens")
 		for _, t := range tokens {
-			v := tokenView{Name: t.Name, Abilities: strings.Join(t.Abilities, ", "), LastUsed: "Never", Expires: "Never",
+			v := tokenView{Name: t.Name, Abilities: strings.Join(t.Abilities, ", "), LimitedTo: t.LimitedTo, LastUsed: "Never", Expires: "Never",
 				Created: timeText(c, t.CreatedAt)}
+			if v.LimitedTo == "" {
+				v.LimitedTo = "Not limited"
+			}
 			if t.LastUsedAt != nil {
 				v.LastUsed = timeText(c, *t.LastUsedAt)
 			}

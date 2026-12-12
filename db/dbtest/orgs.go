@@ -493,6 +493,9 @@ func testOrgs(t *testing.T, ctx context.Context) {
 	// The org's routes.
 	testOrgRoutes(t, ctx, o, globex)
 
+	// API tokens limited to a resource.
+	testOrgTokens(t, ctx, app, o, acme, globex)
+
 	// Events for every change, and audit entries.
 	mu.Lock()
 	for _, name := range []string{"created", "renamed", "member_added", "member_removed", "roles_changed", "team_created", "team_deleted", "team_members", "staff_entered"} {

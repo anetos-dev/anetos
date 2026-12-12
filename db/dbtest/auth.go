@@ -4,8 +4,11 @@ package dbtest
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/db/migrate"
 	"anetos.dev/anetos/encryption"
+	"anetos.dev/anetos/internal/tokenscope"
 )
 
 func init() {
@@ -114,5 +118,130 @@ func testAuthTokens(t *testing.T, ctx context.Context) {
 	check(t, a.RevokeAllTokens(ctx, ada))
 	if list, _ := a.Tokens(ctx, ada); len(list) != 0 {
 		t.Errorf("tokens after RevokeAllTokens: %d", len(list))
+	}
+
+	testLimitedTokens(t, ctx, a, r)
+}
+
+// testLimitedTokens checks tokens limited to a resource (auth.LimitTo)
+// outside its org: let through by Require, refused their user; creating
+// tokens; RevokeTokensIn; the migration back and forth.
+func testLimitedTokens(t *testing.T, ctx context.Context, a *auth.Auth[stAuthUser], r *migrate.Runner) {
+	ada := stAuthUser{"ada"}
+	limited, ltok, err := a.CreateToken(ctx, ada, "ci", []string{"*"}, 0, auth.LimitTo("ada", "org:3/project:7"))
+	check(t, err)
+	if got, err := db.Find[auth.Token](ctx, ltok.ID); err != nil || got.LimitedTo != "org:3/project:7" {
+		t.Errorf("stored limited token: %+v %v", got, err)
+	}
+	var seen string
+	var idErr, createErr, sameErr error
+	var checked, ran bool
+	h := a.TokenMiddleware(a.Require(auth.RequireAbilities("x")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ran = true
+		u, _ := auth.User[stAuthUser](r.Context())
+		seen = u.id
+		_, idErr = auth.CurrentID(r.Context())
+		checked = auth.Check(r.Context())
+		_, _, createErr = a.CreateToken(r.Context(), ada, "more", []string{"*"}, 0)
+		_, _, sameErr = a.CreateToken(r.Context(), ada, "same", []string{"*"}, 0, auth.LimitTo("ada", "org:3/project:8"))
+		if idErr != nil {
+			http.Error(w, idErr.Error(), http.StatusForbidden)
+		}
+	}))))
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api", nil)
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+limited)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if !ran || w.Code != http.StatusForbidden || seen != "" || checked || !errors.Is(idErr, auth.ErrTokenScope) {
+		t.Errorf("a limited token outside its org: ran %v, %d, user %q, Check %v, %v", ran, w.Code, seen, checked, idErr)
+	}
+	if !errors.Is(createErr, auth.ErrTokenScope) || !errors.Is(sameErr, auth.ErrTokenScope) {
+		t.Errorf("tokens created by a limited token: %v, %v", createErr, sameErr)
+	}
+
+	// A limited token's new tokens: no ability it lacks, no later expiry;
+	// the option is its user's.
+	narrow, _, err := a.CreateToken(ctx, ada, "narrow", []string{"x"}, time.Hour, auth.LimitTo("ada", "org:3/project:7"))
+	check(t, err)
+	var made []error
+	mk := a.TokenMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := auth.LimitTo("ada", "org:3/project:7")
+		for _, c := range []struct {
+			abilities []string
+			ttl       time.Duration
+		}{{[]string{"*"}, time.Minute}, {[]string{"x"}, 0}, {[]string{"x"}, 2 * time.Hour}, {[]string{"x"}, 30 * time.Minute}} {
+			_, _, err := a.CreateToken(r.Context(), ada, "m", c.abilities, c.ttl, limit)
+			made = append(made, err)
+		}
+	}))
+	req = httptest.NewRequestWithContext(ctx, http.MethodGet, "/api", nil)
+	req.Header.Set("Authorization", "Bearer "+narrow)
+	mk.ServeHTTP(httptest.NewRecorder(), req)
+	if len(made) != 4 || !auth.IsDenied(made[0]) || !auth.IsDenied(made[1]) || !auth.IsDenied(made[2]) || made[3] != nil {
+		t.Errorf("tokens made by a narrow limited token: %v", made)
+	}
+	if _, _, err := a.CreateToken(ctx, stAuthUser{"bob"}, "x", nil, 0, auth.LimitTo("ada", "org:3/project:7")); err == nil {
+		t.Error("CreateToken with another user's LimitTo")
+	}
+
+	// Work done for such a request: limited the same way.
+	for _, opts := range [][]auth.UserOption{
+		{auth.WithLimitTo("org:3/project:7"), auth.WithAbilities([]string{"x"})},
+		{auth.WithAbilities([]string{"x"}), auth.WithLimitTo("org:3/project:7")},
+	} {
+		acting := a.WithUser(ctx, "ada", opts...)
+		_, outside := auth.CurrentID(acting)
+		id, inside := auth.CurrentID(tokenscope.Enter(acting, "org:3"))
+		tok, _ := auth.CurrentToken(acting)
+		if !errors.Is(outside, auth.ErrTokenScope) || inside != nil || id != "ada" || tok.LimitedTo != "org:3/project:7" || !slices.Equal(tok.Abilities, []string{"x"}) {
+			t.Errorf("WithLimitTo: %v, %q %v, %+v", outside, id, inside, tok)
+		}
+	}
+
+	// RevokeTokensIn: exactly the scope and the chains under it.
+	scopes := map[string]string{"a": "org:3/project:7", "b": "org:3/project:7/env:1", "c": "org:30/project:1",
+		"d": "org:3/project:70", "e": "org:3", "f": "Org:3/project:7", "g": "org:3/project:7"}
+	ids := map[string]int64{}
+	for name, scope := range scopes {
+		user := ada
+		if name == "g" {
+			user = stAuthUser{"bob"}
+		}
+		_, tok, err := a.CreateToken(ctx, user, name, nil, 0, auth.LimitTo(user.id, scope))
+		check(t, err)
+		ids[name] = tok.ID
+	}
+	left := func() string {
+		t.Helper()
+		var out []string
+		for name, id := range ids {
+			if _, err := db.Find[auth.Token](ctx, id); err == nil {
+				out = append(out, name)
+			}
+		}
+		slices.Sort(out)
+		return strings.Join(out, "")
+	}
+	check(t, auth.RevokeTokensIn(ctx, "org:3/project:7", "ada"))
+	if got := left(); got != "cdefg" {
+		t.Errorf("after revoking ada's in org:3/project:7: %s left, want cdefg", got)
+	}
+	check(t, auth.RevokeTokensIn(ctx, "org:3"))
+	if got := left(); got != "cf" {
+		t.Errorf("after revoking org:3's: %s left, want cf", got)
+	}
+	if err := auth.RevokeTokensIn(ctx, ""); err == nil {
+		t.Error("RevokeTokensIn without a scope")
+	}
+
+	// The migration down and up again; none to revoke without the table.
+	_, err = r.Reset(ctx)
+	check(t, err)
+	check(t, auth.RevokeTokensIn(ctx, "org:3"))
+	_, err = r.Up(ctx)
+	check(t, err)
+	if _, _, err := a.CreateToken(ctx, ada, "again", nil, 0, auth.LimitTo("ada", "org:1/project:1")); err != nil {
+		t.Errorf("after the migration again: %v", err)
 	}
 }

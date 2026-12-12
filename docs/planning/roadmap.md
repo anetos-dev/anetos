@@ -6,9 +6,9 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters), OR1a and OR1b (package `orgs`) done, TK1 next |
+| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters), OR1a and OR1b (package `orgs`) and TK1 (tokens limited to a resource) done, OR2 next |
 | **Owner** | Samiul Hoque |
-| **Last updated** | 2026-12-11 |
+| **Last updated** | 2026-12-12 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
 
 ---
@@ -767,7 +767,7 @@ everything rests on, used from Go; v0.9 generates it.
 | DF1 | Data-layer filters | The generic, fail-closed model filter in `db` on every entry point (queries, `Find`, writes by row, inserts, `Upsert`, relations, pivots, search, vector chunks); "not found" for invisible rows; explicit escape hatches; the org and user carried into jobs; every database; allocation budgets on Go 1.26 and 1.27 |
 | OR1a | Package `orgs`: the core | Orgs and slugs, members and their seats, org roles and the last-owner rule, grants only through `orgs`, the current org (path or subdomain) and its routes, `o.Own` and the filters, work outside requests (`As`, `Each`, `Unfiltered`, jobs), migration helpers (design D452–D460) |
 | OR1b | Package `orgs`: the rest | Teams, personal orgs, events, audit, commands; the framework's own code with filters on (embeddings, `search:reindex`, seeders and factories, the admin showing staff every org's rows) |
-| TK1 | Resource tokens | A user's API token limited to one resource |
+| TK1 | Resource tokens | A user's API token limited to one resource, never above the user's permissions there; deleted when the user leaves the org or the resource goes (OR3's transfer and deletion call the same) |
 | OR2 | Invitations | Three targets, acceptance at the org's edge, hashed tokens, queued localized mail, sign-up and social log-in, the endpoints an SPA uses, rate limits, pruning |
 | OR3 | Transfer and deletion | The transfer's steps, approvals, waiting period and reset; deletion's grace period, restore and purge; the last owner's account |
 | SC1 | Checks | `security:check` (raw SQL on owned tables, escape hatches), `doctor` (members against grants) |
@@ -801,6 +801,7 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 | DF1 Data-layer filters | ✅ Done 2026-12-12 (design D446–D451; Samiul's choices: the hook internal, the escape hatch taking a logged reason): `internal/rowfilter` and its use in `db` on every entry point (reads, aggregates, pagination, search, bulk and row writes, inserts, `Upsert`, eager loads, `WhereHas`, pivots, the `unique` and `exists` rules, vector chunks), failing closed; tested with stand-in filters (a tenant column, visibility lists as values and as a subquery) on every database. OR1 plugs in the org filters and carries the org and user into jobs (`anetos.Carrier`) |
 | OR1a Package `orgs`: the core | ✅ Done 2026-12-12 (design D452–D460; Samiul's choices: OR1 in two parts, owners and admins holding every permission in their org, the admin until AD2): orgs with permanent slugs, members' seats kept with their grants (grants in an org only through `orgs`: rbac refuses them otherwise), owners (`org-owner`) and admins (`org-admin`, with rbac's new `Role.Except`), the last-owner rule with locking reads, `o.Own` and the filters (owned models, resources, children), `o.Group` (path or subdomain, 404 for non-members) with `{org}` filled in URLs (`web.Router.ParamFromContext`), `orgs.As`, `Each`, `Unfiltered`, the org carried into jobs, migration helpers with composite foreign keys; tested on every database. Review102's findings fixed (an org left without an owner by two transactions at once on MySQL, a bulk update moving a child under a hidden resource, structs and table names bypassing the filter, seats outliving their grants, jobs running after the user left, and more) |
 | OR1b Package `orgs`: the rest | ✅ Done 2026-12-12 (design D461–D464; Samiul's choices: personal orgs created by the app at sign-up and deleted in OR3, teams managed with `orgs.ManageTeams` only, audit entries written by `orgs`): teams (the org's rbac groups, members only, no team owners, seats following them), personal orgs (`orgs.CreatePersonal`, `orgs:personal` with `o.SetUsers`, their user always their owner), events for every change and audit entries, `orgs.In`, the `orgs:*` commands; `ai:embed` across orgs; the admin showing staff with `orgs.EnterAny` every org's records and activity, others neither. Review103's findings fixed (the admin's activity showing org data to other staff, seats drifting through unlocked reads on MySQL, a personal org taken over, a migration that couldn't roll back on SQLite, and more) |
+| TK1 Resource tokens | ✅ Done 2026-12-12 (design D465–D468; Samiul's choices: a token is limited to a resource, never an org; it sees none of the org's own data; it goes when its user leaves the org): `auth.LimitTo` and `orgs.LimitTo`, `api_tokens.limited_to` (auth's second migration), the token's user refused outside its org (`auth.ErrTokenScope`), `rbac.Grants.LimitTo`, the filters limited to the resource and its children, tokens it creates limited the same (no wider abilities, no later expiry), `orgs.As` keeping the limit, its jobs and queued AI replies limited too, `auth.RevokeTokensIn` from `RemoveMember`, the seat's other ways out, `RemoveUser` and `RemoveResource`; the admin shows a token's limit |
 
 ### v0.9 — Organizations: the generators
 
@@ -1022,3 +1023,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-12 | OR1 split in OR1a and OR1b (Samiul's choice); OR1a designed (design D452–D460) |
 | 2026-12-12 | OR1a (package `orgs`'s core) done (design D452–D460) |
 | 2026-12-12 | OR1b (the rest of package `orgs`) done (design D461–D464) |
+| 2026-12-12 | TK1 (API tokens limited to a resource) done (design D465–D468) |

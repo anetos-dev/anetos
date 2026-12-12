@@ -46,10 +46,10 @@ Packages `auth`, `auth/password`, `auth/social` and `auth/rbac`. How-to: [Authen
 | `a.ConfirmPassword(ctx, password)`, `a.PasswordConfirmed(ctx)` | Checks the logged-in user's password again, which holds for `AUTH_CONFIRM_TTL`; `auth.ErrInvalidCredentials` (also without a password); `AUTH_THROTTLE` tries a minute for the user, from any address, and 50 wrong passwords a day (UTC, shared with `ChangePassword`); not while impersonating another user. For a user without a password, a login through `Login` counts. Logging in or out, and impersonating someone, forget it; never for API tokens |
 | `a.SupportsRemember()` | Whether "remember me" is available (`Users.RememberToken` set) |
 | `a.Logout(ctx)` | Empties the session, removes the cookie, replaces the remember token |
-| `auth.User[U](ctx)` | The logged-in user, and whether there is one |
-| `auth.Current[U](ctx)` | The logged-in user, `auth.ErrUnauthenticated`, or the load error |
+| `auth.User[U](ctx)` | The logged-in user, and whether there is one (none for a token limited to a resource elsewhere) |
+| `auth.Current[U](ctx)` | The logged-in user, `auth.ErrUnauthenticated`, `auth.ErrTokenScope` (403) for a token limited to a resource outside the request's org, or the load error |
 | `auth.Check(ctx)` | Whether a user is logged in |
-| `auth.CurrentID(ctx)` | The logged-in user's `AuthID`, `auth.ErrUnauthenticated`, or the load error, for code that works with any user type |
+| `auth.CurrentID(ctx)` | The logged-in user's `AuthID`, `auth.ErrUnauthenticated`, `auth.ErrTokenScope`, or the load error, for code that works with any user type |
 | `a.WithUser(ctx, userID, opts...)`, `auth.WithUser(ctx, userID, opts...)` | A context whose logged-in user is that user (loaded with `Users.ByID` when asked for; none if it doesn't exist), for queue jobs and commands working for a user; no session (`Attempt`, `Login` and `Logout` refuse) and no token, unless `auth.WithAbilities(abilities)` gives it a token's limits. The function finds the app's Auth in ctx |
 | `auth.Intended(ctx, fallback)` | The page a guest asked for before logging in, or `fallback` |
 
@@ -89,11 +89,14 @@ see [Two-factor authentication](../guides/two-factor.md). Needs
 | `a.PasswordResetToken(u)`, `a.CheckPasswordResetToken(ctx, token)` | Reset tokens: `AUTH_RESET_TTL`, until the password or the session key changes; `auth.ErrInvalidToken` (400) |
 | `a.VerificationToken(u, email)`, `a.CheckVerificationToken(ctx, token)` | Email-verification tokens: `AUTH_VERIFY_TTL`; returns the user and the address |
 | `a.EmailRevertToken(u, old, new)`, `a.CheckEmailRevertToken(ctx, token)` | Tokens for the link, sent to the old address, that undoes a change of email address: `AUTH_REVERT_TTL`; returns the user and both addresses |
-| `a.CreateToken(ctx, u, name, abilities, ttl)` | An API token (`<id>\|<secret>`, shown once) and its stored `auth.Token`; 403 while impersonating another user. Put the route behind `RequireConfirmed` |
+| `a.CreateToken(ctx, u, name, abilities, ttl, opts...)` | An API token (`<id>\|<secret>`, shown once) and its stored `auth.Token`; 403 while impersonating another user, and (`auth.ErrTokenScope`) from a request whose token is limited to a resource, unless the new one is limited to the same. Put the route behind `RequireConfirmed` |
+| `auth.LimitTo(userID, resource)` | Option of `CreateToken` (refused for another user): the token is limited to one resource, its chain from its org (`"org:3/project:7"`), stored in `Token.LimitedTo`. Its requests get `auth.ErrTokenScope` (403) from `auth.Current`, `CurrentID` and `User` outside the org's routes; `a.Require` and `auth.RequireAbilities` let them through, as they give out no user. Get it from `orgs.LimitTo`, which checks the resource and the user. A limited token creates only tokens limited the same, with none of abilities it lacks and expiring no later (403). Since v0.8 |
+| `auth.RevokeTokensIn(ctx, scope, userIDs...)` | Deletes the tokens limited to `scope` or a chain under it (an org's scope: all its resources'), of `userIDs` only if given; nothing without the `api_tokens` table. `orgs` calls it when a member leaves and a resource is removed. Since v0.8 |
+| `auth.WithLimitTo(resource)` | Option of `a.WithUser`, with `auth.WithAbilities`: work done for a limited token's request is limited the same way. Since v0.8 |
 | `a.Tokens(ctx, u)`, `a.RevokeToken(ctx, u, id)`, `a.RevokeAllTokens(ctx, u)` | A user's API tokens; delete one, or all |
 | `a.RevokeOtherTokens(ctx, u, keep)` | Deletes `u`'s API tokens but `keep` (the request's, after a password change through the API) |
 | `a.ClientLink(path, query)` | `AUTH_CLIENT_URL` joined with `path` and `query`: the link an API's emails give to the client app; an error naming the setting when it isn't set |
-| `auth.CurrentToken(ctx)`, `auth.TokenCan(ctx, ability)` | The request's API token; whether it (or a session user) may do `ability` (`"*"`: all) |
+| `auth.CurrentToken(ctx)`, `auth.TokenCan(ctx, ability)` | The request's API token; whether it (or a session user) may do `ability` (`"*"`: all); false for a token limited to a resource outside its org's routes, as `auth.Check` is |
 | `auth.RequireAbilities(abilities...)` | Middleware: a token needs every one of the abilities (403 without them, 401 for a guest); a session user may do anything. Its routes' OpenAPI security lists them as scopes |
 
 ## Authorization
@@ -184,7 +187,7 @@ unless it has `*`.
 | `rbac.AuthorizeRolesOf(ctx, scope, userID)` | nil if the user may give every role `userID` has in exactly `scope`, so may change or remove them; else 401 or 403 |
 | `rbac.Require(perms...)`, `rbac.RequireIn(scopeFn, perms...)` | Middleware: every permission, globally or in `scopeFn(r)`'s scope; the error of `Authorize` otherwise. After the auth middleware |
 | `rbac.PathScope(kind, param)` | A `scopeFn` from a path parameter: `PathScope("team", "team")` on `/teams/{team}`; 404 without it |
-| `rbac.Current(ctx)` | The logged-in user's `*rbac.Grants` (token limits applied), or `auth.ErrUnauthenticated` |
+| `rbac.Current(ctx)` | The logged-in user's `*rbac.Grants` (token limits applied, a limited token's resource too), or `auth.ErrUnauthenticated` |
 
 ### Any user's grants
 
@@ -197,6 +200,7 @@ unless it has `*`.
 | `g.Permissions(scope)` | The permissions allowed in `scope` (with global grants), in declaration order |
 | `g.Scopes(kind)` | The scopes of `kind` where the user has a role or a declared permission, sorted: their teams (a resource's as its chain) |
 | `g.Visible(tenant, kind)` | Which resources of a declared kind the user sees in the tenant: `all` (an open kind, or the kind's view permission on the tenant) or the IDs of those whose chain allows it; `rbac.ErrInvalidScope` for an undeclared kind. Since v0.8 |
+| `g.LimitTo(resource)`, `g.Limit()` | The grants limited to one resource's chain, as for an API token limited to it: nothing outside the chain and the scopes under it (no global check, none on the tenant), `Visible` lists at most that resource, and within it the user's own grants, never more; a scope that isn't a declared resource's chain allows nothing. `Limit` returns the resource and whether the grants are limited. Since v0.8 |
 
 ### Changing grants
 

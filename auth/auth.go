@@ -312,7 +312,7 @@ func New[U Authenticatable](app *anetos.App, users Users[U], opts ...Option) (*A
 		if st == nil {
 			return nil, false
 		}
-		u, err := st.get(ctx)
+		u, err := st.getUser(ctx) // a limited token's user keeps their language anywhere
 		return u, err == nil && u != nil
 	})
 	return a, nil
@@ -371,6 +371,11 @@ var (
 	// ErrNotImpersonating is returned by StopImpersonating when the
 	// session isn't impersonating anyone. 409.
 	ErrNotImpersonating error = &statusError{http.StatusConflict, "auth: not impersonating another user"}
+	// ErrTokenScope means the request's API token is limited to a
+	// resource ([LimitTo]) the request isn't about: [Current],
+	// [CurrentID] and [User] refuse it outside the resource's org, and
+	// [Auth.CreateToken] refuses it a token for anything else. 403.
+	ErrTokenScope error = &statusError{http.StatusForbidden, "auth: the API token is limited to a resource this request isn't about"}
 )
 
 type statusError struct {

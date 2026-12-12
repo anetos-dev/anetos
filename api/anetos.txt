@@ -705,11 +705,13 @@ pkg anetos.dev/anetos/auth, func Current[U Authenticatable](context.Context) (U,
 pkg anetos.dev/anetos/auth, func Impersonator(context.Context) (string, bool)
 pkg anetos.dev/anetos/auth, func Intended(context.Context, string) string
 pkg anetos.dev/anetos/auth, func IsDenied(error) bool
+pkg anetos.dev/anetos/auth, func LimitTo(string, string) TokenOption
 pkg anetos.dev/anetos/auth, func LoadConfig(config.Source) (Config, error)
 pkg anetos.dev/anetos/auth, func Migrations() *migrate.Set
 pkg anetos.dev/anetos/auth, func NewWithConfig[U Authenticatable](Config, Users[U], *encryption.Encrypter, ...Option) (*Auth[U], error)
 pkg anetos.dev/anetos/auth, func New[U Authenticatable](*anetos.App, Users[U], ...Option) (*Auth[U], error)
 pkg anetos.dev/anetos/auth, func RequireAbilities(...string) web.Middleware
+pkg anetos.dev/anetos/auth, func RevokeTokensIn(context.Context, string, ...string) error
 pkg anetos.dev/anetos/auth, func TokenCan(context.Context, string) bool
 pkg anetos.dev/anetos/auth, func TwoFactorCode(string, time.Time) (string, error)
 pkg anetos.dev/anetos/auth, func User[U Authenticatable](context.Context) (U, bool)
@@ -717,6 +719,7 @@ pkg anetos.dev/anetos/auth, func WithAbilities([]string) UserOption
 pkg anetos.dev/anetos/auth, func WithDefaultHomeURL(string) Option
 pkg anetos.dev/anetos/auth, func WithInsecureCookies() Option
 pkg anetos.dev/anetos/auth, func WithIssuer(string) Option
+pkg anetos.dev/anetos/auth, func WithLimitTo(string) UserOption
 pkg anetos.dev/anetos/auth, func WithLogger(*slog.Logger) Option
 pkg anetos.dev/anetos/auth, func WithUser(context.Context, string, ...UserOption) (context.Context, error)
 pkg anetos.dev/anetos/auth, method (*Auth[U]) Attempt(context.Context, string, string, bool) (U, error)
@@ -732,7 +735,7 @@ pkg anetos.dev/anetos/auth, method (*Auth[U]) ClientLink(string, url.Values) (st
 pkg anetos.dev/anetos/auth, method (*Auth[U]) Config() Config
 pkg anetos.dev/anetos/auth, method (*Auth[U]) ConfirmPassword(context.Context, string) error
 pkg anetos.dev/anetos/auth, method (*Auth[U]) ConfirmTwoFactor(context.Context, U, string) ([]string, error)
-pkg anetos.dev/anetos/auth, method (*Auth[U]) CreateToken(context.Context, U, string, []string, time.Duration) (string, *Token, error)
+pkg anetos.dev/anetos/auth, method (*Auth[U]) CreateToken(context.Context, U, string, []string, time.Duration, ...TokenOption) (string, *Token, error)
 pkg anetos.dev/anetos/auth, method (*Auth[U]) DisableTwoFactor(context.Context, U) error
 pkg anetos.dev/anetos/auth, method (*Auth[U]) Disabled(U) bool
 pkg anetos.dev/anetos/auth, method (*Auth[U]) EmailRevertToken(U, string, string) string
@@ -800,9 +803,11 @@ pkg anetos.dev/anetos/auth, type Token struct, Abilities []string
 pkg anetos.dev/anetos/auth, type Token struct, ExpiresAt *time.Time
 pkg anetos.dev/anetos/auth, type Token struct, Hash string
 pkg anetos.dev/anetos/auth, type Token struct, LastUsedAt *time.Time
+pkg anetos.dev/anetos/auth, type Token struct, LimitedTo string
 pkg anetos.dev/anetos/auth, type Token struct, Name string
 pkg anetos.dev/anetos/auth, type Token struct, UserID string
 pkg anetos.dev/anetos/auth, type Token struct, embedded db.Model
+pkg anetos.dev/anetos/auth, type TokenOption func(*tokenOptions)
 pkg anetos.dev/anetos/auth, type TwoFactorChallenge struct
 pkg anetos.dev/anetos/auth, type TwoFactorChallenge struct, Token string
 pkg anetos.dev/anetos/auth, type TwoFactorSetup struct
@@ -832,6 +837,7 @@ pkg anetos.dev/anetos/auth, var ErrInvalidToken error
 pkg anetos.dev/anetos/auth, var ErrNoPendingLogin error
 pkg anetos.dev/anetos/auth, var ErrNotImpersonating error
 pkg anetos.dev/anetos/auth, var ErrPasswordNotConfirmed error
+pkg anetos.dev/anetos/auth, var ErrTokenScope error
 pkg anetos.dev/anetos/auth, var ErrTwoFactorOff error
 pkg anetos.dev/anetos/auth, var ErrTwoFactorOn error
 pkg anetos.dev/anetos/auth, var ErrTwoFactorRequired error
@@ -914,6 +920,8 @@ pkg anetos.dev/anetos/auth/rbac, method (*Grants) Can(Permission) bool
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) CanIn(Scope, Permission) bool
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) HasRole(string) bool
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) HasRoleIn(Scope, string) bool
+pkg anetos.dev/anetos/auth/rbac, method (*Grants) Limit() (Scope, bool)
+pkg anetos.dev/anetos/auth/rbac, method (*Grants) LimitTo(Scope) *Grants
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) Permissions(Scope) []Permission
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) Roles(Scope) []string
 pkg anetos.dev/anetos/auth/rbac, method (*Grants) Scopes(string) []Scope
@@ -1913,6 +1921,7 @@ pkg anetos.dev/anetos/orgs, func FindTeam(context.Context, *Org, int64) (*Team, 
 pkg anetos.dev/anetos/orgs, func In(context.Context, *Org) context.Context
 pkg anetos.dev/anetos/orgs, func IsMember(context.Context, *Org, string) (bool, error)
 pkg anetos.dev/anetos/orgs, func Last(context.Context) string
+pkg anetos.dev/anetos/orgs, func LimitTo(context.Context, *Org, string, rbac.Scope) (auth.TokenOption, error)
 pkg anetos.dev/anetos/orgs, func Members(context.Context, *Org) ([]Member, error)
 pkg anetos.dev/anetos/orgs, func Migrations() *migrate.Set
 pkg anetos.dev/anetos/orgs, func New(*anetos.App) (*Orgs, error)

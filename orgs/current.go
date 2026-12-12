@@ -19,15 +19,17 @@ import (
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/internal/rowfilter"
+	"anetos.dev/anetos/internal/tokenscope"
 	"anetos.dev/anetos/session"
 	"anetos.dev/anetos/web"
 )
 
 // state is the current org of a context.
 type state struct {
-	org  *Org
-	user string // the user the org's resources are shown to; "" for the request's
-	each bool   // Each: no user, no limit on what's visible
+	org   *Org
+	user  string // the user the org's resources are shown to; "" for the request's
+	limit string // carried work's: the resource the request's API token was limited to
+	each  bool   // Each: no user, no limit on what's visible
 }
 
 type stateKey struct{}
@@ -49,9 +51,18 @@ func Current(ctx context.Context) (*Org, bool) {
 // As returns ctx in org, acting for the user with userID: package db
 // shows that user's rows of the org, as in a request of theirs. For
 // seeders, tests, commands and code outside requests. The user's grants
-// decide what they see; [As] checks nothing else.
+// decide what they see; [As] checks nothing else. In a request logged in
+// with an API token limited to a resource ([LimitTo]), or in work it
+// started, the limit stays.
 func As(ctx context.Context, org *Org, userID string) context.Context {
-	return context.WithValue(ctx, stateKey{}, &state{org: org, user: userID})
+	st := &state{org: org, user: userID}
+	if cur := stateOf(ctx); cur != nil {
+		st.limit = cur.limit
+	}
+	if tok, ok := auth.CurrentToken(ctx); ok && tok.LimitedTo != "" {
+		st.limit = tok.LimitedTo
+	}
+	return context.WithValue(ctx, stateKey{}, st)
 }
 
 // Each calls fn with ctx in each org in turn, by ID, for scheduled tasks
@@ -80,7 +91,9 @@ func Each(ctx context.Context, fn func(ctx context.Context, org *Org) error) err
 
 // In returns ctx in org with no user: package db shows every row of the
 // org, as [Each] does. For seeders, factories, tests and commands that
-// act on one org's data as a whole.
+// act on one org's data as a whole. Like [Each] and [Unfiltered], it
+// lifts the limit of a limited API token ([LimitTo]): call it only where
+// the app means to.
 func In(ctx context.Context, org *Org) context.Context {
 	return context.WithValue(ctx, stateKey{}, &state{org: org, each: true})
 }
@@ -112,6 +125,9 @@ func Unfiltered(ctx context.Context, reason string) context.Context {
 func userOf(ctx context.Context, st *state) (string, *rbac.Grants, error) {
 	if st.user != "" {
 		g, err := rbac.Of(ctx, st.user)
+		if err == nil && st.limit != "" {
+			g = g.LimitTo(rbac.Scope(st.limit))
+		}
 		return st.user, g, err
 	}
 	id, err := auth.CurrentID(ctx)
@@ -123,6 +139,31 @@ func userOf(ctx context.Context, st *state) (string, *rbac.Grants, error) {
 	}
 	g, err := rbac.Current(ctx) // with an API token's abilities as a ceiling
 	return id, g, err
+}
+
+// limited reports whether ctx is limited to a resource: the request's
+// API token is, or the work's.
+func limited(ctx context.Context) bool {
+	if st := stateOf(ctx); st != nil && st.limit != "" {
+		return true
+	}
+	tok, ok := auth.CurrentToken(ctx)
+	return ok && tok.LimitedTo != ""
+}
+
+// limitOf returns the resource that ctx is limited to: the one the
+// request's API token is limited to (auth.LimitTo), or carried work's.
+func limitOf(ctx context.Context, st *state) (string, bool) {
+	switch {
+	case st.each:
+		return "", false
+	case st.user != "":
+		return st.limit, st.limit != ""
+	}
+	if tok, ok := auth.CurrentToken(ctx); ok && tok.LimitedTo != "" {
+		return tok.LimitedTo, true
+	}
+	return "", false
 }
 
 // capture and restore carry the current org and its user into jobs and
@@ -142,6 +183,9 @@ func capture(ctx context.Context) string {
 		if id, err := auth.CurrentID(ctx); err == nil {
 			v.Set("user", id)
 		}
+	}
+	if limit, ok := limitOf(ctx, st); ok {
+		v.Set("limit", limit) // the work stays within the token's resource
 	}
 	return v.Encode()
 }
@@ -165,9 +209,9 @@ func restore(ctx context.Context, value string) context.Context {
 	if v.Get("each") == "1" {
 		return context.WithValue(ctx, stateKey{}, &state{org: &org, each: true})
 	}
-	user := v.Get("user")
+	user, limit := v.Get("user"), v.Get("limit")
 	ok, err := hasSeat(ctx, org.ID, user)
-	if err == nil && !ok && user != "" {
+	if err == nil && !ok && user != "" && limit == "" { // a limited token's work never enters as staff
 		var g *rbac.Grants
 		if g, err = rbac.Of(ctx, user); err == nil {
 			ok = g.Can(EnterAny)
@@ -178,7 +222,10 @@ func restore(ctx context.Context, value string) context.Context {
 		anetos.Logger(ctx).WarnContext(ctx, "orgs: the user of carried work is no longer in its org", "org", org.Slug, "user", user, "error", err)
 		return ctx
 	}
-	return As(ctx, &org, user)
+	if limit != "" {
+		ctx = tokenscope.Enter(ctx, string(org.Scope())) // where a limited token's user may be asked for
+	}
+	return context.WithValue(ctx, stateKey{}, &state{org: &org, user: user, limit: limit})
 }
 
 // Group returns the router of the org's pages, under r: /orgs/{org}
@@ -186,7 +233,9 @@ func restore(ctx context.Context, value string) context.Context {
 // hosts with the subdomain strategy. Its middleware makes the org named
 // by the URL the current one, for members with a seat in it and staff
 // holding [EnterAny] (logged); others get 404, so an org's existence
-// isn't confirmed. Put it after the auth middleware and auth's Require.
+// isn't confirmed. A request with an API token limited to a resource
+// ([LimitTo]) gets in only to that resource's org, never as staff. Put it
+// after the auth middleware and auth's Require.
 // Route URLs in the org's pages fill {org} from the current org
 // (web.Router.ParamFromContext); [URL] links into an org from outside.
 //
@@ -222,7 +271,15 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 			web.WriteError(w, r, notFound)
 			return
 		}
-		user, err := auth.CurrentID(ctx)
+		// A token limited to a resource is checked once the org is known
+		// (404 for another org's); the user is asked for in its org.
+		tok, _ := auth.CurrentToken(ctx)
+		limited := tok != nil && tok.LimitedTo != ""
+		probe := ctx
+		if limited {
+			probe = tokenscope.Enter(ctx, tokenscope.Tenant(tok.LimitedTo))
+		}
+		user, err := auth.CurrentID(probe)
 		if err != nil {
 			web.WriteError(w, r, err)
 			return
@@ -236,6 +293,11 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 			web.WriteError(w, r, err)
 			return
 		}
+		if limited && tokenscope.Tenant(tok.LimitedTo) != string(org.Scope()) {
+			web.WriteError(w, r, notFound)
+			return
+		}
+		ctx = tokenscope.Enter(ctx, string(org.Scope()))
 		seated, err := hasSeat(ctx, org.ID, user)
 		if err != nil {
 			web.WriteError(w, r, err)

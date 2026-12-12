@@ -103,8 +103,10 @@ func (l *level) covers(r Role) bool {
 // tenant's scopes only for a user allowed in ([Registry.DeclareTenant]).
 // A Grants is a snapshot, safe for concurrent use.
 type Grants struct {
-	g     *grants
-	token *auth.Token // limits a token-authenticated request; nil otherwise
+	g       *grants
+	token   *auth.Token // limits a token-authenticated request; nil otherwise
+	limited bool        // limited to one resource ([Grants.LimitTo])
+	limit   Scope       // that resource's chain; Global for a limit that isn't one: nothing
 }
 
 // Of returns the grants of the user with userID (an AuthID). They are
@@ -122,7 +124,8 @@ func Of(ctx context.Context, userID string) (*Grants, error) {
 // [auth.ErrUnauthenticated] for a guest, or the error that kept them from
 // being loaded. For a request logged in with an API token, they allow
 // only the permissions among the token's abilities, and have no roles
-// unless the token has every ability ("*").
+// unless the token has every ability ("*"); for a token limited to one
+// resource ([auth.LimitTo]), they are limited to it ([Grants.LimitTo]).
 func Current(ctx context.Context) (*Grants, error) {
 	id, err := auth.CurrentID(ctx)
 	if err != nil {
@@ -135,8 +138,76 @@ func Current(ctx context.Context) (*Grants, error) {
 	out := &Grants{g: g}
 	if tok, ok := auth.CurrentToken(ctx); ok {
 		out.token = tok
+		if tok.LimitedTo != "" {
+			out.limitTo(Scope(tok.LimitedTo))
+		}
 	}
 	return out, nil
+}
+
+// LimitTo returns the grants limited to one resource, given as its chain
+// from its tenant ("org:3/project:7"), as for a request logged in with an
+// API token limited to it: they allow nothing outside the resource's
+// chain and the scopes under it (no global check, nor one on the tenant
+// itself), its tenant's [Grants.Visible] lists only it, and within it
+// they allow what the user's grants do there, never more. A scope that
+// isn't a declared resource's chain, or another resource than one the
+// grants are already limited to, leaves them allowing nothing.
+func (g *Grants) LimitTo(resource Scope) *Grants {
+	out := *g
+	if g.limited && resource != g.limit {
+		out.limit = Global
+		return &out
+	}
+	out.limitTo(resource)
+	return &out
+}
+
+// Limit returns the resource the grants are limited to ([Grants.LimitTo]),
+// and whether they are: Global for a limit that allows nothing.
+func (g *Grants) Limit() (Scope, bool) { return g.limit, g.limited }
+
+// limitTo limits g to the resource, or to nothing for a scope that
+// isn't a resource's chain.
+func (g *Grants) limitTo(resource Scope) {
+	g.limited, g.limit = true, Global
+	if g.g.reg.isResource(resource) {
+		g.limit = resource
+	}
+}
+
+// isResource reports whether scope is the chain of a resource from its
+// tenant ([Registry.DeclareResource]).
+func (r *Registry) isResource(scope Scope) bool {
+	parts := scope.Parts()
+	if len(parts) != 2 { // a tenant's resource: nothing between them
+		return false
+	}
+	for _, p := range parts {
+		if p.checkOne() != nil {
+			return false
+		}
+	}
+	tenant, err := r.tenantOf(scope)
+	if err != nil || tenant == Global {
+		return false
+	}
+	k := r.kinds[scope.Kind()]
+	return k != nil && k.tenant == tenant.Kind()
+}
+
+// within reports whether scope is one the grants may act in: any for
+// grants not limited, the resource's chain and those under it for
+// limited ones.
+func (g *Grants) within(scope Scope) bool {
+	if !g.limited {
+		return true
+	}
+	if g.limit == Global {
+		return false
+	}
+	lp, sp := g.limit.Parts(), scope.Parts()
+	return len(sp) >= len(lp) && slices.Equal(lp, sp[:len(lp)])
 }
 
 // levels returns the levels that apply in scope: the global one (in a
@@ -147,6 +218,9 @@ func (g *Grants) levels(scope Scope) ([]*level, error) {
 	tenant, err := g.g.reg.tenantOf(scope)
 	if err != nil {
 		return nil, err
+	}
+	if !g.within(scope) {
+		return nil, nil
 	}
 	var out []*level
 	if l := g.g.all[place{}]; l != nil && (tenant == Global || g.enters(tenant.Kind())) {
@@ -240,7 +314,7 @@ func (g *Grants) HasRoleIn(scope Scope, role string) bool {
 // a token without every ability.
 func (g *Grants) Roles(scope Scope) []string {
 	pl, err := g.g.reg.placeOf(scope)
-	if err != nil || g.rolesHidden() {
+	if err != nil || g.rolesHidden() || !g.within(scope) {
 		return nil
 	}
 	l := g.g.all[pl]
@@ -266,11 +340,12 @@ func (g *Grants) Permissions(scope Scope) []Permission {
 // a declared permission, directly or through a group, sorted: their
 // teams. A resource's scope comes as its chain from its tenant
 // ("org:3/project:7"). A global grant isn't counted: list the scopes of
-// users with global roles from the app's own tables.
+// users with global roles from the app's own tables. Limited grants
+// ([Grants.LimitTo]) count only the scopes they may act in.
 func (g *Grants) Scopes(kind string) []Scope {
 	var out []Scope
 	for pl, l := range g.g.all {
-		if pl.scope != Global && pl.scope.Kind() == kind && !l.empty() {
+		if pl.scope != Global && pl.scope.Kind() == kind && !l.empty() && g.within(pl.chain()) {
 			out = append(out, pl.chain())
 		}
 	}
@@ -285,7 +360,8 @@ func (g *Grants) Scopes(kind string) []Scope {
 // given to [ScopeOf]) of those whose chain allows it, sorted. kind must
 // be declared with [Registry.DeclareResource] in tenant's kind
 // ([ErrInvalidScope] otherwise). Being a member of the tenant is the
-// app's to check.
+// app's to check. Grants limited to a resource ([Grants.LimitTo]) see at
+// most that one: none of another kind or tenant.
 func (g *Grants) Visible(tenant Scope, kind string) (all bool, ids []string, err error) {
 	k := g.g.reg.kinds[kind]
 	if k == nil || k.tenant == "" {
@@ -293,6 +369,17 @@ func (g *Grants) Visible(tenant Scope, kind string) (all bool, ids []string, err
 	}
 	if len(tenant.Parts()) != 1 || tenant.Kind() != k.tenant {
 		return false, nil, fmt.Errorf("%w %q: %s resources live in %s scopes", ErrInvalidScope, string(tenant), kind, k.tenant)
+	}
+	if g.limited {
+		if g.limit == Global || g.limit.Parts()[0] != tenant || g.limit.Kind() != kind {
+			return false, nil, nil
+		}
+		if !k.open {
+			if ok, err := g.canIn(g.limit, k.view); !ok || err != nil {
+				return false, nil, err
+			}
+		}
+		return false, []string{g.limit.ID()}, nil
 	}
 	if k.open {
 		return true, nil, nil

@@ -32,11 +32,15 @@ func actor(ctx context.Context) string {
 // Create creates an org with slug and name, its owner the acting user
 // (the request's, or [As]'s): [ErrInvalidSlug], [ErrSlugTaken],
 // [ErrInvalidName]. Check what the app requires first (a verified email
-// address, a limit on orgs).
+// address, a limit on orgs). An API token limited to a resource
+// ([LimitTo]) creates none (auth.ErrTokenScope).
 func Create(ctx context.Context, slug, name string) (*Org, error) {
 	o, err := from(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if limited(ctx) {
+		return nil, auth.ErrTokenScope
 	}
 	user := actor(ctx)
 	if user == "" {
@@ -351,9 +355,11 @@ func Sync(ctx context.Context, org *Org, userID string, scope rbac.Scope, roles 
 }
 
 // RemoveMember takes the user out of the org: every grant and group in
-// it, and their seat ([ErrNotMember] without one; [ErrLastOwner] for the
-// last owner). Members leave the same way. Check that the acting user may
-// first: rbac.AuthorizeIn(ctx, org.Scope(), orgs.ManageMembers) and
+// it, their seat ([ErrNotMember] without one; [ErrLastOwner] for the
+// last owner) and their API tokens limited to its resources ([LimitTo]);
+// a member losing their seat any other way loses those tokens too.
+// Members leave the same way. Check that the acting user may first:
+// rbac.AuthorizeIn(ctx, org.Scope(), orgs.ManageMembers) and
 // rbac.AuthorizeRolesOf(ctx, org.Scope(), userID), so only owners remove
 // owners.
 func RemoveMember(ctx context.Context, org *Org, userID string) error {
@@ -377,6 +383,9 @@ func RemoveMember(ctx context.Context, org *Org, userID string) error {
 			return err
 		}
 		if _, err := db.Query[memberRow](ctx).Where(colOrgID.Eq(org.ID), colUserID.Eq(userID)).Delete(); err != nil {
+			return err
+		}
+		if err := revokeTokens(ctx, org.Scope(), userID); err != nil {
 			return err
 		}
 		if err := leftTeams(ctx, org, teams, userID); err != nil {
@@ -422,6 +431,9 @@ func RemoveUser(ctx context.Context, userID string) error {
 			return err
 		}
 		for i := range orgs {
+			if err := revokeTokens(ctx, orgs[i].Scope(), userID); err != nil {
+				return err
+			}
 			if err := leftTeams(ctx, &orgs[i], left[i], userID); err != nil {
 				return err
 			}
@@ -509,6 +521,9 @@ func unseat(ctx context.Context, org *Org, userID string) error {
 	if err != nil || n == 0 {
 		return err
 	}
+	if err := revokeTokens(ctx, org.Scope(), userID); err != nil {
+		return err
+	}
 	return notifyCtx(ctx, org, "member_removed", map[string]any{"user": userID}, MemberRemoved{Org: *org, UserID: userID})
 }
 
@@ -546,7 +561,8 @@ func resourceIn(ctx context.Context, org *Org, scope rbac.Scope) error {
 // RemoveResource takes every role and permission given in scope (a
 // resource's chain in the org) away, from every user and team, as
 // rbac.RemoveScope does, and the seats of those left with nothing in the
-// org: call it when deleting a resource.
+// org, and the API tokens limited to it ([LimitTo]): call it when
+// deleting a resource.
 func RemoveResource(ctx context.Context, org *Org, scope rbac.Scope) error {
 	if err := inOrg(org, scope); err != nil {
 		return err
@@ -573,6 +589,9 @@ func RemoveResource(ctx context.Context, org *Org, scope rbac.Scope) error {
 			return err
 		}
 		if err := rbac.RemoveScope(tenantgate.Open(ctx), scope); err != nil {
+			return err
+		}
+		if err := revokeTokens(ctx, scope); err != nil {
 			return err
 		}
 		for i, u := range users {

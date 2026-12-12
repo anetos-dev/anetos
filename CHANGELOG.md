@@ -62,6 +62,17 @@ All notable changes to this project are documented here. The format follows
   role counts only in the scopes its `In` allows.
 - Route URLs filling a wildcard from the request's context
   (`web.Router.ParamFromContext`) (OR1a).
+- API tokens limited to one resource of an org (TK1): `orgs.LimitTo`
+  checks the resource and the user and gives `CreateToken`'s new option
+  (`auth.LimitTo`, `auth.TokenOption`, `Token.LimitedTo`); such a token works
+  only in its org's routes (elsewhere `auth.Current`, `CurrentID` and
+  `User` refuse its user with `auth.ErrTokenScope`, 403), sees only the
+  resource and its children there with at most its user's permissions
+  on it (`rbac.Grants.LimitTo`, `g.Limit`), creates only tokens limited
+  the same (no ability it lacks, no later expiry) and no org, keeps the limit in the work it starts (`auth.WithLimitTo`),
+  and is deleted when its user leaves the org or the resource is removed
+  (`auth.RevokeTokensIn`). auth's second migration adds
+  `api_tokens.limited_to`; the admin shows each token's limit.
 
 ### Changed
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind

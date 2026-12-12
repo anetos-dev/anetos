@@ -236,6 +236,14 @@ func testAIConversations(t *testing.T, ctx context.Context) {
 	if seen != "ada true" {
 		t.Errorf("the queued reply's tool ran as %q", seen)
 	}
+	// A token limited to a resource: the job keeps the limit, so outside
+	// the resource's org its user is refused.
+	check(t, other.Add(ctx, ai.UserMessage("And limited?")))
+	fake.Add(ai.FakeToolCall("whoami", struct{}{}), ai.FakeText("No one."))
+	check(t, other.QueueReply(a.WithUser(ctx, "ada", auth.WithLimitTo("org:3/project:7")), support))
+	if seen != " false" {
+		t.Errorf("the queued reply of a limited token's tool ran as %q", seen)
+	}
 
 	// A job that finds a newer question does nothing, and leaves a newer
 	// job's status alone: one answer, from the last job.

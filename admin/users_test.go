@@ -167,10 +167,10 @@ func TestUserAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := a.CreateToken(app.Context(), bob, "CI", []string{"*"}, 0); err != nil {
+	if _, _, err := a.CreateToken(app.Context(), bob, "CI", []string{"*"}, 0, auth.LimitTo(bob.AuthID(), "org:3/project:7")); err != nil {
 		t.Fatal(err)
 	}
-	app.Get(userURL(bob, "")).AssertSee("CLI", "posts.read", "CI", "Revoke all")
+	app.Get(userURL(bob, "")).AssertSee("CLI", "posts.read", "CI", "Revoke all", "org:3/project:7", "Not limited")
 	app.PostForm(userURL(bob, fmt.Sprintf("/tokens/%d/revoke", tok.ID)), nil).Follow().AssertSee("API token revoked.").AssertDontSee("posts.read")
 	app.PostForm(userURL(bob, "/tokens/revoke-all"), nil).Follow().AssertSee("Every API token revoked.", "No API tokens.")
 

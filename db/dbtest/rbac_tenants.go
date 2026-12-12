@@ -237,6 +237,66 @@ func testRBACTenants(t *testing.T, ctx context.Context) {
 		}
 	}
 
+	// Grants limited to one resource: nothing outside its chain, at most
+	// the user's own grants within it.
+	limited := func(user string, to rbac.Scope) *rbac.Grants {
+		t.Helper()
+		g, err := rbac.Of(ctx, user)
+		check(t, err)
+		return g.LimitTo(to)
+	}
+	al := limited("alice", p1)
+	if !al.CanIn(p1, tnEdit) || !al.CanIn(rbac.ChainOf(p1, rbac.ScopeOf("env", 1)), tnEdit) || al.CanIn(p2, tnView) ||
+		al.CanIn(orgx, tnManage) || al.HasRoleIn(orgx, "org-admin") || len(al.Roles(orgx)) != 0 || al.Can(tnView) {
+		t.Error("alice limited to p1: her org-wide role counts on p1 only")
+	}
+	if all, ids, err := al.Visible(orgx, "project"); err != nil || all || !slices.Equal(ids, []string{"1"}) {
+		t.Errorf("alice limited to p1 sees projects %v %v %v", all, ids, err)
+	}
+	if all, ids, err := al.Visible(orgx, "wiki"); err != nil || all || ids != nil {
+		t.Errorf("alice limited to p1 sees wikis %v %v %v", all, ids, err)
+	}
+	if all, ids, err := al.Visible(orgz, "project"); err != nil || all || ids != nil {
+		t.Errorf("alice limited to p1 sees orgz's projects %v %v %v", all, ids, err)
+	}
+	if _, _, err := al.Visible(orgx, "task"); !errors.Is(err, rbac.ErrInvalidScope) {
+		t.Errorf("Visible of an undeclared kind, limited: %v", err)
+	}
+	if limit, ok := al.Limit(); !ok || limit != p1 {
+		t.Errorf("Limit: %v %v", limit, ok)
+	}
+	if g, _ := rbac.Of(ctx, "alice"); func() bool { _, ok := g.Limit(); return ok }() || !g.CanIn(orgx, tnManage) {
+		t.Error("LimitTo changed the grants it was called on")
+	}
+	jl := limited("johndoe", p5)
+	if !jl.CanIn(p5, tnEdit) || jl.CanIn(p4, tnView) || !slices.Equal(jl.Scopes("project"), []rbac.Scope{p5}) || !slices.Equal(jl.Roles(p5), []string{"auditor", "editor"}) {
+		t.Errorf("johndoe limited to p5: scopes %v", jl.Scopes("project"))
+	}
+	if cl := limited("carl", p2); cl.CanIn(p2, tnView) || cl.CanIn(p1, tnView) {
+		t.Error("carl limited to p2, which he can't see")
+	}
+	if all, ids, _ := limited("carl", p2).Visible(orgx, "project"); all || ids != nil {
+		t.Errorf("carl limited to p2 sees %v %v", all, ids)
+	}
+	if sl := limited("sam", p4); !sl.CanIn(p4, tnView) || sl.Can(tnEnter) {
+		t.Error("sam (support) limited to p4: his entry counts there, not globally")
+	}
+	for name, g := range map[string]*rbac.Grants{
+		"an org":             limited("alice", orgx),
+		"a bare project":     limited("alice", bare),
+		"global":             limited("root", rbac.Global),
+		"an undeclared kind": limited("alice", rbac.ChainOf(orgx, rbac.ScopeOf("task", 1))),
+		"another resource":   al.LimitTo(p2),
+	} {
+		all, ids, _ := g.Visible(orgx, "project")
+		if g.CanIn(p1, tnView) || g.CanIn(p2, tnView) || g.CanIn(orgx, tnView) || g.Can(tnSite) || all || ids != nil {
+			t.Errorf("grants limited to %s allow something", name)
+		}
+	}
+	if same := al.LimitTo(p1); !same.CanIn(p1, tnEdit) {
+		t.Error("limiting again to the same resource")
+	}
+
 	// Who may change a group's members: those who could give all it has.
 	k, _ := encryption.ParseKey(encryption.GenerateKey())
 	enc, _ := encryption.NewEncrypter(k)

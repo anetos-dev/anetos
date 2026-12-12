@@ -3003,7 +3003,8 @@ discussion in the project's `orgs-teams-discussion.md`, the plan in
 `orgs-plan.md`). v0.8 builds the foundations (rbac, the data layer,
 package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
 (RB1, D440–D445), the data layer's filter mechanism (DF1,
-D446–D451) and package `orgs` (OR1a, D452–D460; OR1b, D461–D464).
+D446–D451), package `orgs` (OR1a, D452–D460; OR1b, D461–D464) and
+tokens limited to a resource (TK1, D465–D468).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3325,6 +3326,48 @@ err = db.Create(orgs.In(ctx, org), &Project{Name: "Seeded"})  // seeders, comman
   a user through `orgs.RemoveUser`, and roles in an org's scope refused
   in its user pages with a message until AD2; the commands `orgs:list`,
   `orgs:show`, `orgs:assign`, `orgs:unassign`, `orgs:personal` (D464).
+
+**Tokens limited to a resource** (TK1, D465–D468; Samiul's choices):
+
+```go
+limit, err := orgs.LimitTo(ctx, org, u.AuthID(), project.Scope()) // checks the project and the user
+plain, _, err := a.CreateToken(ctx, u, "deploy", []string{"deploy"}, 90*24*time.Hour, limit)
+```
+
+- **What a token is limited to:** one resource of an org, never the org
+  itself, stored as the resource's chain in `api_tokens.limited_to` (auth's
+  second migration; `auth.LimitTo` is the option, `orgs.LimitTo` gives it
+  after checking that the resource is the org's and that the user has a
+  seat and sees it) (D465).
+- **Where it works:** in its org's routes only. `orgs.Group` enters the
+  org (`internal/tokenscope`), and anywhere else `auth.Current`,
+  `CurrentID` and `User` refuse the token's user (`auth.ErrTokenScope`,
+  403); `a.Require` and `auth.RequireAbilities` let it through, since
+  they give out no user and come before the org's middleware. At
+  another org's URL it gets 404, and never enters as staff, nor does work
+  it started (D466).
+- **What it sees and does there:** rbac limits its grants to the
+  resource's chain (`Grants.LimitTo`): no global check, none on the org,
+  `Visible` lists only that resource, and within it the user's own
+  grants, never more. The filters then show the resource and its
+  children and none of the org's own data (Samiul's choice), and refuse
+  a new resource, a row of the org's own and a child without the
+  resource; `orgs.As` keeps the limit (`In`, `Each` and `Unfiltered`, the
+  app's escape hatches, lift it), and it creates no org. A token it
+  creates is limited to the same resource, with none of abilities it
+  lacks and expiring no later. Within the org, code that asks only who
+  the user is (`auth.Current`, policies, the user's records that aren't
+  org-owned) still gets the user (D466).
+- **When it goes:** with its user's seat in the org (`RemoveMember`, the
+  last grant taken away, `RemoveUser`) and with the resource
+  (`RemoveResource`), through `auth.RevokeTokensIn` (Samiul's choice);
+  OR3's transfer and deletion call it too. A member who loses the
+  resource but keeps a seat keeps the token, which allows nothing until
+  their access comes back (D467).
+- **Work it starts:** the org's carrier keeps the limit for jobs and
+  async listeners (the filters stay limited), and queued AI replies keep
+  it with the token's abilities (`auth.WithLimitTo`); checks by
+  `rbac.Of` in a job aren't limited, as abilities aren't (D458) (D468).
 
 **Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
 "team" now means a group in an org); `examples/orgs` shows orgs, teams,
@@ -4362,6 +4405,10 @@ unless new information arrives), **Open**, **Superseded**.
 | D462 | Teams are the org's rbac groups, managed through `orgs` by holders of `orgs.ManageTeams` on the org; only members join directly; a team can't be an owner; seats follow team membership | Accepted (Samiul's choice: the permission only, no team maintainers) | One place decides who manages teams; owners stay people; team maintainers can come later |
 | D463 | `orgs` emits an event for every change when the app has an event bus, and writes an audit entry (`orgs.<what>`) in the change's transaction when it has an audit log | Accepted (Samiul's choice: audit entries written by `orgs`) | Staff entries were to be audited (O1); apps get the rest without wiring it themselves |
 | D464 | The framework's own code with filters on: `ai:embed` unfiltered (upkeep), `search:reindex` untouched, `orgs.In` for seeders and commands, the admin's owned resources for staff only (D460), its user deletion through `orgs.RemoveUser`, roles in an org's scope refused in its user pages until AD2; `orgs:*` commands | Accepted | Upkeep acts on every org; everything else works in an org or fails closed with a message |
+| D465 | A user's API token can be limited to one resource of an org (not the org), stored as its chain in `api_tokens.limited_to` (auth's second migration): `auth.LimitTo` is the option of `CreateToken`, which `orgs.LimitTo` returns after checking the resource is the org's and the user has a seat and sees it | Accepted (Samiul's choice: a resource only) | D438's small step; a deploy script's token reaches one project; an org-wide token can come later as another limit |
+| D466 | A limited token's user is refused (`auth.ErrTokenScope`, 403) by `auth.Current`, `CurrentID` and `User` outside its org's routes, which `orgs.Group` enters; `a.Require` and `auth.RequireAbilities` let it through; another org's routes answer 404, staff's entry never applies; rbac limits its grants to the resource's chain (`Grants.LimitTo`), `Visible` lists only it; the filters show the resource and its children and none of the org's own data, refuse new resources, rows of the org's own and children without the resource; `orgs.As` keeps the limit, `orgs.Create` refuses it; a token it creates is limited to the same resource, with none of abilities it lacks and expiring no later; `orgs.LimitTo` locks the user's seat, to be called with `CreateToken` in one transaction | Accepted (Samiul's choice: none of the org's own data) | Fails closed: code that asks for the user, rbac and the filters each refuse what's outside the resource. What it doesn't cover: `Require` runs before the org's middleware, so it can't know the org, and a handler behind it that serves the same data to every logged-in user without asking who they are answers a limited token anywhere; within the org, the limit applies to permission checks and org-owned models, not to code that only asks who the user is |
+| D467 | Limited tokens are deleted with their user's seat in the org and with the resource (`auth.RevokeTokensIn`, from `RemoveMember`, the seat's other ways out, `RemoveUser` and `RemoveResource`; OR3's transfer and deletion too); a member who loses the resource but keeps a seat keeps the token, which allows nothing meanwhile | Accepted (Samiul's choice: deleted on leaving) | Rejoining starts clean; checks at use already stop a token whose access is gone |
+| D468 | Work a limited token's request starts stays limited: the org's carrier keeps the limit for jobs and async listeners (and never lets it in as staff once its user has left), queued AI replies keep it with the abilities (`auth.WithLimitTo`); checks by `rbac.Of` in a job aren't limited, as abilities aren't (D458) | Accepted | An export job started by a project's token must not read the rest of the org |
 
 ---
 
@@ -4510,3 +4557,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | DF1 (the data layer's filter mechanism) designed and built: §15.1's filter paragraph and D446–D451 added; after review101, `Similar`'s candidates, `WhereHas` in the running query's context, pivot links to hidden rows, `Upsert` on any filter and on primary keys, and pruning unfiltered |
 | 2026-12-12 | OR1a (package `orgs`'s core) designed: D452–D460, OR1 split in two (Samiul's choices: the split, owners' and admins' powers, the admin until AD2) |
 | 2026-12-12 | OR1b (the rest of package `orgs`) designed and built: D461–D464 (Samiul's choices: personal orgs created by the app, deleted in OR3; teams managed with a permission; audit entries by `orgs`) |
+| 2026-12-12 | TK1 (API tokens limited to a resource) designed and built: D465–D468 (Samiul's choices: a resource only, none of the org's own data, deleted when the member leaves) |

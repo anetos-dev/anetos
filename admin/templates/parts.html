@@ -32,10 +32,10 @@
 {{define "tokens"}}{{$csrf := .CSRF}}
 {{if .Tokens}}
 <div class="table"><table>
-<thead><tr><th>Name</th><th>Abilities</th><th>Last used</th><th>Expires</th><th>Created</th><th></th></tr></thead>
+<thead><tr><th>Name</th><th>Abilities</th><th>Limited to</th><th>Last used</th><th>Expires</th><th>Created</th><th></th></tr></thead>
 <tbody>
 {{range .Tokens}}<tr>
-  <td>{{.Name}}</td><td>{{.Abilities}}</td><td>{{.LastUsed}}</td><td>{{.Expires}}</td><td>{{.Created}}</td>
+  <td>{{.Name}}</td><td>{{.Abilities}}</td><td>{{.LimitedTo}}</td><td>{{.LastUsed}}</td><td>{{.Expires}}</td><td>{{.Created}}</td>
   <td class="actions">{{if .RevokeURL}}<form method="post" action="{{.RevokeURL}}" class="inline" data-confirm="Revoke this token? Whatever uses it stops working.">
     <input type="hidden" name="_token" value="{{$csrf}}">
     <button type="submit" class="danger">Revoke</button>

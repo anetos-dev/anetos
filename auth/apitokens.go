@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -38,6 +39,9 @@ type Token struct {
 	LastUsedAt *time.Time `db:"last_used_at" json:"last_used_at"`
 	// ExpiresAt is when the token stops working; nil for never.
 	ExpiresAt *time.Time `db:"expires_at" json:"expires_at"`
+	// LimitedTo is the resource the token is limited to ([LimitTo]), as
+	// its chain from its org ("org:3/project:7"); "" for none.
+	LimitedTo string `db:"limited_to" json:"limited_to,omitempty"`
 }
 
 // TableName implements db.Tabler.
@@ -67,13 +71,27 @@ func Migrations() *migrate.Set {
 			})
 		},
 		func(s *migrate.Schema) error { return s.Drop("api_tokens") })
+	s.AddFunc("2026_12_12_000100_add_limited_to_to_api_tokens",
+		func(s *migrate.Schema) error {
+			return s.Alter("api_tokens", func(t *migrate.Table) {
+				t.String("limited_to", 255).Default("")
+				t.Index("limited_to")
+			})
+		},
+		func(s *migrate.Schema) error {
+			return s.Alter("api_tokens", func(t *migrate.Table) {
+				t.DropIndex("limited_to")
+				t.DropColumn("limited_to")
+			})
+		})
 	return s
 }
 
 var (
-	colID       = db.Col[int64]("id")
-	colUserID   = db.Col[string]("user_id")
-	colLastUsed = db.Col[*time.Time]("last_used_at")
+	colID        = db.Col[int64]("id")
+	colUserID    = db.Col[string]("user_id")
+	colLastUsed  = db.Col[*time.Time]("last_used_at")
+	colLimitedTo = db.Col[string]("limited_to")
 )
 
 var errTokenActing = &statusError{http.StatusForbidden, "auth: API tokens can't be created while impersonating another user"}
@@ -83,25 +101,71 @@ func hashSecret(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// TokenOption configures [Auth.CreateToken].
+type TokenOption func(*tokenOptions)
+
+type tokenOptions struct {
+	user, limit string
+}
+
+// LimitTo limits the token of the user with userID to one resource,
+// given as its chain from its org ("org:3/project:7", rbac.ChainOf): its
+// requests are refused ([ErrTokenScope]) outside that org's routes, and
+// package auth/rbac limits them to the resource there
+// (rbac.Grants.LimitTo), never above the user's own grants on it.
+// [Auth.CreateToken] refuses it for another user. Package orgs gives the
+// option once it has checked the resource and the user (orgs.LimitTo);
+// LimitTo itself checks nothing, and a token limited to something that
+// isn't a resource's chain allows nothing.
+func LimitTo(userID, resource string) TokenOption {
+	return func(o *tokenOptions) { o.user, o.limit = userID, resource }
+}
+
+// errTokenWider refuses a limited token creating a token it couldn't be.
+var errTokenWider = fmt.Errorf("%w: a token limited to a resource can't create one with abilities it lacks or a later expiry", ErrForbidden)
+
 // CreateToken issues an API token for u with abilities ("*" for all),
 // expiring after ttl (0: never). It returns the token to give the client,
 // shown once (only its hash is stored), and the stored Token. Not while
 // impersonating another user ([Auth.Impersonate]): a token would outlive the
-// impersonation and its checks (403).
+// impersonation and its checks (403). A request logged in with a token
+// limited to a resource creates only tokens limited to it
+// ([ErrTokenScope]), with none of abilities it lacks and expiring no
+// later (403).
 //
 //	plain, tok, err := a.CreateToken(c, u, "deploy script", []string{"deploy"}, 90*24*time.Hour)
-func (a *Auth[U]) CreateToken(ctx context.Context, u U, name string, abilities []string, ttl time.Duration) (string, *Token, error) {
+func (a *Auth[U]) CreateToken(ctx context.Context, u U, name string, abilities []string, ttl time.Duration, opts ...TokenOption) (string, *Token, error) {
 	if s := session.From(ctx); s != nil && s.GetString(keyImpersonator) != "" {
 		return "", nil, errTokenActing
 	}
 	secret := randomToken()
-	t := &Token{UserID: u.AuthID(), Name: name, Hash: hashSecret(secret), Abilities: slices.Clone(abilities)}
+	var o tokenOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.limit != "" && o.user != u.AuthID() {
+		return "", nil, errors.New("auth: CreateToken: the LimitTo option is another user's")
+	}
+	t := &Token{UserID: u.AuthID(), Name: name, Hash: hashSecret(secret), Abilities: slices.Clone(abilities), LimitedTo: o.limit}
 	if t.Abilities == nil {
 		t.Abilities = []string{}
 	}
 	if ttl > 0 {
 		exp := a.now().Add(ttl).UTC()
 		t.ExpiresAt = &exp
+	}
+	if cur, ok := CurrentToken(ctx); ok && cur.LimitedTo != "" {
+		if t.LimitedTo != cur.LimitedTo {
+			return "", nil, ErrTokenScope
+		}
+		for _, ab := range t.Abilities {
+			if !cur.Can(ab) {
+				return "", nil, errTokenWider
+			}
+		}
+		if cur.ExpiresAt != nil && (t.ExpiresAt == nil || t.ExpiresAt.After(*cur.ExpiresAt)) {
+			return "", nil, errTokenWider
+		}
 	}
 	if err := db.Create(ctx, t); err != nil {
 		return "", nil, err
@@ -139,6 +203,61 @@ func (a *Auth[U]) RevokeAllTokens(ctx context.Context, u U) error {
 func (a *Auth[U]) RevokeOtherTokens(ctx context.Context, u U, keep int64) error {
 	_, err := db.Query[Token](ctx).Where(colUserID.Eq(u.AuthID()), colID.Ne(keep)).Delete()
 	return err
+}
+
+// RevokeTokensIn deletes the API tokens limited to resource or to a
+// chain under it ([LimitTo]); to an org's resources, given its scope
+// ("org:3"). With userIDs, only those users' tokens: package orgs calls
+// it when a member leaves an org, and when a resource is deleted. An app
+// without the api_tokens table has none to delete.
+func RevokeTokensIn(ctx context.Context, resource string, userIDs ...string) error {
+	if resource == "" {
+		return errors.New("auth: RevokeTokensIn needs a scope")
+	}
+	if ok, err := hasTokensTable(ctx); err != nil || !ok {
+		return err
+	}
+	q := db.Query[Token](ctx).Where(colLimitedTo.StartsWith(resource))
+	if len(userIDs) > 0 {
+		q = q.Where(colUserID.In(userIDs...))
+	}
+	rows, err := q.ForUpdate().Get()
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for _, t := range rows {
+		// Exactly: LIKE may ignore case, and "org:3" mustn't take "org:30/…".
+		if (t.LimitedTo == resource || strings.HasPrefix(t.LimitedTo, resource+"/")) &&
+			(len(userIDs) == 0 || slices.Contains(userIDs, t.UserID)) {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	_, err = db.Query[Token](ctx).Where(colID.In(ids...)).Delete()
+	return err
+}
+
+// hasTokensTable reports whether the database has the api_tokens table
+// (Migrations).
+func hasTokensTable(ctx context.Context) (bool, error) {
+	d, err := db.From(ctx)
+	if err != nil {
+		return false, err
+	}
+	var q string
+	switch d.Dialect().Name() {
+	case "postgres":
+		q = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = ?"
+	case "mysql":
+		q = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?"
+	default:
+		q = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?"
+	}
+	n, err := db.RawFirst[int64](ctx, q, Token{}.TableName())
+	return n > 0, err
 }
 
 // lookup finds the Token of a plain "<id>|<secret>" token.
@@ -237,7 +356,8 @@ func CurrentToken(ctx context.Context) (*Token, bool) {
 // TokenCan reports whether the request may do ability: a request logged
 // in with an API token needs the ability on the token; one logged in
 // with a session (the app's own pages and front end) may do anything its
-// user may. A guest may do nothing.
+// user may. A guest may do nothing, nor a token limited to a resource
+// outside its org's routes ([LimitTo]).
 func TokenCan(ctx context.Context, ability string) bool {
 	if t, ok := CurrentToken(ctx); ok && !t.Can(ability) {
 		return false
@@ -267,7 +387,7 @@ func RequireAbilities(abilities ...string) web.Middleware {
 	}}
 	return func(next http.Handler) http.Handler {
 		return web.Documented(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, err := CurrentID(r.Context()); err != nil {
+			if _, err := currentID(r.Context(), false); err != nil { // as Require: a limited token's scope is checked where its user is asked for
 				// A guest: 401, naming the scheme, as Require answers an
 				// API's; a failure to load the user is that error (500).
 				if errors.Is(err, ErrUnauthenticated) {
@@ -277,7 +397,7 @@ func RequireAbilities(abilities ...string) web.Middleware {
 				return
 			}
 			for _, ab := range abilities {
-				if !TokenCan(r.Context(), ab) {
+				if t, ok := CurrentToken(r.Context()); ok && !t.Can(ab) {
 					web.WriteError(w, r, ErrForbidden)
 					return
 				}

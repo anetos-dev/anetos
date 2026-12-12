@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"anetos.dev/anetos/internal/tokenscope"
 	"anetos.dev/anetos/session"
 	"anetos.dev/anetos/web"
 )
@@ -58,10 +59,27 @@ func stateFrom(ctx context.Context) *state {
 
 var errLoading = errors.New("auth: the current user was asked for while it was being loaded (does Users.ByID ask for it?)")
 
-// get returns the request's user (nil for a guest), loading it once.
+// get returns the request's user (nil for a guest), as getUser does, or
+// [ErrTokenScope] for a request logged in with an API token limited to a
+// resource that ctx isn't in the tenant of.
+func (st *state) get(ctx context.Context) (any, error) {
+	u, err := st.getUser(ctx)
+	if err != nil || u == nil {
+		return u, err
+	}
+	st.mu.Lock()
+	tok := st.token
+	st.mu.Unlock()
+	if tok != nil && tok.LimitedTo != "" && !tokenscope.Allows(ctx, tok.LimitedTo) {
+		return nil, ErrTokenScope
+	}
+	return u, nil
+}
+
+// getUser returns the request's user (nil for a guest), loading it once.
 // Concurrent callers wait for the load in progress; a failed load is
 // tried again by the next call.
-func (st *state) get(ctx context.Context) (any, error) {
+func (st *state) getUser(ctx context.Context) (any, error) {
 	if ctx.Value(loadingKey{}) == st {
 		return nil, errLoading // Users.ByID asked for the user it is finding
 	}
@@ -261,7 +279,7 @@ func (a *Auth[U]) clearRemember(st *state) {
 //	u, ok := auth.User[*models.User](c)
 func User[U Authenticatable](ctx context.Context) (U, bool) {
 	u, err := Current[U](ctx)
-	if err != nil && !errors.Is(err, ErrUnauthenticated) {
+	if err != nil && !errors.Is(err, ErrUnauthenticated) && !errors.Is(err, ErrTokenScope) {
 		if st := stateFrom(ctx); st != nil {
 			st.log.Error("auth: loading the logged-in user failed", "error", err)
 		}
@@ -277,12 +295,23 @@ func User[U Authenticatable](ctx context.Context) (U, bool) {
 //		return nil, err // 401 for a guest
 //	}
 func Current[U Authenticatable](ctx context.Context) (U, error) {
+	return current[U](ctx, true)
+}
+
+// current is Current; unscoped, it doesn't refuse a token limited to a
+// resource elsewhere ([ErrTokenScope]), for middleware that lets
+// logged-in requests through without giving out their user.
+func current[U Authenticatable](ctx context.Context, scoped bool) (U, error) {
 	var zero U
 	st := stateFrom(ctx)
 	if st == nil {
 		return zero, ErrUnauthenticated
 	}
-	u, err := st.get(ctx)
+	get := st.get
+	if !scoped {
+		get = st.getUser
+	}
+	u, err := get(ctx)
 	if err != nil {
 		return zero, err
 	}
@@ -300,12 +329,19 @@ func Current[U Authenticatable](ctx context.Context) (U, error) {
 // logged-in user, [ErrUnauthenticated] if there is none, or the error that
 // kept it from being loaded. It is for code that works with any user type,
 // such as package auth/rbac; handlers use [Current] or [User].
-func CurrentID(ctx context.Context) (string, error) {
+func CurrentID(ctx context.Context) (string, error) { return currentID(ctx, true) }
+
+// currentID is CurrentID; unscoped as [current] is.
+func currentID(ctx context.Context, scoped bool) (string, error) {
 	st := stateFrom(ctx)
 	if st == nil {
 		return "", ErrUnauthenticated
 	}
-	u, err := st.get(ctx)
+	get := st.get
+	if !scoped {
+		get = st.getUser
+	}
+	u, err := get(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -316,7 +352,8 @@ func CurrentID(ctx context.Context) (string, error) {
 	return a.AuthID(), nil
 }
 
-// Check reports whether the request has a logged-in user.
+// Check reports whether the request has a logged-in user: false for an
+// API token limited to a resource outside its org's routes ([LimitTo]).
 func Check(ctx context.Context) bool {
 	st := stateFrom(ctx)
 	if st == nil {
@@ -336,7 +373,7 @@ func Check(ctx context.Context) bool {
 // (package web/openapi) show its routes as needing a bearer token.
 func (a *Auth[U]) Require(next http.Handler) http.Handler {
 	return web.Documented(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, err := Current[U](r.Context())
+		_, err := current[U](r.Context(), false) // a limited token's scope is checked where its user is asked for
 		switch {
 		case err == nil:
 			// A logged-in user's page stays out of every cache, the
@@ -412,7 +449,25 @@ type UserOption func(*state)
 // the abilities and user ID, and no ID.
 func WithAbilities(abilities []string) UserOption {
 	return func(st *state) {
-		st.token = &Token{Abilities: slices.Clone(abilities)}
+		t := &Token{Abilities: slices.Clone(abilities)}
+		if st.token != nil {
+			t.LimitedTo = st.token.LimitedTo
+		}
+		st.token = t
+	}
+}
+
+// WithLimitTo limits the context to one resource, as an API token
+// limited to it ([LimitTo]) would: for work done for a request logged in
+// with such a token. Its Token has every ability unless [WithAbilities]
+// gives them. Package orgs puts carried work in the resource's org,
+// where its user may be asked for.
+func WithLimitTo(resource string) UserOption {
+	return func(st *state) {
+		if st.token == nil {
+			st.token = &Token{Abilities: []string{"*"}}
+		}
+		st.token.LimitedTo = resource
 	}
 }
 

@@ -92,6 +92,7 @@ func (conv *Conversation) QueueReply(ctx context.Context, agent Agent) error {
 		if job.Abilities == nil {
 			job.Abilities = []string{}
 		}
+		job.Limit = tok.LimitedTo
 	}
 	return db.Tx(ctx, func(ctx context.Context) error {
 		n, err := db.Query[storedMessage](ctx).Where(colConversationID.Eq(conv.ID)).Count()
@@ -117,6 +118,8 @@ type replyJob struct {
 	// Abilities are those of the API token the reply was queued with;
 	// nil for none (a session).
 	Abilities []string `json:"abilities,omitempty"`
+	// Limit is the resource that token was limited to (auth.LimitTo).
+	Limit string `json:"limit,omitempty"`
 }
 
 // mine selects the conversation while this job is its queued reply.
@@ -152,6 +155,9 @@ func (j replyJob) Handle(ctx context.Context) error {
 		var opts []auth.UserOption
 		if j.Abilities != nil {
 			opts = append(opts, auth.WithAbilities(j.Abilities))
+		}
+		if j.Limit != "" {
+			opts = append(opts, auth.WithLimitTo(j.Limit))
 		}
 		if acting, err := auth.WithUser(ctx, j.User, opts...); err == nil {
 			ctx = acting

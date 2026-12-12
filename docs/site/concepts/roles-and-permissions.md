@@ -132,6 +132,14 @@ checks (`rbac.HasRole`, `Grants.Roles`) see no roles for a token without
 `*`, since a role says nothing about what the token was given; gate
 actions with permissions.
 
+A token can also be limited to one resource (`auth.LimitTo`, a
+project's chain from its org). Its checks then pass only in that
+project's chain, with what its user may do there: an org's admin's
+token limited to one project can edit that project, not the org's
+settings or its other projects, and a global check, staff's entry
+included, fails. `Grants.Visible` lists only that project, so package
+`orgs` shows the token nothing else of the org.
+
 ## Giving roles safely
 
 A user who may manage a team's members could give a role with more than
