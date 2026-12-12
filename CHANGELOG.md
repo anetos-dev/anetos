@@ -147,6 +147,14 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - `examples/teams` is now `examples/rbac`, unchanged (E8): "team" means
   a group of an org's members.
+- The coding agents' files know organizations (R8): `AGENTS.md`'s
+  conventions and the `anetos-auth` skill point to the org guides and
+  their rules; the `anetos-security` skill explains `orgs.raw-sql`,
+  `orgs.unfiltered` and `check.orgs`; the `anetos-upgrade` skill runs the
+  migrations before the new binary serves. `go tool anetos agent:update`
+  refreshes them in a project.
+- `github.com/klauspost/compress` v1.20.2 in `drivers/s3` and
+  `examples/files` (#33, R8).
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind
   `global` (RB1).
 - Migrations run without row filters (SC1): a migration's queries and

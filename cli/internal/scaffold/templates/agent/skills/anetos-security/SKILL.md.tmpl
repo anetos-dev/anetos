@@ -47,6 +47,19 @@ the guide's section for the rule. Read the section before fixing:
 - `route.csrf`: put the route in the group with `web.CSRF()` after the
   session middleware. `route.login`: in a group with `a.Require`
   (and `rbac.Require`). `route.rate-limit`: `ratelimit.Middleware`.
+- `orgs.raw-sql`: SQL written by hand names an org-owned table, which
+  the org filters can't see into: use the query builder and relations
+  (`With`, `WhereHas`); for upkeep across orgs only, wrap the context in
+  `orgs.Unfiltered(ctx, "why")`, or say why on the line
+  (`//anetos:unfiltered <why>`). `orgs.unfiltered` (a note): each escape
+  hatch, listed with its reason; give a constant reason, and keep
+  `orgs.Unfiltered`, `orgs.In` and `orgs.Each` out of request handlers.
+- `check.orgs`: members without grants or grants without a seat (give
+  and take roles with `orgs.Assign`/`orgs.Sync`/`orgs.RemoveMember`, not
+  `rbac`), an org without an owner (`orgs:assign … org-owner`), an owned
+  table without a required `org_id` and its foreign key
+  (`orgs.OwnedColumns`), a unique key without `org_id`
+  (`t.Unique("org_id", …)`).
 - `setting.*`: change the setting where the app is deployed (`.env` on
   the server, the service's environment), not the code.
 - `dependency.vuln`: `go get module@version` (the finding says which),

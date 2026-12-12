@@ -29,6 +29,9 @@ All of Anetos's modules are released together, with one version:
    Rename the settings, commands and process types it lists, in the
    `.env` files and the deploy files: the app refuses the old names,
    naming the new ones.
-5. `go tool anetos agent:update` refreshes these agent files, and
+5. Run the migrations (`go run . migrate`) before the new binary
+   serves: a release may add columns the app reads at once (v0.8's
+   to the roles' and the API tokens' tables).
+6. `go tool anetos agent:update` refreshes these agent files, and
    `go tool anetos doctor` reports settings to rename.
-6. `go tool anetos check`
+7. `go tool anetos check`

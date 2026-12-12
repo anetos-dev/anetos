@@ -7,6 +7,10 @@ tagged `drivers/s3/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- `github.com/klauspost/compress` v1.20.2 (was v1.19.2), an indirect
+  dependency (#33, R8).
+
 ## [0.7.0] - 2026-12-09
 
 Released with the framework's v0.7.0. No changes of its own; indirect

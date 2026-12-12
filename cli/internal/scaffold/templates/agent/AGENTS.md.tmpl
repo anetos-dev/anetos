@@ -192,6 +192,13 @@ after the Go side renamed or removed it.
   to (`npm install <package>` beside `package-lock.json`), never to the
   Go module.
 [[- end]]
+- **Organizations** (package `orgs`, when the app has them;
+  `go tool anetos docs add-organizations`): in an org's routes
+  (`o.Group`), a query names no org and no grant: package db filters
+  every statement on an org-owned model. Outside them (seeders, commands,
+  tests) use `orgs.As`, `orgs.In` or `orgs.Each`. Give roles in an org
+  with `orgs.Assign` and `orgs.Sync`, never `rbac.Assign`; never write
+  SQL by hand on an org-owned table (refused at run time).
 - **Dependencies:** don't add a router, ORM, validator, session, queue,
   mail or cache library: Anetos has them. Check the docs first.
 - **Generated files** (`*_templ.go`, `models_gen.go`, `plugins.go`[[if .Inertia]], `frontend/src/types/`[[end]]) are
