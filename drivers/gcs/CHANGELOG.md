@@ -5,7 +5,11 @@ Changes to the `drivers/gcs` module. The format follows
 tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-13
+
+Released with the framework's v0.8.0. No changes of its own;
+`golang.org/x/net` v0.64.0, an indirect dependency (GO-2026-7051,
+GO-2026-7052; DEP2).
 
 ## [0.7.0] - 2026-12-09
 

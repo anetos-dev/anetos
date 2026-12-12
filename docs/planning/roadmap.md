@@ -6,9 +6,9 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters), OR1a and OR1b (package `orgs`), TK1 (tokens limited to a resource), OR2 (invitations), OR3 (transfer and deletion), SC1 (checks) and E8 (docs and exit check) done, R8 next |
+| **Status** | v0.8.0 released 2026-12-13 (v0.5.0, 2026-10-25, was the first public release): organizations, the foundations (#31); v0.9, the generators, next |
 | **Owner** | Samiul Hoque |
-| **Last updated** | 2026-12-12 |
+| **Last updated** | 2026-12-13 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
 
 ---
@@ -772,7 +772,7 @@ everything rests on, used from Go; v0.9 generates it.
 | OR3 | Transfer and deletion | The transfer's steps, approvals, waiting period and reset; deletion's grace period, restore and purge; the last owner's account |
 | SC1 | Checks | `security:check` (raw SQL on owned tables, escape hatches), `doctor` (members against grants) |
 | E8 | Docs and exit check | ✅ Done 2026-12-13 (design D489–D494): `examples/orgs` (web pages), `examples/teams` renamed `examples/rbac`, the concept page, three guides, reference, glossary, `upgrade/v0.8.md`; two docs-only readers and an audit |
-| R8 | Release | Dependabot's proposals, bugs reported since v0.7, v0.8.0 |
+| R8 | Release | ✅ v0.8.0 released 2026-12-13: Dependabot's proposals, bugs reported since v0.7, the agent files, v0.8.0 |
 
 **Order:** O1, RB1, DF1, OR1a, OR1b, TK1, OR2, OR3, SC1, E8, R8 (RB1 before DF1:
 the filter within an org reads rbac's visible resources). Sizes are
@@ -806,6 +806,21 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 | OR3 Transfer and deletion | ✅ Done 2026-12-12 (design D475–D482; Samiul's choices: every step proven in its own request, `orgs` sends the emails, an org whose only member is deleted goes with them; after the review, proof, a cooldown and emails for changes of owners): `auth.Reauthenticate` and `auth.Reauthenticated`; transfers (`StartTransfer`, `ApproveChange`, `AcceptTransfer`, `ConfirmTransfer`, `CancelChange`, `PendingChange`, `TransfersFor`, `BeforeTransfer`; `ORGS_CHANGE_APPROVAL`, `ORGS_CHANGE_TTL`, `ORGS_TRANSFER_WAIT`), carried out after the wait by resetting the org's access to the recipient alone; deletion (`StartDeletion`, `DeletedOrgs`, `Restore`, `ORGS_DELETE_GRACE`) and the purge of every org-owned table (`BeforePurge`); `RunDue` and `orgs:run-due` (hourly in the schedule), `orgs:restore`; `orgs.Notice` emails for every step (translated); `RemoveUser` deleting the user's personal org and their sole orgs; changing another user's owner role proven and emailed, new owners unable to approve and transfers and deletions unable to start for `ORGS_CHANGE_TTL` after an owner's removal (`ErrOwnersChanged`) |
 | SC1 Checks | ✅ Done 2026-12-12 (design D483–D488; Samiul's choices: SQL on owned tables refused at run time too, doctor checking seats, grants and schema, escape hatches as notes): SQL written by hand (`db.Raw`, `db.Exec`, `Join`, `WhereRaw`, `db.SQL`, `OrderRaw`, `db.Select`'s terms, `SetRaw`) naming an org-owned table refused outside `orgs.Unfiltered` (`orgs.ErrRawSQL`; `internal/sqlscan` finds the tables; migrations run unfiltered); `security:check`'s `orgs.raw-sql` (the tool passes the app the constant SQL it found, with its tables, `//anetos:unfiltered` marks and `orgs.Unfiltered` contexts) and `orgs.unfiltered` (every escape hatch with its reason, as notes); doctor's `orgs` check (seats against grants, owners, `org_id` and unique keys); `source.owner` skipping models embedding `orgs.Owned` |
 | E8 Docs and exit check | ✅ Done 2026-12-13 (design D489–D494; Samiul's choices: a web example, three guides, two readers and an audit): `examples/teams` renamed `examples/rbac`; `examples/orgs`, a web app (`anetos new`, `make:auth`, orgs by hand) with personal orgs, members, teams, projects and tasks, invitations, transfer and deletion, a limited token, a test calling every route of `routes/orgs.go` as another org's owner and as members with and without the grant, and the flows end to end, on SQLite, PostgreSQL and MySQL (in CI too); the concept page, three guides, the reference, the glossary, `upgrade/v0.8.md`. Reader 1 (an org API from the guides, three databases) found `orgs.CreatePersonal` refused in another user's request (fixed, D493) and the API project's gaps (documented); reader 2 upgraded a v0.7 rbac app on SQLite and PostgreSQL, its access unchanged, and found the gaps in adding orgs to an existing app (documented: the three migrations, global roles at an org's edge, existing routes; doctor now reports a half-done `org_id`, D494); review110's findings fixed (a team invitation that always failed, the members page's owner forms, account deletion through `orgs.RemoveUser`, the tests' weak assertions and missing cases, the docs' claims) |
+| R8 Release | ✅ v0.8.0 released 2026-12-13 (Samiul's choices: the agent files updated, v0.8.0 without a release candidate, Dependabot's bump in both modules). First (`943d8d9`): `AGENTS.md`'s conventions and the `anetos-auth` skill point to the org guides and their rules, the `anetos-security` skill explains `orgs.raw-sql`, `orgs.unfiltered` and `check.orgs` (SC1's gap), the `anetos-upgrade` skill migrates before the new binary serves; `klauspost/compress` v1.20.2 in `drivers/s3` and `examples/files` (#33). No bugs reported since v0.7. Then the release commit: the CHANGELOGs dated, the README's status and its v0.8 entry, `make release VERSION=v0.8.0` (locales too); the website's news post |
+
+All v0.8 work packages are done, and the exit criteria were checked on
+2026-12-13 (E8). **v0.8.0 was released on 2026-12-13.** #31 stays open
+until v0.9. Next: v0.9.
+
+**Exit criteria check (2026-12-13)**
+
+| Criterion | Result |
+|---|---|
+| `examples/orgs`: a test per entry point, no row across orgs or to a user without a grant, on SQLite, PostgreSQL and MySQL | ✅ `isolation_test.go` calls every route of `routes/orgs.go` (failing for one it doesn't test) as another org's owner (404, at the org's URL and with its IDs at their own), a member without the grant (403, or 404 for a project they can't see) and one with it, IDs in forms included; on SQLite, PostgreSQL 16 and 17, MySQL 8.0, MariaDB 10.11 and 11.8, and in CI on PostgreSQL and MySQL |
+| A query with no current org fails; every escape hatch reported by `security:check` | ✅ `orgs.ErrNoOrg` (tested in the example and the conformance tests); `orgs.unfiltered` lists every `orgs.Unfiltered` and marked line, `orgs.raw-sql` SQL on owned tables (SC1) |
+| Invitations, transfer (each step, cancel at each) and deletion (restore, purge) end to end | ✅ `flows_test.go`: invitations into the org, a team and a project (link, list, decline, wrong address, resend, revoke, expiry), the transfer's four steps with a cancel at each and each step refused without the password, lapses, deletion approved, canceled, restored and purged |
+| rbac apps upgrade by the guide; `examples/rbac` as `examples/teams` | ✅ reader 2 upgraded a v0.7 rbac app on SQLite and PostgreSQL by `upgrade/v0.8.md`, its access unchanged; `examples/rbac`'s code and tests unchanged |
+| No known P0/P1 bugs; every public API documented | ✅ none known after two readers and review110; `make api-docs`, the orgs reference |
 
 ### v0.9 — Organizations: the generators
 
@@ -1031,3 +1046,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-12 | OR2 (invitations) done (design D469–D474) |
 | 2026-12-12 | OR3 (transfer and deletion) done (design D475–D482) |
 | 2026-12-12 | SC1 (checks for organizations) done (design D483–D488) |
+| 2026-12-13 | E8 (`examples/orgs`, the organizations docs, the exit check) done (design D489–D494) |
+| 2026-12-13 | R8: the agent files know organizations; v0.8.0 released; next v0.9 |

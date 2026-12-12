@@ -17,7 +17,7 @@ code generation instead of runtime magic, and a supervised runtime where HTTP,
 queue workers, pub/sub listeners and the scheduler run together in **one
 binary**.
 
-**Status:** early. v0.7.0 is the latest release, and v0.5.0 was the
+**Status:** early. v0.8.0 is the latest release, and v0.5.0 was the
 first public one: it installs with `go install`, and the [upgrade
 guides](docs/site/upgrade/) say what changes between releases. APIs
 will still change before v1.
@@ -92,6 +92,16 @@ will still change before v1.
   react, svelte and vue stacks and the SPAs (`--css`, `css:use`); a
   language switcher in every page stack; validation messages that name
   a form's fields in the page's language.
+- **v0.8, organizations, the foundations:** package `orgs`: members
+  with roles on the org and its resources, teams, personal orgs,
+  invitations, a guarded transfer and deletion, API tokens limited to
+  one resource; each org's data kept its own by package db, which
+  filters every statement on an org's models and fails closed;
+  `security:check` and `doctor` report what the filters can't cover;
+  rbac's chains, tenants and groups
+  ([`examples/orgs`](examples/orgs),
+  [Add organizations](docs/site/guides/add-organizations.md)).
+  v0.9 generates it in every stack.
 
 The [tutorial](docs/site/getting-started/tutorial/README.md) builds an
 issue tracker step by step, and [`examples/tracker`](examples/tracker),
@@ -102,7 +112,7 @@ the reference app, is a bigger one; the
 
 ## Documents
 
-- [Planning & roadmap](docs/planning/roadmap.md): vision, milestones v0.1–v0.7, work packages, risks
+- [Planning & roadmap](docs/planning/roadmap.md): vision, milestones v0.1–v0.9, work packages, risks
 - [Design document](docs/design/design.md): architecture, principles and decisions
 - [Documentation guide](docs/contributing/documentation-guide.md): how docs are written alongside code
 - [API guidelines](docs/contributing/api-guidelines.md): how the public API is named, shaped and changed; `api/` lists it

@@ -4,7 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-13
+
+Organizations, the foundations. Package `orgs` gives an app
+organizations: members with roles on the org and on its resources,
+teams, personal orgs, invitations by email, a guarded transfer and
+deletion with a grace period, and API tokens limited to one resource.
+Each org's data is its own: once a model is listed, package db filters
+every statement on it to the current org and to the rows the user may
+see, and fails without a current org; SQL written by hand on those
+tables is refused, and `security:check` and `doctor` report what the
+filters can't cover. rbac gains chains, tenants and groups. Used from
+Go in v0.8 (`examples/orgs`, three guides); v0.9 generates it. See
+[Upgrading to v0.8](docs/site/upgrade/v0.8.md).
 
 ### Added
 - Roles and permissions for organizations (RB1): a scope can be a chain,

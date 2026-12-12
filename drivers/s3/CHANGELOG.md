@@ -5,11 +5,14 @@ Changes to the `drivers/s3` module. The format follows
 tagged `drivers/s3/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-13
+
+Released with the framework's v0.8.0.
 
 ### Changed
-- `github.com/klauspost/compress` v1.20.2 (was v1.19.2), an indirect
-  dependency (#33, R8).
+- `github.com/klauspost/compress` v1.20.2 (was v1.19.2) and
+  `golang.org/x/net` v0.64.0 (GO-2026-7051, GO-2026-7052), indirect
+  dependencies (#33, DEP2, R8).
 
 ## [0.7.0] - 2026-12-09
 
