@@ -110,7 +110,7 @@ func (c *Ctx) SetHeader(name, value string) { c.w.Header().Set(name, value) }
 // URL builds the path of the named route in the request's locale. See
 // [URL].
 func (c *Ctx) URL(name string, args ...any) (string, error) {
-	path, err := c.router.URL(name, args...)
+	path, err := c.router.urlIn(c.ctx(), name, args)
 	if err != nil {
 		return "", err
 	}

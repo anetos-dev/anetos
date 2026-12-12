@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -302,4 +303,43 @@ func TestHostRoutes(t *testing.T) {
 		}
 	}()
 	r.Host("example.com/admin")
+}
+
+func TestParamFromContext(t *testing.T) {
+	type key struct{}
+	r := NewRouter()
+	orgR := r.ParamFromContext("org", func(ctx context.Context) (string, bool) {
+		v, ok := ctx.Value(key{}).(string)
+		return v, ok
+	})
+	orgR.Get("/orgs/{org}/projects/{id}", func(c *Ctx) error { return nil }).Name("p.show")
+	orgR.Get("/about", func(c *Ctx) error { return nil }).Name("about")
+	r.Get("/admin/orgs/{org}", func(c *Ctx) error { return nil }).Name("admin.org") // not filled: another router
+	in := context.WithValue(context.Background(), key{}, "acme")
+	for _, c := range []struct {
+		ctx  context.Context
+		args []any
+		want string
+	}{
+		{in, []any{7}, "/orgs/acme/projects/7"},
+		{in, []any{"globex", 7}, "/orgs/globex/projects/7"}, // every argument: as given
+		{in, []any{7, url.Values{"q": {"x"}}}, "/orgs/acme/projects/7?q=x"},
+	} {
+		got, err := r.urlIn(c.ctx, "p.show", c.args)
+		if err != nil || got != c.want {
+			t.Errorf("%v: %q, %v; want %q", c.args, got, err, c.want)
+		}
+	}
+	if _, err := r.urlIn(context.Background(), "p.show", []any{7}); err == nil {
+		t.Error("no value to fill")
+	}
+	if _, err := r.URL("p.show", 7); err == nil {
+		t.Error("Router.URL filled without a context")
+	}
+	if _, err := r.urlIn(in, "admin.org", nil); err == nil {
+		t.Error("a route of another router filled")
+	}
+	if got, err := r.urlIn(in, "about", nil); err != nil || got != "/about" {
+		t.Errorf("a route without the wildcard: %q, %v", got, err)
+	}
 }

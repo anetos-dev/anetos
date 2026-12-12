@@ -921,9 +921,11 @@ pkg anetos.dev/anetos/auth/rbac, method (*Grants) Visible(Scope, string) (bool, 
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Declare(...Permission) error
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareOpenResource(string, string) error
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareResource(string, string, Permission) error
+pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareRoles(...Role) error
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) DeclareTenant(string, Permission) error
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Declared(Permission) bool
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Permissions() []Permission
+pkg anetos.dev/anetos/auth/rbac, method (*Registry) ResourceTenant(string) (string, bool)
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Role(string) (Role, bool)
 pkg anetos.dev/anetos/auth/rbac, method (*Registry) Roles() []Role
 pkg anetos.dev/anetos/auth/rbac, method (Role) AllowedIn(Scope) bool
@@ -956,6 +958,7 @@ pkg anetos.dev/anetos/auth/rbac, type Permission string
 pkg anetos.dev/anetos/auth/rbac, type Registry struct
 pkg anetos.dev/anetos/auth/rbac, type Role struct
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Custom bool
+pkg anetos.dev/anetos/auth/rbac, type Role struct, Except []Permission
 pkg anetos.dev/anetos/auth/rbac, type Role struct, In []string
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Name string
 pkg anetos.dev/anetos/auth/rbac, type Role struct, Permissions []Permission
@@ -966,6 +969,7 @@ pkg anetos.dev/anetos/auth/rbac, var ErrGroupExists error
 pkg anetos.dev/anetos/auth/rbac, var ErrInvalidGroup error
 pkg anetos.dev/anetos/auth/rbac, var ErrInvalidRole error
 pkg anetos.dev/anetos/auth/rbac, var ErrInvalidScope error
+pkg anetos.dev/anetos/auth/rbac, var ErrManagedTenant error
 pkg anetos.dev/anetos/auth/rbac, var ErrNoRegistry error
 pkg anetos.dev/anetos/auth/rbac, var ErrRoleExists error
 pkg anetos.dev/anetos/auth/rbac, var ErrRoleNotAllowed error
@@ -1882,6 +1886,70 @@ pkg anetos.dev/anetos/mailer, type SMTPTransport struct
 pkg anetos.dev/anetos/mailer, type Transport interface
 pkg anetos.dev/anetos/mailer, type Transport interface, Send(context.Context, *Outgoing) error
 pkg anetos.dev/anetos/mailer, var ErrNoMailer error
+pkg anetos.dev/anetos/orgs, const AdminRole = "org-admin"
+pkg anetos.dev/anetos/orgs, const Delete rbac.Permission = "orgs.delete"
+pkg anetos.dev/anetos/orgs, const EnterAny rbac.Permission = "orgs.enter-any"
+pkg anetos.dev/anetos/orgs, const Kind = "org"
+pkg anetos.dev/anetos/orgs, const Manage rbac.Permission = "orgs.manage"
+pkg anetos.dev/anetos/orgs, const ManageMembers rbac.Permission = "orgs.members"
+pkg anetos.dev/anetos/orgs, const OwnerRole = "org-owner"
+pkg anetos.dev/anetos/orgs, const StrategyPath = "path"
+pkg anetos.dev/anetos/orgs, const StrategySubdomain = "subdomain"
+pkg anetos.dev/anetos/orgs, const Transfer rbac.Permission = "orgs.transfer"
+pkg anetos.dev/anetos/orgs, func As(context.Context, *Org, string) context.Context
+pkg anetos.dev/anetos/orgs, func Assign(context.Context, *Org, string, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func Create(context.Context, string, string) (*Org, error)
+pkg anetos.dev/anetos/orgs, func Current(context.Context) (*Org, bool)
+pkg anetos.dev/anetos/orgs, func Each(context.Context, func(context.Context, *Org) error) error
+pkg anetos.dev/anetos/orgs, func Find(context.Context, string) (*Org, error)
+pkg anetos.dev/anetos/orgs, func FindByID(context.Context, int64) (*Org, error)
+pkg anetos.dev/anetos/orgs, func IsMember(context.Context, *Org, string) (bool, error)
+pkg anetos.dev/anetos/orgs, func Last(context.Context) string
+pkg anetos.dev/anetos/orgs, func Members(context.Context, *Org) ([]Member, error)
+pkg anetos.dev/anetos/orgs, func Migrations() *migrate.Set
+pkg anetos.dev/anetos/orgs, func New(*anetos.App) (*Orgs, error)
+pkg anetos.dev/anetos/orgs, func Of(context.Context, string) ([]Org, error)
+pkg anetos.dev/anetos/orgs, func OwnedColumns(*migrate.Table)
+pkg anetos.dev/anetos/orgs, func References(*migrate.Table, string, string) *migrate.Foreign
+pkg anetos.dev/anetos/orgs, func RemoveMember(context.Context, *Org, string) error
+pkg anetos.dev/anetos/orgs, func RemoveResource(context.Context, *Org, rbac.Scope) error
+pkg anetos.dev/anetos/orgs, func RemoveUser(context.Context, string) error
+pkg anetos.dev/anetos/orgs, func Rename(context.Context, *Org, string) error
+pkg anetos.dev/anetos/orgs, func Sync(context.Context, *Org, string, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func URL(context.Context, *Org, string, ...any) (string, error)
+pkg anetos.dev/anetos/orgs, func Unassign(context.Context, *Org, string, rbac.Scope, ...string) error
+pkg anetos.dev/anetos/orgs, func Unfiltered(context.Context, string) context.Context
+pkg anetos.dev/anetos/orgs, method (*Org) Scope() rbac.Scope
+pkg anetos.dev/anetos/orgs, method (*Orgs) Config() Config
+pkg anetos.dev/anetos/orgs, method (*Orgs) Group(*web.Router) *web.Router
+pkg anetos.dev/anetos/orgs, method (*Orgs) Own(...any) error
+pkg anetos.dev/anetos/orgs, method (Config) Validate() error
+pkg anetos.dev/anetos/orgs, method (Org) TableName() string
+pkg anetos.dev/anetos/orgs, type Config struct
+pkg anetos.dev/anetos/orgs, type Config struct, PathPrefix string
+pkg anetos.dev/anetos/orgs, type Config struct, ReservedSlugs string
+pkg anetos.dev/anetos/orgs, type Config struct, Strategy string
+pkg anetos.dev/anetos/orgs, type Member struct
+pkg anetos.dev/anetos/orgs, type Member struct, InvitedBy string
+pkg anetos.dev/anetos/orgs, type Member struct, JoinedAt time.Time
+pkg anetos.dev/anetos/orgs, type Member struct, Roles []string
+pkg anetos.dev/anetos/orgs, type Member struct, UserID string
+pkg anetos.dev/anetos/orgs, type Org struct
+pkg anetos.dev/anetos/orgs, type Org struct, CreatedBy string
+pkg anetos.dev/anetos/orgs, type Org struct, ID int64
+pkg anetos.dev/anetos/orgs, type Org struct, Name string
+pkg anetos.dev/anetos/orgs, type Org struct, Slug string
+pkg anetos.dev/anetos/orgs, type Org struct, embedded db.Timestamps
+pkg anetos.dev/anetos/orgs, type Orgs struct
+pkg anetos.dev/anetos/orgs, type Owned struct
+pkg anetos.dev/anetos/orgs, type Owned struct, OrgID int64
+pkg anetos.dev/anetos/orgs, var ErrInvalidName error
+pkg anetos.dev/anetos/orgs, var ErrInvalidSlug error
+pkg anetos.dev/anetos/orgs, var ErrLastOwner error
+pkg anetos.dev/anetos/orgs, var ErrNoOrg error
+pkg anetos.dev/anetos/orgs, var ErrNoUser error
+pkg anetos.dev/anetos/orgs, var ErrNotMember error
+pkg anetos.dev/anetos/orgs, var ErrSlugTaken error
 pkg anetos.dev/anetos/pubsub, func AfterCommit() PublishOption
 pkg anetos.dev/anetos/pubsub, func Attributes(map[string]string) PublishOption
 pkg anetos.dev/anetos/pubsub, func Backoff(...time.Duration) ListenOption
@@ -2590,6 +2658,7 @@ pkg anetos.dev/anetos/web, method (*Router) Handle(string, string, HandlerFunc) 
 pkg anetos.dev/anetos/web, method (*Router) Host(string) *Router
 pkg anetos.dev/anetos/web, method (*Router) MustURL(string, ...any) string
 pkg anetos.dev/anetos/web, method (*Router) Options(string, HandlerFunc) *Route
+pkg anetos.dev/anetos/web, method (*Router) ParamFromContext(string, func(context.Context) (string, bool)) *Router
 pkg anetos.dev/anetos/web, method (*Router) Patch(string, HandlerFunc) *Route
 pkg anetos.dev/anetos/web, method (*Router) Post(string, HandlerFunc) *Route
 pkg anetos.dev/anetos/web, method (*Router) Put(string, HandlerFunc) *Route

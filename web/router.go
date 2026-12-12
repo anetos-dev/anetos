@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -55,7 +56,8 @@ type Router struct {
 	prefix   string
 	namePfx  string
 	mws      []Middleware
-	hasRoute bool // this router or a descendant has routes
+	fills    map[string]func(context.Context) (string, bool) // ParamFromContext
+	hasRoute bool                                            // this router or a descendant has routes
 }
 
 type routerCore struct {
@@ -153,7 +155,7 @@ func (r *Router) Use(mws ...Middleware) {
 //
 //	r.With(auth.Required).Post("/posts", h.Create)
 func (r *Router) With(mws ...Middleware) *Router {
-	return &Router{core: r.core, parent: r, host: r.host, prefix: r.prefix, namePfx: r.namePfx, mws: append(slices.Clip(r.mws), mws...)}
+	return &Router{core: r.core, parent: r, host: r.host, prefix: r.prefix, namePfx: r.namePfx, mws: append(slices.Clip(r.mws), mws...), fills: r.fills}
 }
 
 // Group returns a router whose routes share prefix and middleware:
@@ -162,7 +164,7 @@ func (r *Router) With(mws ...Middleware) *Router {
 //	admin.Get("/users", h.Users).Name("users") // route name "admin.users"
 func (r *Router) Group(prefix string, mws ...Middleware) *Router {
 	checkPattern(prefix)
-	return &Router{core: r.core, parent: r, host: r.host, prefix: joinPath(r.prefix, prefix), namePfx: r.namePfx, mws: append(slices.Clip(r.mws), mws...)}
+	return &Router{core: r.core, parent: r, host: r.host, prefix: joinPath(r.prefix, prefix), namePfx: r.namePfx, mws: append(slices.Clip(r.mws), mws...), fills: r.fills}
 }
 
 // Host returns a router whose routes match only requests for host
@@ -181,7 +183,7 @@ func (r *Router) Host(host string) *Router {
 	if host == "" || strings.ContainsAny(host, "/ \t") {
 		panic(fmt.Sprintf("web: invalid host %q: use a host name, with a port if needed (admin.example.com)", host))
 	}
-	return &Router{core: r.core, parent: r, host: strings.ToLower(host), prefix: r.prefix, namePfx: r.namePfx, mws: slices.Clip(r.mws)}
+	return &Router{core: r.core, parent: r, host: strings.ToLower(host), prefix: r.prefix, namePfx: r.namePfx, mws: slices.Clip(r.mws), fills: r.fills}
 }
 
 // hostName returns host without its port, as net/http.ServeMux matches
@@ -198,7 +200,7 @@ func hostName(host string) string {
 //
 //	api := r.Group("/api/v1").As("api.")
 func (r *Router) As(namePrefix string) *Router {
-	return &Router{core: r.core, parent: r, host: r.host, prefix: r.prefix, namePfx: r.namePfx + namePrefix, mws: slices.Clip(r.mws)}
+	return &Router{core: r.core, parent: r, host: r.host, prefix: r.prefix, namePfx: r.namePfx + namePrefix, mws: slices.Clip(r.mws), fills: r.fills}
 }
 
 // Get registers h for GET (and HEAD) requests to pattern.
@@ -282,7 +284,7 @@ func (r *Router) newRoute(method, pattern string) *Route {
 	if full == "" {
 		full = "/"
 	}
-	rt := &Route{core: r.core, method: method, host: r.host, pattern: full, namePfx: r.namePfx}
+	rt := &Route{core: r.core, method: method, host: r.host, pattern: full, namePfx: r.namePfx, fills: r.fills}
 	rt.file, rt.line = caller()
 	return rt
 }
@@ -508,7 +510,8 @@ type Route struct {
 	docs    []MiddlewareDoc // its middleware, outermost first
 	file    string          // where it was registered
 	line    int
-	public  atomic.Pointer[string] // Public's reason
+	public  atomic.Pointer[string]                          // Public's reason
+	fills   map[string]func(context.Context) (string, bool) // its router's ParamFromContext
 }
 
 // Public says the route is open to everyone on purpose, and why: the
@@ -660,11 +663,36 @@ var ErrUnknownRoute = errors.New("web: unknown route name")
 // The URL of a route of a [Router.Host] is absolute:
 // "https://admin.example.com/users".
 func (r *Router) URL(name string, args ...any) (string, error) {
+	return r.urlIn(context.Background(), name, args)
+}
+
+// ParamFromContext returns a router, with r's prefix and middleware,
+// whose routes' URLs built with a request's context ([Ctx.URL], [URL])
+// fill the wildcard {name} from it, when the call gives one argument
+// fewer per such wildcard than the route has: package orgs fills {org}
+// with the current org's slug, so links within an org's pages don't pass
+// it. Given every argument, a URL uses them as they are; r's other
+// routes are unchanged.
+func (r *Router) ParamFromContext(name string, fn func(ctx context.Context) (string, bool)) *Router {
+	fills := make(map[string]func(context.Context) (string, bool), len(r.fills)+1)
+	maps.Copy(fills, r.fills)
+	fills[name] = fn
+	return &Router{core: r.core, parent: r, host: r.host, prefix: r.prefix, namePfx: r.namePfx, mws: slices.Clip(r.mws), fills: fills}
+}
+
+// urlIn is URL, filling wildcards from ctx (ParamFromContext).
+func (r *Router) urlIn(ctx context.Context, name string, args []any) (string, error) {
 	r.core.mu.RLock()
 	rt, ok := r.core.names[name]
 	r.core.mu.RUnlock()
 	if !ok {
 		return "", fmt.Errorf("%w: %q", ErrUnknownRoute, name)
+	}
+	if len(rt.fills) > 0 {
+		var err error
+		if args, err = fillArgs(ctx, rt.pattern, rt.fills, args); err != nil {
+			return "", err
+		}
 	}
 	p, err := buildPath(rt.pattern, args)
 	if err != nil || rt.host == "" {
@@ -687,6 +715,57 @@ func (r *Router) MustURL(name string, args ...any) string {
 		panic(err)
 	}
 	return u
+}
+
+// fillArgs returns args with the wildcards of pattern that fills knows
+// filled from ctx, when args has one fewer value per such wildcard than
+// pattern has wildcards; otherwise args as they are.
+func fillArgs(ctx context.Context, pattern string, fills map[string]func(context.Context) (string, bool), args []any) ([]any, error) {
+	var wilds []string
+	for rest := pattern; ; {
+		i := strings.IndexByte(rest, '{')
+		if i < 0 {
+			break
+		}
+		j := strings.IndexByte(rest[i:], '}')
+		if j < 0 {
+			break
+		}
+		if w := strings.TrimSuffix(rest[i+1:i+j], "..."); w != "$" {
+			wilds = append(wilds, w)
+		}
+		rest = rest[i+j+1:]
+	}
+	fillable := 0
+	for _, w := range wilds {
+		if fills[w] != nil {
+			fillable++
+		}
+	}
+	given := len(args)
+	if given > 0 {
+		if _, ok := args[given-1].(url.Values); ok {
+			given--
+		}
+	}
+	if fillable == 0 || given != len(wilds)-fillable {
+		return args, nil
+	}
+	out := make([]any, 0, len(args)+fillable)
+	k := 0
+	for _, w := range wilds {
+		if fn := fills[w]; fn != nil {
+			v, ok := fn(ctx)
+			if !ok {
+				return nil, fmt.Errorf("web: pattern %q: no {%s} in the context to fill it: pass it", pattern, w)
+			}
+			out = append(out, v)
+			continue
+		}
+		out = append(out, args[k])
+		k++
+	}
+	return append(out, args[k:]...), nil
 }
 
 func buildPath(pattern string, args []any) (string, error) {

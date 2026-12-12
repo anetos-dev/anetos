@@ -42,11 +42,60 @@ type level struct {
 	roles []string // declared or stored roles, in name order
 	stale []string // roles neither declared nor stored: they allow nothing
 	perms map[Permission]bool
-	super bool
+	super bool // a super role without Except
+	// nearly is true with a super role with Except (and none without):
+	// every permission but those every such role excepts (except).
+	nearly bool
+	except map[Permission]bool
 }
 
 // empty reports whether the level allows nothing and has no role.
-func (l *level) empty() bool { return len(l.roles) == 0 && len(l.perms) == 0 && !l.super }
+func (l *level) empty() bool {
+	return len(l.roles) == 0 && len(l.perms) == 0 && !l.super && !l.nearly
+}
+
+// allows reports whether the level allows p.
+func (l *level) allows(p Permission) bool {
+	return l.super || l.nearly && !l.except[p] || l.perms[p]
+}
+
+// addSuper adds a super role's Except to the level.
+func (l *level) addSuper(except []Permission) {
+	switch {
+	case l.super:
+	case len(except) == 0:
+		l.super, l.nearly, l.except = true, false, nil
+	case !l.nearly:
+		l.nearly = true
+		l.except = make(map[Permission]bool, len(except))
+		for _, p := range except {
+			l.except[p] = true
+		}
+	default: // another: excepted only if both except it
+		for p := range l.except {
+			if !slices.Contains(except, p) {
+				delete(l.except, p)
+			}
+		}
+	}
+}
+
+// covers reports whether the level allows every permission r does, for a
+// super role r.
+func (l *level) covers(r Role) bool {
+	if l.super {
+		return true
+	}
+	if !l.nearly || len(r.Except) == 0 {
+		return false
+	}
+	for p := range l.except {
+		if !slices.Contains(r.Except, p) {
+			return false
+		}
+	}
+	return true
+}
 
 // Grants are a user's roles and permissions, read once: [Of] returns any
 // user's, [Current] the logged-in user's. They include those given to
@@ -117,7 +166,7 @@ func (g *Grants) levels(scope Scope) ([]*level, error) {
 func (g *Grants) enters(kind string) bool {
 	k := g.g.reg.kinds[kind]
 	l := g.g.all[place{}]
-	if k == nil || l == nil || !l.super && !l.perms[k.enter] {
+	if k == nil || l == nil || !l.allows(k.enter) {
 		return false
 	}
 	return g.token == nil || g.token.Can(string(k.enter))
@@ -148,7 +197,7 @@ func (g *Grants) canIn(scope Scope, p Permission) (bool, error) {
 		return false, nil
 	}
 	for _, l := range ls {
-		if l.super || l.perms[p] {
+		if l.allows(p) {
 			return true, nil
 		}
 	}
@@ -311,6 +360,7 @@ func load(ctx context.Context, userID string) (*grants, error) {
 	}
 	g := &grants{reg: reg, all: map[place]*level{}, own: map[place]*level{}}
 	assigned := map[*level][]string{}
+	where := map[*level]place{}
 	var stored []string // role names to look for in the database
 	add := func(m map[place]*level, r row) {
 		pl := place{Scope(r.tenant), Scope(r.scope)}
@@ -318,6 +368,7 @@ func load(ctx context.Context, userID string) (*grants, error) {
 		if l == nil {
 			l = &level{perms: map[Permission]bool{}}
 			m[pl] = l
+			where[l] = pl
 		}
 		switch r.kind {
 		case kindRole:
@@ -353,12 +404,17 @@ func load(ctx context.Context, userID string) (*grants, error) {
 			if role == nil {
 				role = custom[name]
 			}
-			if role == nil {
+			if role == nil || role.Super && !role.AllowedIn(where[l].chain()) {
+				// A super role counts only where it may be given: one
+				// stored under its name before it was declared, say, given
+				// globally, mustn't make anyone a super user.
 				l.stale = append(l.stale, name)
 				continue
 			}
 			l.roles = append(l.roles, name)
-			l.super = l.super || role.Super
+			if role.Super {
+				l.addSuper(role.Except)
+			}
 			for _, p := range role.Permissions {
 				if reg.known[p] { // a stored role may hold a permission no longer declared
 					l.perms[p] = true

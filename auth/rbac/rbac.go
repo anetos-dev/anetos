@@ -40,6 +40,10 @@ type Role struct {
 	// Super allows every permission (and its Permissions must be empty).
 	// Only roles declared in code can be super.
 	Super bool `json:"super"`
+	// Except lists the permissions a super role doesn't allow: every
+	// other permission, the app's later ones included. Only for super
+	// roles.
+	Except []Permission `json:"except,omitempty"`
 	// In lists the scope kinds the role may be given in ("org",
 	// "project"; "global" for the global scope), so an org's role isn't
 	// given on a project by mistake. Empty: anywhere.
@@ -58,7 +62,9 @@ func (r Role) DisplayName() string {
 }
 
 // Allows reports whether the role allows p.
-func (r Role) Allows(p Permission) bool { return r.Super || slices.Contains(r.Permissions, p) }
+func (r Role) Allows(p Permission) bool {
+	return r.Super && !slices.Contains(r.Except, p) || slices.Contains(r.Permissions, p)
+}
 
 // AllowedIn reports whether the role may be given in scope (see In):
 // by the kind of the scope's last part, "global" for [Global].
@@ -152,13 +158,14 @@ type Registry struct {
 	roles  []Role
 	byName map[string]*Role
 	kinds  map[string]*kindInfo // DeclareTenant, DeclareResource
+	guards map[string]string    // tenant kinds whose grants another package writes (internal/tenantgate), by that package
 	log    *slog.Logger
 }
 
 // NewRegistry returns a registry of the permissions and roles. It checks them:
 // valid and unique names, roles built from the permissions.
 func NewRegistry(permissions []Permission, roles ...Role) (*Registry, error) {
-	r := &Registry{known: map[Permission]bool{}, byName: map[string]*Role{}, kinds: map[string]*kindInfo{}, log: slog.Default()}
+	r := &Registry{known: map[Permission]bool{}, byName: map[string]*Role{}, kinds: map[string]*kindInfo{}, guards: map[string]string{}, log: slog.Default()}
 	for _, p := range permissions {
 		if !nameRe.MatchString(string(p)) {
 			return nil, fmt.Errorf("rbac: invalid permission name %q (lowercase letters, digits and . _ : -, up to 100 characters)", p)
@@ -169,24 +176,47 @@ func NewRegistry(permissions []Permission, roles ...Role) (*Registry, error) {
 		r.known[p] = true
 		r.perms = append(r.perms, p)
 	}
-	r.roles = make([]Role, len(roles))
-	for i, role := range roles {
-		role.Permissions = append([]Permission{}, role.Permissions...) // never nil: JSON []
-		role.In = slices.Clone(role.In)
-		role.Custom = false
-		if err := r.checkRole(role); err != nil {
-			return nil, err
-		}
-		if r.byName[role.Name] != nil {
-			return nil, fmt.Errorf("rbac: role %q declared twice", role.Name)
-		}
-		if role.Super && len(role.Permissions) > 0 {
-			return nil, fmt.Errorf("rbac: role %q is super, so it has every permission: leave its Permissions empty", role.Name)
-		}
-		r.roles[i] = role
-		r.byName[role.Name] = &r.roles[i]
+	if err := r.DeclareRoles(roles...); err != nil {
+		return nil, err
 	}
 	return r, nil
+}
+
+// DeclareRoles adds roles declared in code to the registry, as [New]
+// does: a package that brings roles of its own (package orgs) adds them
+// at setup, before the app serves. It checks them as [NewRegistry] does.
+func (r *Registry) DeclareRoles(roles ...Role) error {
+	added := slices.Clone(r.roles)
+	for _, role := range roles {
+		role.Permissions = append([]Permission{}, role.Permissions...) // never nil: JSON []
+		role.In = slices.Clone(role.In)
+		role.Except = slices.Clone(role.Except)
+		role.Custom = false
+		if err := r.checkRole(role); err != nil {
+			return err
+		}
+		if slices.ContainsFunc(added, func(have Role) bool { return have.Name == role.Name }) {
+			return fmt.Errorf("rbac: role %q declared twice", role.Name)
+		}
+		if role.Super && len(role.Permissions) > 0 {
+			return fmt.Errorf("rbac: role %q is super, so it has every permission: leave its Permissions empty", role.Name)
+		}
+		if !role.Super && len(role.Except) > 0 {
+			return fmt.Errorf("rbac: role %q isn't super: Except is only for super roles", role.Name)
+		}
+		for _, p := range role.Except {
+			if !r.known[p] {
+				return fmt.Errorf("%w %q, in role %q's Except", ErrUnknownPermission, p, role.Name)
+			}
+		}
+		added = append(added, role)
+	}
+	r.roles = added
+	r.byName = make(map[string]*Role, len(added))
+	for i := range r.roles {
+		r.byName[r.roles[i].Name] = &r.roles[i]
+	}
+	return nil
 }
 
 // checkRole checks a role's name and permissions.
@@ -300,6 +330,7 @@ func (r *Registry) Roles() []Role {
 		out[i] = role
 		out[i].Permissions = slices.Clone(role.Permissions)
 		out[i].In = slices.Clone(role.In)
+		out[i].Except = slices.Clone(role.Except)
 	}
 	return out
 }
@@ -313,6 +344,7 @@ func (r *Registry) Role(name string) (Role, bool) {
 	out := *role
 	out.Permissions = slices.Clone(role.Permissions)
 	out.In = slices.Clone(role.In)
+	out.Except = slices.Clone(role.Except)
 	return out, true
 }
 
@@ -356,6 +388,11 @@ var (
 	// scope that isn't a tenant's, or a grant to a group outside its
 	// tenant (422).
 	ErrInvalidGroup error = &statusError{"rbac: invalid group", http.StatusUnprocessableEntity}
+	// ErrManagedTenant is wrapped by the error of a write in the scopes of
+	// a tenant whose grants another package writes, such as an org's,
+	// which package orgs keeps with its members' seats: the app's bug
+	// (500); write them through that package.
+	ErrManagedTenant = errors.New("rbac: this tenant's grants are written by another package")
 )
 
 type statusError struct {

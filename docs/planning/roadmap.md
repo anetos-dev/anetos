@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters) done, OR1 next |
+| **Status** | v0.7.0 released 2026-12-09 (v0.5.0, 2026-10-25, was the first public release); organizations (#31) planned for v0.8 and v0.9, O1 (design), RB1 (rbac) and DF1 (data-layer filters) and OR1a (the `orgs` package's core) done, OR1b next |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-12-11 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
@@ -765,7 +765,8 @@ everything rests on, used from Go; v0.9 generates it.
 | O1 | Design | ✅ Done 2026-12-11 (design §15.1, D419–D439) |
 | RB1 | rbac | Checks on a resource's chain (chains as scopes, `rbac.ChainOf`); generic groups and group grants; roles listing where they may be granted; grants recording their tenant; global grants stopping at an org's edge; the user's visible resources for the filters; migrations and the upgrade guide |
 | DF1 | Data-layer filters | The generic, fail-closed model filter in `db` on every entry point (queries, `Find`, writes by row, inserts, `Upsert`, relations, pivots, search, vector chunks); "not found" for invisible rows; explicit escape hatches; the org and user carried into jobs; every database; allocation budgets on Go 1.26 and 1.27 |
-| OR1 | Package `orgs` | Orgs and slugs, members, teams, personal orgs, the current org (path or subdomain), `orgs.Owned` and the declarations, org roles and the last-owner rule, staff entry, events, audit, settings, commands |
+| OR1a | Package `orgs`: the core | Orgs and slugs, members and their seats, org roles and the last-owner rule, grants only through `orgs`, the current org (path or subdomain) and its routes, `o.Own` and the filters, work outside requests (`As`, `Each`, `Unfiltered`, jobs), migration helpers (design D452–D460) |
+| OR1b | Package `orgs`: the rest | Teams, personal orgs, events, audit, commands; the framework's own code with filters on (embeddings, `search:reindex`, seeders and factories, the admin showing staff every org's rows) |
 | TK1 | Resource tokens | A user's API token limited to one resource |
 | OR2 | Invitations | Three targets, acceptance at the org's edge, hashed tokens, queued localized mail, sign-up and social log-in, the endpoints an SPA uses, rate limits, pruning |
 | OR3 | Transfer and deletion | The transfer's steps, approvals, waiting period and reset; deletion's grace period, restore and purge; the last owner's account |
@@ -773,7 +774,7 @@ everything rests on, used from Go; v0.9 generates it.
 | E8 | Docs and exit check | `examples/orgs`, `examples/teams` renamed `examples/rbac`, the concept page, a guide, reference, glossary, `upgrade/v0.8.md`; docs-only readers and an audit |
 | R8 | Release | Dependabot's proposals, bugs reported since v0.7, v0.8.0 |
 
-**Order:** O1, RB1, DF1, OR1, TK1, OR2, OR3, SC1, E8, R8 (RB1 before DF1:
+**Order:** O1, RB1, DF1, OR1a, OR1b, TK1, OR2, OR3, SC1, E8, R8 (RB1 before DF1:
 the filter within an org reads rbac's visible resources). Sizes are
 relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 
@@ -798,6 +799,7 @@ relative in `orgs-plan.md`; DF1 and RB1 are the least predictable.
 | RB1 rbac | ✅ Done 2026-12-11 (design D440–D445; Samiul's choices: visibility by a view permission per kind, no groups in groups): chains as scopes (`rbac.ChainOf(org, project)`, so every function taking a scope works on resources), tenant and resource kinds (`DeclareTenant`, `DeclareResource`, `DeclareOpenResource`) with global grants stopping at a tenant's edge and resources' bare scopes refused, groups (`CreateGroup`, `AddToGroup`, `AssignGroup`, `AuthorizeGroup`…), `Role.In`, `Grants.Visible`, `RemoveTenant`, `RemoveUserIn`, a second migration; the guide's steps 8 and 9, the concept page, the reference, `upgrade/v0.8.md`. Review100's findings fixed (a deleted role revived for groups, a grant in one tenant overwriting another's on the same ID, group roles changed without a check, a narrowed role that couldn't be taken away, a stale cache after `Sync` with no roles, group names' case, the docs) |
 | DEP2 Dependencies | ✅ Done 2026-12-12: `golang.org/x/net` v0.64.0 in the 14 modules that had v0.63.0 (GO-2026-7051, GO-2026-7052, published after v0.7.0, failed both `vuln` jobs from O1 on); `govulncheck` clean on Go 1.27.5 and 1.26.12 |
 | DF1 Data-layer filters | ✅ Done 2026-12-12 (design D446–D451; Samiul's choices: the hook internal, the escape hatch taking a logged reason): `internal/rowfilter` and its use in `db` on every entry point (reads, aggregates, pagination, search, bulk and row writes, inserts, `Upsert`, eager loads, `WhereHas`, pivots, the `unique` and `exists` rules, vector chunks), failing closed; tested with stand-in filters (a tenant column, visibility lists as values and as a subquery) on every database. OR1 plugs in the org filters and carries the org and user into jobs (`anetos.Carrier`) |
+| OR1a Package `orgs`: the core | ✅ Done 2026-12-12 (design D452–D460; Samiul's choices: OR1 in two parts, owners and admins holding every permission in their org, the admin until AD2): orgs with permanent slugs, members' seats kept with their grants (grants in an org only through `orgs`: rbac refuses them otherwise), owners (`org-owner`) and admins (`org-admin`, with rbac's new `Role.Except`), the last-owner rule with locking reads, `o.Own` and the filters (owned models, resources, children), `o.Group` (path or subdomain, 404 for non-members) with `{org}` filled in URLs (`web.Router.ParamFromContext`), `orgs.As`, `Each`, `Unfiltered`, the org carried into jobs, migration helpers with composite foreign keys; tested on every database. Review102's findings fixed (an org left without an owner by two transactions at once on MySQL, a bulk update moving a child under a hidden resource, structs and table names bypassing the filter, seats outliving their grants, jobs running after the user left, and more) |
 
 ### v0.9 — Organizations: the generators
 
@@ -1016,3 +1018,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-11 | RB1 (rbac: chains, tenants, groups) done (design D440–D445) |
 | 2026-12-12 | DEP2 (`golang.org/x/net` v0.64.0 for two new advisories) done, before DF1 |
 | 2026-12-12 | DF1 (data-layer filters: the internal hook and every entry point of `db`) done (design D446–D451) |
+| 2026-12-12 | OR1 split in OR1a and OR1b (Samiul's choice); OR1a designed (design D452–D460) |
+| 2026-12-12 | OR1a (package `orgs`'s core) done (design D452–D460) |

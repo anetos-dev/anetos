@@ -21,6 +21,27 @@ import (
 // and a Join's own SQL don't.
 
 func init() {
+	rowfilter.Model = func(typ reflect.Type) (rowfilter.ModelInfo, error) {
+		m, err := metaOf(typ)
+		if err != nil {
+			return rowfilter.ModelInfo{}, err
+		}
+		info := rowfilter.ModelInfo{Table: m.table, Columns: make([]rowfilter.Column, len(m.cols))}
+		if m.pk >= 0 {
+			info.Key, info.KeyType = m.cols[m.pk].name, m.cols[m.pk].typ
+		}
+		for i, c := range m.cols {
+			info.Columns[i] = rowfilter.Column{Name: c.name, Index: slices.Clone(c.index), Type: c.typ, Tag: m.typ.FieldByIndex(c.index).Tag}
+		}
+		return info, nil
+	}
+	rowfilter.RowExists = func(ctx context.Context, table string, conds []rowfilter.Cond) (bool, error) {
+		exprs := make([]Expr, 0, len(conds))
+		for _, c := range conds {
+			exprs = append(exprs, inExpr{c.Column, c.Values, false})
+		}
+		return rowExists(ctx, table, exprs, false)
+	}
 	rowfilter.SetResolver = func(d any, r rowfilter.Resolver) error {
 		db, ok := d.(*DB)
 		if !ok || db == nil {
@@ -145,16 +166,6 @@ func (d *DB) filterWrite(ctx context.Context, m *meta, v reflect.Value, insert b
 		return err
 	}
 	return f.Write(ctx, rowValue{m, v}, insert)
-}
-
-// filterColumns returns the columns only m's filter sets, nil without
-// one.
-func (d *DB) filterColumns(ctx context.Context, m *meta) ([]string, error) {
-	f, err := d.modelFilter(ctx, m)
-	if f == nil || err != nil {
-		return nil, err
-	}
-	return f.Columns(), nil
 }
 
 // rowValue gives a filter a row's columns (rowfilter.Row).
@@ -284,13 +295,21 @@ func (q *Q[T]) checkAssignments(cols []string) error {
 	if err != nil {
 		return nil //nolint:nilerr // write reports a missing database
 	}
-	owned, err := d.filterColumns(q.ctx, q.m)
-	if err != nil {
+	f, err := d.modelFilter(q.ctx, q.m)
+	if f == nil || err != nil {
 		return err
+	}
+	owned := f.Columns()
+	var fixed []string
+	if fx, ok := f.(rowfilter.Fixed); ok {
+		fixed = fx.Fixed()
 	}
 	for _, c := range cols {
 		if owns(owned, c) {
 			return fmt.Errorf("db: Update can't set %s.%s: its filter sets it", q.m.table, c)
+		}
+		if owns(fixed, c) {
+			return fmt.Errorf("db: Update can't set %s.%s: its filter checks it row by row: change it with Update or Save on each row", q.m.table, c)
 		}
 	}
 	return nil

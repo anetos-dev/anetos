@@ -85,3 +85,36 @@ func Off(ctx context.Context) bool {
 	on, _ := ctx.Value(unfilteredKey{}).(bool)
 	return on
 }
+
+// Model describes a model for a resolver's checks: its table, its primary
+// key's column and type ("" and nil without one), and its columns. It is
+// set by package db.
+var Model func(typ reflect.Type) (ModelInfo, error)
+
+// ModelInfo is what [Model] returns.
+type ModelInfo struct {
+	Table   string
+	Key     string
+	KeyType reflect.Type
+	Columns []Column
+}
+
+// Column is a column of a model: its name, and its struct field (index,
+// type and tag).
+type Column struct {
+	Name  string
+	Index []int
+	Type  reflect.Type
+	Tag   reflect.StructTag
+}
+
+// RowExists reports whether a row of table meets conds, with the filters
+// of ctx: set by package db.
+var RowExists func(ctx context.Context, table string, conds []Cond) (bool, error)
+
+// Fixed is implemented by a filter whose Write checks columns besides
+// its own (a child's column naming its resource): a bulk update can't
+// assign them, as it writes rows without Write.
+type Fixed interface {
+	Fixed() []string
+}

@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package orgs
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/db/migrate"
+)
+
+// Org is an organization.
+type Org struct {
+	// ID is the org's primary key; its rbac scope is "org:<ID>".
+	ID int64 `db:"id,pk" json:"id"`
+	// Slug names the org in URLs: permanent, unique across the site.
+	Slug string `db:"slug" json:"slug"`
+	// Name is the org's name for people, which its owners and admins can
+	// change.
+	Name string `db:"name" json:"name"`
+	// CreatedBy is the ID of the user who created the org.
+	CreatedBy string `db:"created_by" json:"-"`
+	db.Timestamps
+}
+
+// TableName returns the orgs' table.
+func (Org) TableName() string { return "orgs" }
+
+// Scope returns the org's rbac scope, "org:<ID>": the tenant its
+// resources' chains start with (rbac.ChainOf(org.Scope(), …)).
+func (o *Org) Scope() rbac.Scope { return rbac.ScopeOf(Kind, o.ID) }
+
+// Owned makes a model org-owned: embed it, and list the model with
+// [Orgs.Own]. It adds the org_id column, which package db fills from the
+// current org on insert and filters every statement by.
+type Owned struct {
+	// OrgID is the ID of the org the row belongs to.
+	OrgID int64 `db:"org_id" json:"org_id"`
+}
+
+func (Owned) orgOwned() {}
+
+// owner is implemented by the models embedding Owned.
+type owner interface{ orgOwned() }
+
+// memberRow is a member's seat in an org: anyone with a grant or a group
+// in it has one.
+type memberRow struct {
+	ID        int64     `db:"id,pk"`
+	OrgID     int64     `db:"org_id"`
+	UserID    string    `db:"user_id"`
+	JoinedAt  time.Time `db:"joined_at"`
+	InvitedBy string    `db:"invited_by"`
+}
+
+func (memberRow) TableName() string { return "org_members" }
+
+var (
+	colID     = db.Col[int64]("id")
+	colOrgID  = db.Col[int64]("org_id")
+	colSlug   = db.Col[string]("slug")
+	colName   = db.Col[string]("name")
+	colUserID = db.Col[string]("user_id")
+)
+
+// Migrations returns the migrations creating the package's tables (orgs,
+// org_members), for migrate.New. They need rbac's ([rbac.Migrations]).
+func Migrations() *migrate.Set {
+	s := migrate.NewSet("orgs")
+	s.AddFunc("2026_12_12_000100_create_orgs_tables",
+		func(s *migrate.Schema) error {
+			if err := s.Create("orgs", func(t *migrate.Table) {
+				t.ID()
+				t.String("slug", 40).Unique()
+				t.String("name", 100)
+				t.String("created_by", 100)
+				t.Timestamps()
+			}); err != nil {
+				return err
+			}
+			if err := s.Create("org_members", func(t *migrate.Table) {
+				t.ID()
+				t.ForeignID("org_id").References("orgs").CascadeOnDelete()
+				t.String("user_id", 100)
+				t.Timestamp("joined_at")
+				t.String("invited_by", 100).Default("")
+				t.Unique("org_id", "user_id")
+				t.Index("user_id")
+			}); err != nil {
+				return err
+			}
+			if s.Dialect() == "mysql" {
+				// User IDs compare byte for byte, as rbac's.
+				return s.Exec("ALTER TABLE org_members MODIFY user_id VARBINARY(400) NOT NULL, MODIFY invited_by VARBINARY(400) NOT NULL DEFAULT ''")
+			}
+			return nil
+		},
+		func(s *migrate.Schema) error {
+			return errors.Join(s.Drop("org_members"), s.Drop("orgs"))
+		})
+	return s
+}
+
+// OwnedColumns adds an org-owned table's org_id column, with a foreign key
+// to orgs, and a unique key on (org_id, id) for its children's composite
+// foreign keys ([References]):
+//
+//	s.Create("projects", func(t *migrate.Table) {
+//		t.ID()
+//		orgs.OwnedColumns(t)
+//		t.String("name", 100)
+//		t.Unique("org_id", "name") // unique keys include org_id
+//	})
+func OwnedColumns(t *migrate.Table) {
+	t.ForeignID("org_id").References("orgs")
+	t.Unique("org_id", "id")
+}
+
+// References adds a composite foreign key from (org_id, column) to table's
+// (org_id, id): the database then refuses a row pointing at another org's,
+// under the filters. table must have [OwnedColumns]:
+//
+//	t.ForeignID("project_id")
+//	orgs.References(t, "project_id", "projects").CascadeOnDelete()
+func References(t *migrate.Table, column, table string) *migrate.Foreign {
+	return t.Foreign("org_id", column).References(table, "org_id", "id")
+}
+
+// Errors. Those with a status can be returned by a handler as they are.
+var (
+	// ErrNoOrg is wrapped by the error of a statement on an org-owned
+	// model with no current org ([Orgs.Group], [As], [Each]): the app's
+	// bug (500).
+	ErrNoOrg = errors.New("orgs: no current org")
+	// ErrNoUser is wrapped by the error of a statement on a resource or a
+	// child with no user to show it to: the app's bug (500).
+	ErrNoUser = errors.New("orgs: no user to show the org's resources to")
+	// ErrInvalidSlug is returned for a slug that isn't one, or is
+	// reserved (422).
+	ErrInvalidSlug error = &statusError{"orgs: invalid slug", http.StatusUnprocessableEntity}
+	// ErrSlugTaken is returned for a slug another org has (409).
+	ErrSlugTaken error = &statusError{"orgs: the slug is taken", http.StatusConflict}
+	// ErrInvalidName is returned for an org's name that is empty or
+	// longer than 100 characters (422).
+	ErrInvalidName error = &statusError{"orgs: invalid name", http.StatusUnprocessableEntity}
+	// ErrLastOwner is returned when a change would leave an org without
+	// an owner (409).
+	ErrLastOwner error = &statusError{"orgs: the org's last owner can't go", http.StatusConflict}
+	// ErrNotMember is returned for a user without a seat in the org (404).
+	ErrNotMember error = &statusError{"orgs: not a member of the org", http.StatusNotFound}
+)
+
+type statusError struct {
+	msg    string
+	status int
+}
+
+func (e *statusError) Error() string   { return e.msg }
+func (e *statusError) HTTPStatus() int { return e.status }
+
+// appBug is an error of the app's code (500).
+type appBug struct{ err error }
+
+func (e appBug) Error() string   { return e.err.Error() }
+func (e appBug) Unwrap() error   { return e.err }
+func (e appBug) HTTPStatus() int { return http.StatusInternalServerError }

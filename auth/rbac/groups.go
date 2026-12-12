@@ -75,6 +75,9 @@ func CreateGroup(ctx context.Context, tenant Scope, name string) (Group, error) 
 		if err := checkTenant(ctx, tenant); err != nil {
 			return Group{}, fmt.Errorf("%w: %w", ErrInvalidGroup, err)
 		}
+		if err := guardTenant(ctx, tenant); err != nil {
+			return Group{}, err
+		}
 	}
 	name, err := groupName(name)
 	if err != nil {
@@ -104,6 +107,9 @@ func taken(ctx context.Context, tenant Scope, name string, except int64, err err
 func RenameGroup(ctx context.Context, id int64, name string) error {
 	g, err := FindGroup(ctx, id)
 	if err != nil {
+		return err
+	}
+	if err := guardTenant(ctx, g.Tenant); err != nil {
 		return err
 	}
 	if name, err = groupName(name); err != nil {
@@ -142,7 +148,14 @@ func nameFree(ctx context.Context, tenant Scope, name string, except int64) erro
 
 // DeleteGroup deletes a group, its members' membership and its grants.
 func DeleteGroup(ctx context.Context, id int64) error {
-	err := db.Tx(ctx, func(ctx context.Context) error {
+	g, err := FindGroup(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := guardTenant(ctx, g.Tenant); err != nil {
+		return err
+	}
+	err = db.Tx(ctx, func(ctx context.Context) error {
 		if _, err := db.Query[groupGrant](ctx).Where(colGroupID.Eq(id)).Delete(); err != nil {
 			return err
 		}
@@ -250,7 +263,11 @@ func GroupMembers(ctx context.Context, id int64) ([]string, error) {
 // A group may hold users of any tenant: that they belong to the group's
 // org is the app's to check.
 func AddToGroup(ctx context.Context, id int64, userIDs ...string) error {
-	if _, err := FindGroup(ctx, id); err != nil {
+	g, err := FindGroup(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := guardTenant(ctx, g.Tenant); err != nil {
 		return err
 	}
 	if len(userIDs) == 0 {
@@ -263,7 +280,7 @@ func AddToGroup(ctx context.Context, id int64, userIDs ...string) error {
 		}
 		rows = append(rows, memberRow{GroupID: id, UserID: u})
 	}
-	err := db.Upsert(ctx, rows, []string{"group_id", "user_id"})
+	err = db.Upsert(ctx, rows, []string{"group_id", "user_id"})
 	forget(ctx, userIDs...)
 	return err
 }
@@ -272,13 +289,17 @@ func AddToGroup(ctx context.Context, id int64, userIDs ...string) error {
 // there is none). Check that the logged-in user may first:
 // [AuthorizeGroup].
 func RemoveFromGroup(ctx context.Context, id int64, userIDs ...string) error {
-	if _, err := FindGroup(ctx, id); err != nil {
+	g, err := FindGroup(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := guardTenant(ctx, g.Tenant); err != nil {
 		return err
 	}
 	if len(userIDs) == 0 {
 		return nil
 	}
-	_, err := db.Query[memberRow](ctx).Where(colGroupID.Eq(id), colUserID.In(userIDs...)).Delete()
+	_, err = db.Query[memberRow](ctx).Where(colGroupID.Eq(id), colUserID.In(userIDs...)).Delete()
 	forget(ctx, userIDs...)
 	return err
 }
@@ -364,7 +385,7 @@ func groupPlace(ctx context.Context, id int64, scope Scope) (place, error) {
 	if err != nil {
 		return place{}, err
 	}
-	pl, err := placeIn(ctx, scope)
+	pl, err := writePlace(ctx, scope)
 	if err != nil {
 		return place{}, err
 	}

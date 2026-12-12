@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package orgs gives an app organizations: tenants whose members see
+// and change only their org's data. An org is one level, never nested;
+// the app's models belong to one ([Owned]); some are resources (an app's
+// projects) on which roles are granted, others children of a resource
+// (a project's tasks). Access in an org comes from roles granted, with
+// package auth/rbac, to its members on the org or on a resource.
+//
+// Isolation is automatic and fails closed: once [Orgs.Own] lists a
+// model, every query, write and load of package db sees only the current
+// org's rows, and of a resource or a child only those the user may see;
+// with no current org, it fails rather than return every org's rows.
+//
+//	o, err := orgs.New(app) // after rbac.New and db.Connect
+//	err = o.Own(Project{}, Task{})
+//	in := o.Group(loggedIn) // /orgs/{org}/…
+//	in.Get("/projects", h.Projects).Name("projects.index")
+//
+// Grants in an org are written through this package ([Assign],
+// [Unassign], [Sync], [RemoveMember]), which keeps each member's seat with
+// them; rbac refuses them written directly. The org's owners and admins
+// hold every permission in it ([OwnerRole], [AdminRole]).
+//
+// The current org comes from the URL ([Orgs.Group]); outside a request,
+// from [As] or [Each]. Jobs and async event listeners keep the org and
+// the user of the work that started them.
+package orgs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+
+	"anetos.dev/anetos"
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/config"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/internal/rowfilter"
+	"anetos.dev/anetos/internal/tenantgate"
+)
+
+// Kind is the rbac scope kind of an org: its scope is "org:<ID>"
+// ([Org.Scope]), the tenant of its resources' chains.
+const Kind = "org"
+
+// The permissions orgs declares on the app's rbac registry.
+const (
+	// EnterAny lets site staff into any org, given globally: they then
+	// have their global roles' permissions there. Every entry is logged.
+	EnterAny rbac.Permission = "orgs.enter-any"
+	// Manage allows renaming an org and changing its settings.
+	Manage rbac.Permission = "orgs.manage"
+	// ManageMembers allows giving and taking away the org's roles and
+	// removing members (with rbac.AuthorizeRole and
+	// rbac.AuthorizeRolesOf: only owners make or remove owners).
+	ManageMembers rbac.Permission = "orgs.members"
+	// Delete allows deleting the org: its owners only.
+	Delete rbac.Permission = "orgs.delete"
+	// Transfer allows transferring the org: its owners only.
+	Transfer rbac.Permission = "orgs.transfer"
+)
+
+// The roles orgs declares, given only on an org.
+const (
+	// OwnerRole holds every permission in the org, the app's included.
+	// An org has at least one owner ([ErrLastOwner]).
+	OwnerRole = "org-owner"
+	// AdminRole holds every permission in the org but [Delete] and
+	// [Transfer]; it can't make or remove owners.
+	AdminRole = "org-admin"
+)
+
+// The strategies ([Config.Strategy]): where a request's org comes from.
+const (
+	StrategyPath      = "path"
+	StrategySubdomain = "subdomain"
+)
+
+// Config is the package's settings.
+type Config struct {
+	// Strategy is where the current org is: path (the default,
+	// /orgs/{org}/…) or subdomain ({org}.example.com, under APP_URL's
+	// host). ORGS_STRATEGY.
+	Strategy string `env:"ORGS_STRATEGY" default:"path"`
+	// PathPrefix is the first segment of an org's paths with the path
+	// strategy: "orgs" (the default), "w", "workspaces".
+	// ORGS_PATH_PREFIX.
+	PathPrefix string `env:"ORGS_PATH_PREFIX" default:"orgs"`
+	// ReservedSlugs are words no org may take as its slug, besides the
+	// package's own (admin, api, www, new, settings…), separated by
+	// commas. ORGS_RESERVED_SLUGS.
+	ReservedSlugs string `env:"ORGS_RESERVED_SLUGS"`
+}
+
+var prefixRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+// Validate checks the settings.
+func (c Config) Validate() error {
+	var errs []error
+	if c.Strategy != StrategyPath && c.Strategy != StrategySubdomain {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_STRATEGY is %q: use path or subdomain", c.Strategy))
+	}
+	if !prefixRe.MatchString(c.PathPrefix) {
+		errs = append(errs, fmt.Errorf("orgs: ORGS_PATH_PREFIX is %q: use lowercase letters, digits and hyphens, a letter first", c.PathPrefix))
+	}
+	for _, w := range c.reserved() {
+		if !slugRe.MatchString(w) && !prefixRe.MatchString(w) {
+			errs = append(errs, fmt.Errorf("orgs: ORGS_RESERVED_SLUGS has %q, which isn't a slug", w))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c Config) reserved() []string {
+	var out []string
+	for w := range strings.SplitSeq(c.ReservedSlugs, ",") {
+		if w = strings.ToLower(strings.TrimSpace(w)); w != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// Orgs is the package set up for an app ([New]).
+type Orgs struct {
+	app  *anetos.App
+	cfg  Config
+	reg  *rbac.Registry
+	db   *db.DB
+	log  *slog.Logger
+	base *url.URL // APP_URL, for the subdomain strategy and its URLs
+
+	mu     sync.RWMutex
+	models map[reflect.Type]*model // Own
+	tables map[string]*model
+}
+
+type orgsKey struct{}
+
+// New sets organizations up for the app: it declares the package's
+// permissions, the org as an rbac tenant and the owner and admin roles on
+// the app's registry (call rbac.New first), installs the filters on the
+// app's database (call db.Connect first), and makes jobs and async
+// listeners keep the current org. The tables come from [Migrations]; list
+// the org-owned models with [Orgs.Own].
+func New(app *anetos.App) (*Orgs, error) {
+	if _, ok := anetos.Lookup[*Orgs](app); ok {
+		return nil, errors.New("orgs: New called twice for one app")
+	}
+	cfg, err := config.Get[Config](app.Source())
+	if err != nil {
+		return nil, err
+	}
+	reg, ok := anetos.Lookup[*rbac.Registry](app)
+	if !ok {
+		return nil, errors.New("orgs: New needs the app's roles and permissions: call rbac.New first")
+	}
+	d, ok := anetos.Lookup[*db.DB](app)
+	if !ok {
+		return nil, errors.New("orgs: New needs the app's database: call db.Connect first")
+	}
+	o := &Orgs{app: app, cfg: cfg, reg: reg, db: d, log: app.Logger().With("component", "orgs"),
+		models: map[reflect.Type]*model{}, tables: map[string]*model{}}
+	if u, err := url.Parse(app.Config().URL); err == nil && u.Host != "" {
+		o.base = u
+	}
+	if cfg.Strategy == StrategySubdomain {
+		if o.base == nil {
+			return nil, errors.New("orgs: ORGS_STRATEGY=subdomain needs APP_URL, whose host the orgs' hosts are under")
+		}
+		if tr, ok := anetos.Lookup[*i18n.Translator](app); ok && tr.Config().Strategy == i18n.StrategySubdomain {
+			return nil, errors.New("orgs: ORGS_STRATEGY=subdomain can't be used with APP_LOCALE_STRATEGY=subdomain: put one of them in the path")
+		}
+	}
+	if err := reg.Declare(EnterAny, Manage, ManageMembers, Delete, Transfer); err != nil {
+		return nil, fmt.Errorf("orgs: %w", err)
+	}
+	if err := reg.DeclareTenant(Kind, EnterAny); err != nil {
+		return nil, fmt.Errorf("orgs: %w", err)
+	}
+	if err := reg.DeclareRoles(
+		rbac.Role{Name: OwnerRole, Title: "Owner", Super: true, In: []string{Kind}},
+		rbac.Role{Name: AdminRole, Title: "Admin", Super: true, Except: []rbac.Permission{Delete, Transfer}, In: []string{Kind}},
+	); err != nil {
+		return nil, fmt.Errorf("orgs: %w", err)
+	}
+	if err := tenantgate.Guard(reg, Kind, "orgs"); err != nil {
+		return nil, err
+	}
+	if err := rowfilter.SetResolver(d, o.resolve); err != nil {
+		return nil, err
+	}
+	app.AddCarrier(anetos.Carrier{Name: "orgs", Capture: capture, Restore: restore})
+	app.AddContextValue(orgsKey{}, o)
+	anetos.Provide(app, o)
+	return o, nil
+}
+
+// from returns the package set up for the app of ctx.
+func from(ctx context.Context) (*Orgs, error) {
+	if o, ok := ctx.Value(orgsKey{}).(*Orgs); ok {
+		return o, nil
+	}
+	return nil, errors.New("orgs: no organizations in the context: call orgs.New in the app's setup")
+}
+
+// Config returns the settings.
+func (o *Orgs) Config() Config { return o.cfg }
+
+// reservedSlugs are words no org's slug may be: the app's paths and hosts
+// they could be mistaken for.
+var reservedSlugs = []string{
+	"about", "account", "accounts", "admin", "api", "app", "assets", "auth", "billing",
+	"blog", "build", "cdn", "dashboard", "docs", "help", "home", "login", "logout",
+	"mail", "me", "new", "org", "orgs", "public", "register", "root", "settings",
+	"signup", "static", "status", "support", "system", "www",
+}
+
+// slugRe is what a slug looks like: 3–40 lowercase letters, digits and
+// hyphens, a letter first, no hyphen last or doubled.
+var slugRe = regexp.MustCompile(`^[a-z](?:[a-z0-9]|-[a-z0-9]){2,39}$`)
+
+// checkSlug returns [ErrInvalidSlug] unless slug may name an org.
+func (o *Orgs) checkSlug(slug string) error {
+	if !slugRe.MatchString(slug) || len(slug) > 40 {
+		return fmt.Errorf("%w %q: use 3 to 40 lowercase letters, digits and hyphens, a letter first", ErrInvalidSlug, slug)
+	}
+	if slices.Contains(reservedSlugs, slug) || slices.Contains(o.cfg.reserved(), slug) || slug == o.cfg.PathPrefix {
+		return fmt.Errorf("%w %q: the word is reserved", ErrInvalidSlug, slug)
+	}
+	return nil
+}

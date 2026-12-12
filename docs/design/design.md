@@ -3002,8 +3002,9 @@ Designed with Samiul on 2026-12-09 and 2026-12-11 (issue #31; the
 discussion in the project's `orgs-teams-discussion.md`, the plan in
 `orgs-plan.md`). v0.8 builds the foundations (rbac, the data layer,
 package `orgs`), v0.9 the generators (D439). Built so far: rbac's part
-(RB1, D440–D445) and the data layer's filter mechanism (DF1,
-D446–D451).
+(RB1, D440–D445), the data layer's filter mechanism (DF1,
+D446–D451) and the core of package `orgs` (OR1a, D452–D460; OR1b
+follows).
 
 **The model** (D419). An **organization** is the tenant: one level,
 never nested; whose data a row is. **Resources** (an app's projects,
@@ -3086,8 +3087,8 @@ all, ids, err := g.Visible(rbac.ScopeOf("org", 3), "project") // what lists show
   every query, write and load. `orgs` registers two layers. **Between
   orgs:** `org_id` is the current org. **Within an org:** a resource is
   visible with a grant on it (own or a team's) or an org-wide role; a
-  child follows its resource (`project_id IN (…)`, a subquery on the
-  grants for users with many). A resource kind can be marked **open**:
+  child follows its resource (`project_id IN (…)`, the IDs from the
+  user's grants: D456). A resource kind can be marked **open**:
   every member sees it, grants still needed to change it.
 - **Fail closed:** a query on an org-owned model with no current org, or
   a resource with no user, is an error, not every row. A row that exists
@@ -3198,6 +3199,89 @@ all, ids, err := g.Visible(rbac.ScopeOf("org", 3), "project") // what lists show
 - **Tokens:** an org has none. A user's API token can be limited to one
   resource, never above the user's permissions there; tokens owned by a
   resource (as Google Cloud's service accounts) come later.
+
+**How `orgs` is built** (OR1a, D452–D460; OR1 split in two, Samiul's
+choice, D452):
+
+```go
+o, err := orgs.New(app)                       // tables, roles, filters, carrier, settings
+err = o.Own(Project{}, Task{}, Tag{})         // the org-owned models, checked at setup
+org, err := orgs.Create(ctx, "acme", "Acme")  // the current user becomes its owner
+err = orgs.Assign(ctx, org, carl, project.Scope(), "editor") // the grant and carl's seat
+in := o.Group(loggedIn)                       // /orgs/{org}/…, or {org}.example.com
+in.Get("/projects", h.Projects).Name("projects.index")
+u, err := orgs.URL(ctx, org, "projects.index") // a link into an org from outside it
+```
+
+- **Owners and admins hold every permission in their org**, the app's
+  included (Samiul's choice): `org-owner` is a super role given only on
+  an org; `org-admin` the same but for the owner-only permissions
+  (deleting and transferring the org), with rbac's new `Role.Except`;
+  only owners make or remove owners, as `rbac.AuthorizeRole` lets only a
+  super role give one. `orgs` declares its permissions (`orgs.EnterAny`,
+  `orgs.Manage`, `orgs.ManageMembers`, `orgs.Delete`, `orgs.Transfer`)
+  and roles on the app's registry (`Registry.DeclareRoles`). A super role
+  counts only where its `In` lets it be given, so a role stored under
+  the same name before, given globally, makes no one a super user (D453).
+- **Grants in an org go through `orgs`:** `orgs.Assign`, `Unassign`,
+  `Sync`, `RemoveMember`, `RemoveResource` (a deleted resource's grants)
+  and `RemoveUser` write the grants and the seat in one transaction; rbac
+  refuses a write in an org's scopes made directly, and `CreateRole` and
+  `DeleteRole` of a role given in one (the app's bug, pointing to
+  `orgs`), so the two can't drift. The seat comes with the first grant or
+  group, and goes with the last; the last owner can't lose the role,
+  leave or be removed (`orgs.ErrLastOwner`). Each change locks the org's
+  row first and reads owners and access with locking reads, so two at
+  once can't leave an org without an owner, whatever the transaction
+  read before (MySQL's snapshot) (D454).
+- **The org-owned models are listed** (`o.Own`), so their declarations
+  are checked when the app starts (the resource kind declared, the
+  child's resource column) and the validation rules find a table's
+  filter by name; a model embedding `orgs.Owned` but not listed fails
+  every query, naming the fix (D455).
+- **The filters:** an owned model's rows are the current org's
+  (`org_id`); a resource's, the IDs `Grants.Visible` gives (all of them
+  with an org-wide role), as `IN (…)` values converted to the key's
+  type, not a subquery: rbac has them loaded, and a subquery would
+  repeat its rules in SQL (a user with thousands of separate grants on
+  one kind should get an org-wide role or a team instead); a child's,
+  those whose resource is visible (the column `orgs:"resource"` tags,
+  the kind from its name, `project_id`, or the tag's `resource=board`).
+  Inserts get `org_id`; another org's is refused, and so is a child
+  under a resource the user can't see or that isn't the org's (checked
+  in the resource's table when it's listed); a bulk update can't set a
+  child's resource column. With no current org every owned model fails,
+  and with no user every resource and child; a struct mapping an owned
+  table without embedding `orgs.Owned` fails too, and the validation
+  rules find a table's filter whatever its case or schema prefix (D456).
+- **The current org:** `o.Group(r)` is the org's router: `/orgs/{org}`
+  under r (`ORGS_PATH_PREFIX`), or, with `ORGS_STRATEGY=subdomain`, r
+  for the hosts under `APP_URL`'s. Its middleware finds the org by its
+  slug and answers 404 to anyone without a seat in it (no probing of
+  slugs), but staff holding `orgs.EnterAny`, logged. Route URLs fill
+  `{org}` from the current org (`web.Router.ParamFromContext`), so
+  handlers and templates never pass it; `orgs.URL` links into an org
+  from outside it, under either strategy; other routes' `{org}` is never
+  filled. With the subdomain strategy the org's routes answer on every
+  host (404 off an org's), so the app's own site can't have the same
+  paths. The session remembers the last org (`orgs.Last`) (D457).
+- **Outside a request:** `orgs.As(ctx, org, userID)` (seeders, tests,
+  commands), `orgs.Each(ctx, fn)` (each org; no user, so no visibility
+  limit), `orgs.Unfiltered(ctx, reason)` (logged with its caller); jobs
+  and async listeners carry the org and the user (the `orgs` carrier):
+  when they run, the user must still have a seat (or hold
+  `orgs.EnterAny`), and their grants are read again; an API token's
+  abilities aren't carried, so the work has the user's grants (D458).
+- **Migrations:** `orgs.Migrations()` (`orgs`, `org_members`);
+  `orgs.OwnedColumns(t)` adds `org_id` (a foreign key to `orgs`, an
+  index) and a unique `(org_id, id)`; `orgs.References(t, "project_id",
+  "projects")` the composite foreign key `(org_id, project_id)`, so the
+  database refuses a link across orgs (D459).
+- **OR1b:** teams, personal orgs, events, audit, commands, and the
+  framework's own code with filters on: embeddings, `search:reindex`,
+  seeders and factories, and the admin, where staff holding
+  `orgs.EnterAny` see every org's rows with an org column, unfiltered,
+  logged (Samiul's choice; others are refused) until AD2 (D460).
 
 **Examples:** `examples/teams` becomes `examples/rbac` (rbac by hand;
 "team" now means a group in an org); `examples/orgs` shows orgs, teams,
@@ -4222,6 +4306,15 @@ unless new information arrives), **Open**, **Superseded**.
 | D449 | The `unique` and `exists` rules apply the filter of the table they name (the resolver gets the table, no type); `exists` applies all its conditions, `unique` skips those marked `Visibility` (the ones narrowing a tenant's rows to those the user sees) | Accepted | A rule names a table, not a model; a value must be unique among all the tenant's rows (its unique keys include the tenant), but a reference must point at a row the user may see |
 | D450 | Vector chunks follow their records: `Chunks` and `NearestChunks` return only visible records' chunks; `ReplaceChunks` on a record hidden from the context is `ErrNotFound` (it used to treat a missing record as deleted and clear its chunks); `PruneChunks` and `PruneAllTrashed` (`db:prune-trashed`) act on every tenant's rows, unfiltered | Accepted | Chunks hold the records' text; pruning is upkeep that runs with no org (a scheduled task) and removes what is gone or expired everywhere, which a filtered view can't tell |
 | D451 | With no resolver installed, a statement costs a context lookup and an atomic load, and no allocation; the allocation budgets stay as they were, on Go 1.26 and 1.27 | Accepted | Apps without organizations pay nothing for them |
+| D452 | OR1 is built in two parts: OR1a (orgs, members, org roles, the current org, the filters, work outside requests, migrations) and OR1b (teams, personal orgs, events, audit, commands, the framework's own code with filters on) | Accepted (Samiul's choice) | OR1 was v0.8's largest work package; each part stays reviewable |
+| D453 | `org-owner` is a super role given only on an org, `org-admin` a super role but for the owner-only permissions (`Role.Except`, new in rbac; only for super roles declared in code); `orgs` declares its permissions and roles on the app's registry (`Registry.DeclareRoles`, new) | Accepted (Samiul's choice: owners and admins hold every permission in their org, the app's included) | As an org owner on GitHub or a project owner on Google Cloud; an app's permissions declared after `orgs.New` are included, as the roles name what they lack, not what they hold |
+| D454 | Grants and groups in an org's scopes are written only by `orgs` (`Assign`, `Unassign`, `Sync`, `RemoveMember`, `RemoveResource`, `RemoveUser`), in one transaction with the member's seat, the org's row locked first and owners and access read with locking reads; rbac refuses such a write made directly, and `CreateRole`/`DeleteRole` of a role given in an org; the seat comes with the first grant or group and goes with the last; the last owner can't lose the role, leave or be removed (`ErrLastOwner`) | Accepted | O1's rule that only `orgs` writes members and grants (D425), made a guarantee rather than a convention; `doctor` (SC1) still checks old data |
+| D455 | The org-owned models are listed at setup (`o.Own`), which checks their declarations; a model embedding `orgs.Owned` but not listed fails every query | Accepted | A mistake in a declaration shows when the app starts, not on the first query; the validation rules know a table only by name, and need the list to find its filter |
+| D456 | A resource's filter is `IN (…)` of the IDs rbac's grants give (converted to the primary key's type), or none with an org-wide view; a child's is its resource's IDs on the tagged column (the kind from its name, or `resource=kind`); inserts get `org_id` and are refused for another org, or under a hidden resource or another org's (checked in the resource's table when listed); a bulk update can't set a child's resource column (`rowfilter.Fixed`); no current org fails every owned model, no user every resource and child; a struct on an owned table without `orgs.Owned` fails | Accepted; replaces O1's subquery on the grants for long lists | The IDs are already loaded with the grants; a subquery on rbac's tables would repeat its rules (roles in code, groups, super roles) in SQL. A user with thousands of separate grants on one kind is better served by an org-wide role or a team |
+| D457 | `o.Group(r)` routes the org's pages: `/{ORGS_PATH_PREFIX}/{org}` (default `orgs`) or, with `ORGS_STRATEGY=subdomain`, the hosts under `APP_URL`'s; a request from someone without a seat is 404 (staff with `orgs.EnterAny` enter, logged); route URLs of the org's router fill `{org}` from the current org (`web.Router.ParamFromContext`, new, which returns a router so other routes are never filled); `orgs.URL` links into an org from outside; the session remembers the last org | Accepted | One set of routes and handlers for both strategies; a 404 doesn't confirm an org exists; links in an org's pages stay as short as anywhere else |
+| D458 | Outside requests: `orgs.As` (an org and a user), `orgs.Each` (each org, no user, no visibility limit), `orgs.Unfiltered(ctx, reason)` (logged with the caller); jobs and async listeners carry the org and the user, who must still have a seat (or hold `orgs.EnterAny`) when they run, and whose grants are read again (an API token's abilities aren't carried) | Accepted | Seeders, tests, commands and scheduled tasks say which org they act in; the escape hatch leaves a trace (D446) |
+| D459 | `orgs.OwnedColumns(t)` and `orgs.References(t, column, table)` write `org_id` with its foreign key, index and a unique `(org_id, id)`, and composite foreign keys `(org_id, column)` | Accepted | The database refuses links across orgs, under the filters (D429); written by hand in v0.8, by the generators in v0.9 |
+| D460 | Until AD2, the admin shows staff holding `orgs.EnterAny` every org's rows of an org-owned model, with an org column, unfiltered and logged; others are refused (OR1b) | Accepted (Samiul's choice) | Staff need the admin before it learns orgs; the permission that lets them into an org gates it |
 
 ---
 
@@ -4368,3 +4461,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-11 | O1 designed with Samiul: §15.1 organizations, teams and isolation added; D419–D439 added (D420, D424 and D425 change D170) |
 | 2026-12-11 | RB1 (rbac for organizations) designed and built: §15.1's rbac part rewritten; D440–D445 added (D440 replaces D420's `AuthorizeOn` names with chains as scopes) |
 | 2026-12-12 | DF1 (the data layer's filter mechanism) designed and built: §15.1's filter paragraph and D446–D451 added; after review101, `Similar`'s candidates, `WhereHas` in the running query's context, pivot links to hidden rows, `Upsert` on any filter and on primary keys, and pruning unfiltered |
+| 2026-12-12 | OR1a (package `orgs`'s core) designed: D452–D460, OR1 split in two (Samiul's choices: the split, owners' and admins' powers, the admin until AD2) |

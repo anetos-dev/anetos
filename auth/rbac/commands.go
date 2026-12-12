@@ -99,6 +99,13 @@ func listRoles(ctx context.Context, w io.Writer) error {
 		if r.Custom {
 			where = "database"
 		}
+		if r.Super && len(r.Except) > 0 {
+			names := make([]string, len(r.Except))
+			for i, p := range r.Except {
+				names[i] = string(p)
+			}
+			perms = "all but " + strings.Join(names, ", ") + " (super)"
+		}
 		if !r.Super {
 			names := make([]string, len(r.Permissions))
 			for i, p := range r.Permissions {

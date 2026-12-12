@@ -80,6 +80,9 @@ func (r *rolesRes) index(c *web.Ctx) error {
 	}{}
 	for _, role := range roles {
 		perms := "All (super)"
+		if role.Super && len(role.Except) > 0 {
+			perms = "All but " + plural(len(role.Except), "permission") + " (super)"
+		}
 		if !role.Super {
 			perms = plural(len(role.Permissions), "permission")
 		}

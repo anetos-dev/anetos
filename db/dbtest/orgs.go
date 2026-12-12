@@ -1,0 +1,590 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package dbtest
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"anetos.dev/anetos"
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/config"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/db/migrate"
+	"anetos.dev/anetos/encryption"
+	"anetos.dev/anetos/internal/rowfilter"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/validate"
+	"anetos.dev/anetos/web"
+)
+
+func init() {
+	extra = append(extra, test{"Orgs", testOrgs})
+}
+
+const (
+	soView rbac.Permission = "projects.view"
+	soEdit rbac.Permission = "projects.edit"
+)
+
+// The org fixtures: projects (a resource) with tasks (children), and
+// tags (owned by an org, not a resource).
+
+type stOProject struct {
+	ID int64 `db:"id,pk"`
+	orgs.Owned
+	Name string `db:"name"`
+}
+
+func (stOProject) TableName() string { return "st_o_projects" }
+func (stOProject) ScopeKind() string { return "project" }
+
+type stOTask struct {
+	ID int64 `db:"id,pk"`
+	orgs.Owned
+	ProjectID int64  `db:"project_id" orgs:"resource"`
+	Title     string `db:"title"`
+}
+
+func (stOTask) TableName() string { return "st_o_tasks" }
+
+type stOTag struct {
+	ID int64 `db:"id,pk"`
+	orgs.Owned
+	Name string `db:"name"`
+}
+
+func (stOTag) TableName() string { return "st_o_tags" }
+
+// stONote is a child whose resource is optional (a pointer).
+type stONote struct {
+	ID int64 `db:"id,pk"`
+	orgs.Owned
+	ProjectID *int64 `db:"project_id" orgs:"resource=project"`
+	Body      string `db:"body"`
+}
+
+func (stONote) TableName() string { return "st_o_notes" }
+
+// stOLite maps an org-owned table without embedding orgs.Owned.
+type stOLite struct {
+	ID   int64  `db:"id,pk"`
+	Name string `db:"name"`
+}
+
+func (stOLite) TableName() string { return "st_o_projects" }
+
+type stORefs struct {
+	Project int64  `validate:"exists:st_o_projects,id"`
+	Name    string `validate:"unique:st_o_projects,name"`
+}
+
+// stOStray embeds orgs.Owned but isn't listed with Own.
+type stOStray struct {
+	ID int64 `db:"id,pk"`
+	orgs.Owned
+}
+
+func (stOStray) TableName() string { return "st_o_tags" }
+
+var orgsTables = []string{"st_o_notes", "st_o_tasks", "st_o_tags", "st_o_projects", "org_members", "orgs", "rbac_group_grants", "rbac_group_members", "rbac_groups", "rbac_grants", "rbac_roles", "api_tokens", "st_orgs_migrations"}
+
+// testOrgs checks package orgs on the database: orgs and their members,
+// grants only through orgs, the last owner, the filters between orgs and
+// within one, work outside requests, and the org's routes.
+func testOrgs(t *testing.T, ctx context.Context) {
+	drop := func() {
+		ctx := context.WithoutCancel(ctx)
+		for _, table := range orgsTables {
+			_, _ = db.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+		}
+	}
+	drop()
+	t.Cleanup(drop)
+	fixtures := migrate.NewSet("st_orgs")
+	fixtures.AddFunc("2026_12_12_100000_st_orgs", func(s *migrate.Schema) error {
+		return errors.Join(
+			s.Create("st_o_projects", func(t *migrate.Table) {
+				t.ID()
+				orgs.OwnedColumns(t)
+				t.String("name", 50)
+				t.Unique("org_id", "name")
+			}),
+			s.Create("st_o_tasks", func(t *migrate.Table) {
+				t.ID()
+				orgs.OwnedColumns(t)
+				t.ForeignID("project_id")
+				orgs.References(t, "project_id", "st_o_projects").CascadeOnDelete()
+				t.String("title", 50)
+			}),
+			s.Create("st_o_tags", func(t *migrate.Table) {
+				t.ID()
+				orgs.OwnedColumns(t)
+				t.String("name", 50)
+			}),
+			s.Create("st_o_notes", func(t *migrate.Table) {
+				t.ID()
+				orgs.OwnedColumns(t)
+				t.ForeignID("project_id").Nullable()
+				t.String("body", 50)
+			}))
+	}, nil)
+	r, err := migrate.NewRunner(d(ctx), []*migrate.Set{auth.Migrations(), rbac.Migrations(), orgs.Migrations(), fixtures}, migrate.WithTable("st_orgs_migrations"))
+	check(t, err)
+	_, err = r.Up(ctx)
+	check(t, err)
+
+	app, err := anetos.New(anetos.WithSource(config.Map{"APP_URL": "https://example.test"}), anetos.WithLogOutput(io.Discard))
+	check(t, err)
+	anetos.Provide(app, d(ctx))
+	reg, err := rbac.New(app, []rbac.Permission{soView, soEdit},
+		rbac.Role{Name: "viewer", Permissions: []rbac.Permission{soView}, In: []string{"project"}},
+		rbac.Role{Name: "editor", Permissions: []rbac.Permission{soView, soEdit}, In: []string{"project"}})
+	check(t, err)
+	o, err := orgs.New(app)
+	check(t, err)
+	t.Cleanup(func() { _ = rowfilter.SetResolver(d(ctx), nil) })
+	check(t, reg.DeclareResource("project", orgs.Kind, soView))
+	if err := o.Own(stOProject{}, stOTask{}, stOTag{}, stONote{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Own(struct{ ID int64 }{}); err == nil {
+		t.Error("Own of a struct without orgs.Owned")
+	}
+	ctx = app.Context(ctx)
+	as := func(org *orgs.Org, user string) context.Context { return orgs.As(ctx, org, user) }
+	is := func(what string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+
+	// Orgs and their slugs.
+	acme, err := orgs.Create(as(nil, "ada"), "acme", "Acme")
+	check(t, err)
+	globex, err := orgs.Create(as(nil, "bob"), "globex", "Globex")
+	check(t, err)
+	for _, slug := range []string{"ab", "Acme", "admin", "1abc", "a--b", "abc-", "orgs", strings.Repeat("a", 41)} {
+		_, err := orgs.Create(as(nil, "ada"), slug, "X")
+		is("slug "+slug, err, orgs.ErrInvalidSlug)
+	}
+	_, err = orgs.Create(as(nil, "cy"), "acme", "Again")
+	is("a taken slug", err, orgs.ErrSlugTaken)
+	_, err = orgs.Create(as(nil, "cy"), "initech", " ")
+	is("an empty name", err, orgs.ErrInvalidName)
+	_, err = orgs.Create(ctx, "initech", "Initech")
+	is("no user", err, auth.ErrUnauthenticated)
+	check(t, orgs.Rename(ctx, acme, "Acme Corp"))
+	if found, err := orgs.Find(ctx, "acme"); err != nil || found.Name != "Acme Corp" || found.ID != acme.ID {
+		t.Errorf("Find: %+v, %v", found, err)
+	}
+	_, err = orgs.Find(ctx, "ACME")
+	is("Find in capitals", err, db.ErrNotFound)
+	members := func(org *orgs.Org) map[string][]string {
+		t.Helper()
+		ms, err := orgs.Members(ctx, org)
+		check(t, err)
+		out := map[string][]string{}
+		for _, m := range ms {
+			out[m.UserID] = m.Roles
+		}
+		return out
+	}
+	if m := members(acme); len(m) != 1 || !slices.Equal(m["ada"], []string{orgs.OwnerRole}) {
+		t.Errorf("acme's members: %v", m)
+	}
+
+	// Grants in an org go through orgs.
+	is("rbac.Assign in an org", rbac.Assign(ctx, "cy", acme.Scope(), orgs.AdminRole), rbac.ErrManagedTenant)
+	_, err = rbac.CreateGroup(ctx, acme.Scope(), "Team")
+	is("rbac.CreateGroup in an org", err, rbac.ErrManagedTenant)
+	is("rbac.RemoveUser of a member", rbac.RemoveUser(ctx, "ada"), rbac.ErrManagedTenant)
+	is("rbac.RemoveTenant", rbac.RemoveTenant(ctx, acme.Scope()), rbac.ErrManagedTenant)
+	is("rbac.Grant in an org", rbac.Grant(ctx, "cy", acme.Scope(), orgs.Manage), rbac.ErrManagedTenant)
+	is("rbac.Revoke in an org", rbac.Revoke(ctx, "cy", acme.Scope(), orgs.Manage), rbac.ErrManagedTenant)
+	is("rbac.Sync in an org", rbac.Sync(ctx, "ada", acme.Scope()), rbac.ErrManagedTenant)
+	is("rbac.Unassign in an org", rbac.Unassign(ctx, "ada", acme.Scope(), orgs.OwnerRole), rbac.ErrManagedTenant)
+	is("rbac.RemoveUserIn", rbac.RemoveUserIn(ctx, "ada", acme.Scope()), rbac.ErrManagedTenant)
+	is("rbac.RemoveScope in an org", rbac.RemoveScope(ctx, rbac.ChainOf(acme.Scope(), rbac.ScopeOf("project", 1))), rbac.ErrManagedTenant)
+	is("a scope outside the org", orgs.Assign(ctx, acme, "cy", globex.Scope(), orgs.AdminRole), rbac.ErrInvalidScope)
+	is("a role not for orgs", orgs.Assign(ctx, acme, "cy", acme.Scope(), "viewer"), rbac.ErrRoleNotAllowed)
+
+	// Projects, tasks and tags in each org.
+	ada, bob := as(acme, "ada"), as(globex, "bob")
+	p1, p2, g1 := stOProject{Name: "alpha"}, stOProject{Name: "beta"}, stOProject{Name: "alpha"}
+	check(t, db.Create(ada, &p1))
+	check(t, db.Create(ada, &p2))
+	check(t, db.Create(bob, &g1))
+	if p1.OrgID != acme.ID || g1.OrgID != globex.ID {
+		t.Errorf("org_id set: %d, %d", p1.OrgID, g1.OrgID)
+	}
+	t1, t2 := stOTask{ProjectID: p1.ID, Title: "t1"}, stOTask{ProjectID: p2.ID, Title: "t2"}
+	check(t, db.Create(ada, &t1))
+	check(t, db.Create(ada, &t2))
+	check(t, db.Create(bob, &stOTask{ProjectID: g1.ID, Title: "g"}))
+	check(t, db.Create(ada, &stOTag{Name: "red"}))
+	check(t, db.Create(bob, &stOTag{Name: "blue"}))
+	is("a task under another org's project", db.Create(ada, &stOTask{ProjectID: g1.ID, Title: "x"}), db.ErrNotFound)
+	if err := db.Create(ada, &stOProject{Owned: orgs.Owned{OrgID: globex.ID}, Name: "x"}); err == nil {
+		t.Error("created a project in another org")
+	}
+
+	count := func(ctx context.Context, what string) int64 {
+		t.Helper()
+		var n int64
+		var err error
+		switch what {
+		case "projects":
+			n, err = db.Query[stOProject](ctx).Count()
+		case "tasks":
+			n, err = db.Query[stOTask](ctx).Count()
+		case "tags":
+			n, err = db.Query[stOTag](ctx).Count()
+		}
+		check(t, err)
+		return n
+	}
+	for _, c := range []struct {
+		ctx                   context.Context
+		who                   string
+		projects, tasks, tags int64
+	}{
+		{ada, "ada in acme", 2, 2, 1},
+		{bob, "bob in globex", 1, 1, 1},
+		{orgs.Unfiltered(ctx, "a test"), "unfiltered", 3, 3, 2},
+	} {
+		if p, ts, tg := count(c.ctx, "projects"), count(c.ctx, "tasks"), count(c.ctx, "tags"); p != c.projects || ts != c.tasks || tg != c.tags {
+			t.Errorf("%s: %d projects, %d tasks, %d tags; want %d, %d, %d", c.who, p, ts, tg, c.projects, c.tasks, c.tags)
+		}
+	}
+	_, err = db.Query[stOProject](ada).Find(g1.ID)
+	is("Find another org's project", err, db.ErrNotFound)
+	_, err = db.Query[stOTag](ctx).Get()
+	is("no current org", err, orgs.ErrNoOrg)
+	_, err = db.Query[stOProject](as(acme, "")).Get()
+	is("no user", err, orgs.ErrNoUser)
+	if n := count(as(acme, ""), "tags"); n != 1 {
+		t.Errorf("tags with no user: %d", n) // owned, not a resource: no user needed
+	}
+	_, err = db.Query[stOStray](ada).Get()
+	if err == nil || !strings.Contains(err.Error(), "Own") {
+		t.Errorf("a model not listed: %v", err)
+	}
+	if n, err := db.Query[stOLite](ada).Count(); err == nil {
+		t.Errorf("a struct on an org-owned table without orgs.Owned counted %d", n)
+	}
+	_, err = db.Query[stOTask](as(acme, "")).Get()
+	is("children with no user", err, orgs.ErrNoUser)
+	g1Scope := rbac.ChainOf(acme.Scope(), rbac.ScopeOf("project", g1.ID))
+	is("a grant on another org's project", orgs.Assign(ada, acme, "gil", g1Scope, "editor"), db.ErrNotFound)
+
+	// Within an org: carl sees the project he's given a role on.
+	p1Scope := rbac.ChainOf(acme.Scope(), rbac.ScopeOf("project", p1.ID))
+	check(t, orgs.Assign(ada, acme, "carl", p1Scope, "viewer"))
+	carl := as(acme, "carl")
+	if p, ts, tg := count(carl, "projects"), count(carl, "tasks"), count(carl, "tags"); p != 1 || ts != 1 || tg != 1 {
+		t.Errorf("carl: %d projects, %d tasks, %d tags; want 1, 1, 1", p, ts, tg)
+	}
+	is("carl's task under a project he can't see", db.Create(carl, &stOTask{ProjectID: p2.ID, Title: "x"}), db.ErrNotFound)
+	check(t, db.Create(carl, &stOTask{ProjectID: p1.ID, Title: "mine"}))
+	moved := t1
+	moved.ProjectID = p2.ID
+	is("carl moving a task to a hidden project", db.Update(carl, &moved), db.ErrNotFound)
+	if n, err := db.Query[stOTask](carl).Update(db.Col[int64]("project_id").Set(p2.ID)); err == nil {
+		t.Errorf("carl's bulk update moved %d tasks", n)
+	}
+	// An optional resource (a pointer).
+	check(t, db.Create(carl, &stONote{ProjectID: &p1.ID, Body: "seen"}))
+	is("carl's note on a hidden project", db.Create(carl, &stONote{ProjectID: &p2.ID, Body: "x"}), db.ErrNotFound)
+	check(t, db.Create(ada, &stONote{Body: "no project"}))
+	is("ada's note on another org's project", db.Create(ada, &stONote{ProjectID: &g1.ID, Body: "x"}), db.ErrNotFound)
+	// The rules, by table: exists sees what the user sees, unique every row
+	// of the org.
+	refs := func(ctx context.Context, project int64, name string) map[string]string {
+		t.Helper()
+		err := validate.Struct(ctx, &stORefs{Project: project, Name: name})
+		if err == nil {
+			return nil
+		}
+		ve, ok := errors.AsType[*validate.Errors](err)
+		if !ok {
+			t.Fatal(err)
+		}
+		return ve.FieldErrors()
+	}
+	if errs := refs(carl, p1.ID, "beta"); errs["Project"] != "" || errs["Name"] == "" {
+		t.Errorf("carl's rules: %v", errs)
+	}
+	if errs := refs(carl, p2.ID, "gamma"); errs["Project"] == "" || errs["Name"] != "" {
+		t.Errorf("carl's rules on a hidden project: %v", errs)
+	}
+	if errs := refs(ada, g1.ID, "gamma"); errs["Project"] == "" {
+		t.Errorf("ada's rules on another org's project: %v", errs)
+	}
+	// A custom role given in the org is taken away through orgs.
+	check(t, rbac.CreateRole(ctx, rbac.Role{Name: "helper", Permissions: []rbac.Permission{soView}, In: []string{"project"}}))
+	check(t, orgs.Assign(ada, acme, "hal", p1Scope, "helper"))
+	is("rbac.DeleteRole of a role given in an org", rbac.DeleteRole(ctx, "helper"), rbac.ErrManagedTenant)
+	check(t, orgs.RemoveResource(ada, acme, p1Scope))
+	if ok, _ := orgs.IsMember(ctx, acme, "hal"); ok {
+		t.Error("hal keeps his seat after RemoveResource")
+	}
+	check(t, rbac.DeleteRole(ctx, "helper"))
+	check(t, orgs.Assign(ada, acme, "carl", p1Scope, "viewer"))
+	if n := count(as(globex, "carl"), "projects"); n != 0 {
+		t.Errorf("carl in globex: %d projects", n)
+	}
+	if m := members(acme); !slices.Equal(m["carl"], []string{}) || m["carl"] == nil {
+		t.Errorf("carl's seat: %v", m)
+	}
+	ms, err := orgs.Members(ctx, acme)
+	check(t, err)
+	if i := slices.IndexFunc(ms, func(m orgs.Member) bool { return m.UserID == "carl" }); i < 0 || ms[i].InvitedBy != "ada" {
+		t.Errorf("carl invited by: %+v", ms)
+	}
+	of, err := orgs.Of(ctx, "carl")
+	check(t, err)
+	if len(of) != 1 || of[0].ID != acme.ID {
+		t.Errorf("carl's orgs: %+v", of)
+	}
+
+	// Owners and admins hold every permission in the org.
+	check(t, orgs.Assign(ada, acme, "eve", acme.Scope(), orgs.AdminRole))
+	g, err := rbac.Of(ctx, "eve")
+	check(t, err)
+	if !g.CanIn(p1Scope, soEdit) || !g.CanIn(acme.Scope(), orgs.Manage) || g.CanIn(acme.Scope(), orgs.Delete) || g.CanIn(globex.Scope(), soView) {
+		t.Error("an admin's permissions")
+	}
+	if n := count(as(acme, "eve"), "projects"); n != 2 {
+		t.Errorf("eve sees %d projects", n)
+	}
+	g, err = rbac.Of(ctx, "ada")
+	check(t, err)
+	if !g.CanIn(p1Scope, soEdit) || !g.CanIn(acme.Scope(), orgs.Delete) {
+		t.Error("an owner's permissions")
+	}
+
+	// The last owner.
+	is("unassigning the last owner", orgs.Unassign(ada, acme, "ada", acme.Scope(), orgs.OwnerRole), orgs.ErrLastOwner)
+	is("syncing the last owner away", orgs.Sync(ada, acme, "ada", acme.Scope(), orgs.AdminRole), orgs.ErrLastOwner)
+	is("removing the last owner", orgs.RemoveMember(ada, acme, "ada"), orgs.ErrLastOwner)
+	is("deleting the last owner", orgs.RemoveUser(ctx, "ada"), orgs.ErrLastOwner)
+	check(t, orgs.Assign(ada, acme, "dan", acme.Scope(), orgs.OwnerRole))
+	check(t, orgs.Unassign(ada, acme, "ada", acme.Scope(), orgs.OwnerRole))
+	if m := members(acme); m["ada"] != nil || m["dan"] == nil {
+		t.Errorf("after ada left the owners: %v", m)
+	}
+	check(t, orgs.RemoveMember(ctx, acme, "carl"))
+	is("removing a non-member", orgs.RemoveMember(ctx, acme, "carl"), orgs.ErrNotMember)
+	if n := count(carl, "projects"); n != 0 {
+		t.Errorf("carl, removed, sees %d projects", n)
+	}
+	check(t, orgs.Sync(ctx, acme, "eve", acme.Scope()))
+	if m := members(acme); m["eve"] != nil {
+		t.Errorf("eve, without roles, keeps her seat: %v", m)
+	}
+	check(t, orgs.Assign(ctx, acme, "fay", acme.Scope(), orgs.AdminRole))
+	check(t, orgs.RemoveUser(ctx, "fay"))
+	if m := members(acme); m["fay"] != nil {
+		t.Errorf("fay, deleted, keeps her seat: %v", m)
+	}
+
+	// Each org in turn, with no visibility limit inside.
+	seen := map[string]int64{}
+	check(t, orgs.Each(ctx, func(ctx context.Context, org *orgs.Org) error {
+		seen[org.Slug] = count(ctx, "projects")
+		return nil
+	}))
+	if seen["acme"] != 2 || seen["globex"] != 1 {
+		t.Errorf("Each: %v", seen)
+	}
+
+	// Carried into jobs; not once the user has left.
+	gone := app.Carried(as(acme, "gus"))
+	check(t, orgs.Assign(ctx, acme, "gus", acme.Scope(), orgs.AdminRole))
+	stillIn := app.Carried(as(acme, "gus"))
+	check(t, orgs.RemoveMember(ctx, acme, "gus"))
+	for _, c := range []map[string]string{gone, stillIn} {
+		if _, ok := orgs.Current(app.WithCarried(context.WithoutCancel(ctx), c)); ok {
+			t.Errorf("carried work of a user out of the org has its org: %v", c)
+		}
+	}
+	carried := app.Carried(as(acme, "dan"))
+	in := app.WithCarried(context.WithoutCancel(ctx), carried)
+	if org, ok := orgs.Current(in); !ok || org.ID != acme.ID || count(in, "projects") != 2 {
+		t.Errorf("carried: %v %v", carried, ok)
+	}
+
+	// Two owners leaving at once: one of them stays.
+	testLastOwnerRace(t, ctx)
+
+	// The org's routes.
+	testOrgRoutes(t, ctx, o, globex)
+}
+
+// testLastOwnerRace removes two owners in two transactions at once, the
+// second having read before the first commits: one must fail.
+func testLastOwnerRace(t *testing.T, ctx context.Context) {
+	org, err := orgs.Create(orgs.As(ctx, nil, "r1"), "racers", "Racers")
+	check(t, err)
+	check(t, orgs.Assign(ctx, org, "r2", org.Scope(), orgs.OwnerRole))
+	started, release := make(chan struct{}), make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		first <- db.Tx(ctx, func(ctx context.Context) error {
+			err := orgs.Unassign(ctx, org, "r1", org.Scope(), orgs.OwnerRole)
+			close(started)
+			<-release
+			return err
+		})
+	}()
+	<-started
+	second := make(chan error, 1)
+	go func() {
+		second <- db.Tx(ctx, func(ctx context.Context) error {
+			if _, err := orgs.Members(ctx, org); err != nil { // a read before the lock
+				return err
+			}
+			return orgs.RemoveMember(ctx, org, "r2")
+		})
+	}()
+	time.Sleep(200 * time.Millisecond)
+	close(release)
+	err1, err2 := <-first, <-second
+	if err1 != nil {
+		t.Fatalf("the first removal: %v", err1)
+	}
+	if !errors.Is(err2, orgs.ErrLastOwner) && err2 == nil {
+		t.Errorf("both owners removed at once")
+	}
+	ms, err := orgs.Members(ctx, org)
+	check(t, err)
+	owners := 0
+	for _, m := range ms {
+		if slices.Contains(m.Roles, orgs.OwnerRole) {
+			owners++
+		}
+	}
+	if owners != 1 {
+		t.Errorf("the org has %d owners: %+v (second removal: %v)", owners, ms, err2)
+	}
+}
+
+// testOrgRoutes checks Orgs.Group: who gets in, and route URLs.
+func testOrgRoutes(t *testing.T, ctx context.Context, o *orgs.Orgs, globex *orgs.Org) {
+	k, _ := encryption.ParseKey(encryption.GenerateKey())
+	enc, _ := encryption.NewEncrypter(k)
+	cfg, err := auth.LoadConfig(nil)
+	check(t, err)
+	a, err := auth.NewWithConfig(cfg, auth.Users[stAuthUser]{
+		ByID:    func(_ context.Context, id string) (stAuthUser, error) { return stAuthUser{id}, nil },
+		ByLogin: func(context.Context, string) (stAuthUser, error) { return stAuthUser{}, auth.ErrUserNotFound },
+	}, enc)
+	check(t, err)
+	token := func(user string) string {
+		tok, _, err := a.CreateToken(ctx, stAuthUser{user}, "t", []string{"*"}, 0)
+		check(t, err)
+		return tok
+	}
+	reg, err := rbac.From(ctx)
+	check(t, err)
+	check(t, reg.DeclareRoles(rbac.Role{Name: "staff", Permissions: []rbac.Permission{orgs.EnterAny, soView}}))
+	check(t, rbac.Assign(ctx, "staff", rbac.Global, "staff"))
+	r := web.NewRouter()
+	var got, link, out string
+	in := o.Group(r.With(a.TokenMiddleware))
+	in.Get("/projects", func(c *web.Ctx) error {
+		org, _ := orgs.Current(c)
+		got = org.Slug
+		link, _ = c.URL("projects.index")
+		out, _ = orgs.URL(c, globex, "projects.index")
+		n, err := db.Query[stOProject](c).Count()
+		if err != nil {
+			return err
+		}
+		return c.Text(http.StatusOK, strconv.FormatInt(n, 10))
+	}).Name("projects.index")
+	call := func(path, user string) (int, string) {
+		t.Helper()
+		got = ""
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		req.Header.Set("Accept", "application/json")
+		if user != "" {
+			req.Header.Set("Authorization", "Bearer "+token(user))
+		}
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	if code, body := call("/orgs/acme/projects", "dan"); code != http.StatusOK || body != "2" || got != "acme" {
+		t.Errorf("dan in acme: %d %q %q", code, body, got)
+	}
+	if link != "/orgs/acme/projects" || out != "/orgs/globex/projects" {
+		t.Errorf("URLs: %q, %q", link, out)
+	}
+	for _, c := range []struct{ path, user string }{
+		{"/orgs/globex/projects", "dan"}, // not a member
+		{"/orgs/nowhere/projects", "dan"},
+		{"/orgs/ACME/projects", "dan"},
+	} {
+		if code, _ := call(c.path, c.user); code != http.StatusNotFound {
+			t.Errorf("%s as %s: %d, want 404", c.path, c.user, code)
+		}
+	}
+	if code, _ := call("/orgs/acme/projects", ""); code != http.StatusUnauthorized {
+		t.Errorf("a guest: %d, want 401", code)
+	}
+	if code, _ := call("/orgs/globex/projects", "staff"); code != http.StatusOK || got != "globex" {
+		t.Errorf("staff: %d %q", code, got)
+	}
+
+	// The subdomain strategy, in an app of its own on the same tables.
+	app, err := anetos.New(anetos.WithSource(config.Map{"APP_URL": "https://example.test", "ORGS_STRATEGY": "subdomain"}), anetos.WithLogOutput(io.Discard))
+	check(t, err)
+	anetos.Provide(app, d(ctx))
+	reg2, err := rbac.New(app, []rbac.Permission{soView, soEdit})
+	check(t, err)
+	o2, err := orgs.New(app)
+	check(t, err)
+	check(t, reg2.DeclareResource("project", orgs.Kind, soView))
+	check(t, o2.Own(stOProject{}, stOTask{}, stOTag{}, stONote{}))
+	ctx2 := app.Context(context.WithoutCancel(ctx))
+	r2 := web.NewRouter()
+	o2.Group(r2.With(a.TokenMiddleware)).Get("/projects", func(c *web.Ctx) error {
+		org, _ := orgs.Current(c)
+		got = org.Slug
+		n, err := db.Query[stOProject](c).Count()
+		if err != nil {
+			return err
+		}
+		return c.Text(http.StatusOK, strconv.FormatInt(n, 10))
+	})
+	host := func(h, user string) (int, string) {
+		t.Helper()
+		got = ""
+		req := httptest.NewRequestWithContext(ctx2, http.MethodGet, "https://"+h+"/projects", nil)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token(user))
+		w := httptest.NewRecorder()
+		r2.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	if code, body := host("acme.example.test", "dan"); code != http.StatusOK || body != "2" || got != "acme" {
+		t.Errorf("acme's host: %d %q %q", code, body, got)
+	}
+	for _, h := range []string{"example.test", "globex.example.test", "acme.example.test.evil", "nowhere.example.test"} {
+		if code, _ := host(h, "dan"); code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", h, code)
+		}
+	}
+}

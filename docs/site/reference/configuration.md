@@ -432,6 +432,16 @@ Read by `audit.New` into `audit.Config`. See
 | `AUDIT_BULK_MAX_VALUES` | int | `10000` | How many rows' values a bulk entry keeps (every row's key is kept), set when a model is tracked |
 | `AUDIT_RETENTION_DAYS` | int | `0` | How long `audit:prune` and `audit.Prune` keep entries; 0 keeps them forever |
 
+## Organizations
+
+Read by `orgs.New` into `orgs.Config`. Since v0.8.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `ORGS_STRATEGY` | `path`, `subdomain` | `path` | Where a request's org comes from: the path (`/orgs/{org}/…`) or the host (`{org}.example.com`, under `APP_URL`'s host). `subdomain` needs `APP_URL` and can't be used with `APP_LOCALE_STRATEGY=subdomain`; for the session to reach every org's host, set `SESSION_DOMAIN` to the parent domain |
+| `ORGS_PATH_PREFIX` | string | `orgs` | The first segment of an org's paths with the path strategy (`w`, `workspaces`): lowercase letters, digits and hyphens, a letter first |
+| `ORGS_RESERVED_SLUGS` | list | empty | Words no org may take as its slug, comma-separated, besides the package's own (`admin`, `api`, `www`, `new`, `settings`, …) |
+
 ## Admin
 
 Read by `admin.New` into `admin.Config` (module `anetos.dev/anetos/admin`).

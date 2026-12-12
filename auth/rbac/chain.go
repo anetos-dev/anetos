@@ -135,6 +135,16 @@ func (r *Registry) declareResource(kind, tenant string, k *kindInfo) error {
 	return nil
 }
 
+// ResourceTenant returns the tenant kind that resources of kind live in
+// ([Registry.DeclareResource]); false if kind isn't a resource kind.
+func (r *Registry) ResourceTenant(kind string) (string, bool) {
+	k := r.kinds[kind]
+	if k == nil || k.tenant == "" {
+		return "", false
+	}
+	return k.tenant, true
+}
+
 func (r *Registry) checkKind(kind string) error {
 	if !kindRe.MatchString(kind) || kind == globalKind {
 		return fmt.Errorf("rbac: invalid scope kind %q (lowercase letters, digits, _ and -, starting with a letter; not %q)", kind, globalKind)

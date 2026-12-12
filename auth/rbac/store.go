@@ -215,7 +215,7 @@ func Sync(ctx context.Context, userID string, scope Scope, roles ...string) erro
 	if err := checkRoles(ctx, scope, roles); err != nil {
 		return err
 	}
-	pl, err := placeIn(ctx, scope)
+	pl, err := writePlace(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -265,6 +265,9 @@ func Revoke(ctx context.Context, userID string, scope Scope, perms ...Permission
 // scope, and takes them out of every group: call it when deleting a
 // user.
 func RemoveUser(ctx context.Context, userID string) error {
+	if err := guardUser(ctx, userID); err != nil {
+		return err
+	}
 	err := db.Tx(ctx, func(ctx context.Context) error {
 		if _, err := db.Query[grant](ctx).Where(colUserID.Eq(userID)).Delete(); err != nil {
 			return err
@@ -281,6 +284,9 @@ func RemoveUser(ctx context.Context, userID string) error {
 // tenant's groups: call it when a member leaves an org.
 func RemoveUserIn(ctx context.Context, userID string, tenant Scope) error {
 	if err := checkTenant(ctx, tenant); err != nil {
+		return err
+	}
+	if err := guardTenant(ctx, tenant); err != nil {
 		return err
 	}
 	err := db.Tx(ctx, func(ctx context.Context) error {
@@ -305,7 +311,7 @@ func RemoveScope(ctx context.Context, scope Scope) error {
 	if scope == Global {
 		return fmt.Errorf("%w: RemoveScope refuses the global scope", ErrInvalidScope)
 	}
-	pl, err := placeIn(ctx, scope)
+	pl, err := writePlace(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -325,6 +331,9 @@ func RemoveScope(ctx context.Context, scope Scope) error {
 // deletes its groups: call it when an org is deleted, or reset.
 func RemoveTenant(ctx context.Context, tenant Scope) error {
 	if err := checkTenant(ctx, tenant); err != nil {
+		return err
+	}
+	if err := guardTenant(ctx, tenant); err != nil {
 		return err
 	}
 	err := db.Tx(ctx, func(ctx context.Context) error {
@@ -376,7 +385,7 @@ func placeIn(ctx context.Context, scope Scope) (place, error) {
 
 // add stores grants, keeping those that exist.
 func add(ctx context.Context, userID string, scope Scope, kind string, names []string) error {
-	pl, err := placeIn(ctx, scope)
+	pl, err := writePlace(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -399,7 +408,7 @@ func remove(ctx context.Context, userID string, scope Scope, kind string, names 
 	if len(names) == 0 {
 		return nil
 	}
-	pl, err := placeIn(ctx, scope)
+	pl, err := writePlace(ctx, scope)
 	if err != nil {
 		return err
 	}
@@ -688,6 +697,9 @@ func CreateRole(ctx context.Context, role Role) error {
 	if exists {
 		return fmt.Errorf("%w: %q", ErrRoleExists, role.Name)
 	}
+	if err := guardRole(ctx, reg, role.Name); err != nil {
+		return err
+	}
 	err = db.Tx(ctx, func(ctx context.Context) error {
 		// Users may still have a role of this name that was removed from
 		// the code: it allowed nothing, and mustn't start to now.
@@ -740,6 +752,9 @@ func DeleteRole(ctx context.Context, name string) error {
 	if reg.byName[name] != nil {
 		return fmt.Errorf("%w: %q is declared in code: remove it there", ErrInvalidRole, name)
 	}
+	if err := guardRole(ctx, reg, name); err != nil {
+		return err
+	}
 	return db.Tx(ctx, func(ctx context.Context) error {
 		n, err := db.Query[roleRow](ctx).Where(colName.Eq(name)).Delete()
 		if err != nil {
@@ -765,7 +780,7 @@ func checkCustom(ctx context.Context, role Role) (*Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	if role.Super {
+	if role.Super || len(role.Except) > 0 {
 		return nil, fmt.Errorf("%w: only roles declared in code can be super", ErrInvalidRole)
 	}
 	if err := reg.checkRole(role); err != nil {

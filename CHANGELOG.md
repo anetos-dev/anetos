@@ -23,6 +23,30 @@ All notable changes to this project are documented here. The format follows
   a second migration for the tenants, the roles' places and the groups'
   tables.
 
+- Package `orgs`, the core of organizations (OR1a): orgs with permanent
+  slugs (`orgs.Create`, `Find`, `Rename`, `Of`), members' seats kept
+  with their grants (`orgs.Assign`, `Unassign`, `Sync`, `RemoveMember`,
+  `RemoveUser`, `Members`), owners and admins holding every permission
+  in their org (`orgs.OwnerRole`, `orgs.AdminRole`) and an org that
+  always has an owner (`orgs.ErrLastOwner`); the org-owned models
+  (`orgs.Owned`, `o.Own`), which package db filters to the current
+  org's rows, and of resources and their children to those the user
+  may see, failing without a current org (`orgs.ErrNoOrg`); the org's
+  routes (`o.Group`: `/orgs/{org}/…` or `{org}.example.com`, 404 for
+  non-members), `orgs.Current`, `orgs.URL`, `orgs.Last`; `orgs.As`,
+  `orgs.Each`, `orgs.Unfiltered` (logged), the org carried into jobs
+  while the user is still in it; `orgs.RemoveResource`;
+  `orgs.Migrations`, `orgs.OwnedColumns`, `orgs.References`; the
+  settings `ORGS_STRATEGY`, `ORGS_PATH_PREFIX`, `ORGS_RESERVED_SLUGS`.
+- Super roles that lack some permissions (`rbac.Role.Except`), roles
+  declared after `rbac.New` (`reg.DeclareRoles`),
+  `reg.ResourceTenant`; `rbac.ErrManagedTenant` for grants and groups
+  written directly in an org's scopes, which package orgs writes, and for
+  `CreateRole` and `DeleteRole` of a role given in one (OR1a). A super
+  role counts only in the scopes its `In` allows.
+- Route URLs filling a wildcard from the request's context
+  (`web.Router.ParamFromContext`) (OR1a).
+
 ### Changed
 - `rbac.ScopeOf` escapes `/` and `%` in IDs, and refuses the kind
   `global` (RB1).

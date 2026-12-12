@@ -177,11 +177,17 @@ func AuthorizeOver(ctx context.Context, userID string) error {
 	}
 	for pl, l := range target.all {
 		s := pl.chain()
-		if l.super {
-			if err := g.mayGive(s, Role{Super: true}); err != nil {
+		if l.super || l.nearly {
+			r := Role{Super: true}
+			for p := range l.except {
+				r.Except = append(r.Except, p)
+			}
+			if err := g.mayGive(s, r); err != nil {
 				return err
 			}
-			continue
+			if l.super {
+				continue
+			}
 		}
 		for p := range l.perms {
 			if !g.CanIn(s, p) {
@@ -203,7 +209,7 @@ func (g *Grants) mayGive(scope Scope, r Role) error {
 	}
 	if r.Super {
 		for _, l := range ls {
-			if l.super && (g.token == nil || g.token.Can("*")) {
+			if l.covers(r) && (g.token == nil || g.token.Can("*")) {
 				return nil
 			}
 		}

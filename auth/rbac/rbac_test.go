@@ -287,3 +287,36 @@ func TestKindsAndPlaces(t *testing.T) {
 		}
 	}
 }
+
+func TestSuperExcept(t *testing.T) {
+	ps := []rbac.Permission{"a", "b", "c"}
+	admin := rbac.Role{Name: "admin", Super: true, Except: []rbac.Permission{"c"}}
+	if !admin.Allows("a") || admin.Allows("c") {
+		t.Error("Allows with Except")
+	}
+	r, err := rbac.NewRegistry(ps, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.DeclareRoles(rbac.Role{Name: "admin", Super: true}); err == nil {
+		t.Error("a role declared twice")
+	}
+	if err := r.DeclareRoles(rbac.Role{Name: "x", Permissions: []rbac.Permission{"a"}, Except: []rbac.Permission{"b"}}); err == nil {
+		t.Error("Except on a role that isn't super")
+	}
+	if err := r.DeclareRoles(rbac.Role{Name: "y", Super: true, Except: []rbac.Permission{"z"}}); err == nil {
+		t.Error("Except of an undeclared permission")
+	}
+	if err := r.DeclareRoles(rbac.Role{Name: "owner", Super: true}, rbac.Role{Name: "reader", Permissions: []rbac.Permission{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := r.Role("reader"); !ok || !got.Allows("a") {
+		t.Error("a role declared later")
+	}
+	if got, ok := r.Role("admin"); !ok || len(got.Except) != 1 {
+		t.Error("the first roles kept")
+	}
+	if _, ok := r.ResourceTenant("a"); ok {
+		t.Error("ResourceTenant of a kind not declared")
+	}
+}

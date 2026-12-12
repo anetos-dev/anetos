@@ -42,7 +42,7 @@ func URL(ctx context.Context, name string, args ...any) (string, error) {
 	if st == nil || st.core == nil {
 		return "", fmt.Errorf("web: URL(%q) needs the context of a request served by a Router", name)
 	}
-	path, err := (&Router{core: st.core}).URL(name, args...)
+	path, err := (&Router{core: st.core}).urlIn(ctx, name, args)
 	if err != nil {
 		return "", err
 	}
