@@ -221,10 +221,13 @@ func (h Accounts) Register(c *web.Ctx, in RegisterInput) (LoginResponse, error) 
 		return LoginResponse{}, err
 	}
 	u := &models.User{Name: name, Email: email, Password: hash}
-	// The user and the email, or neither: the email is queued once the
-	// transaction commits.
+	// The user, what userCreated adds (accounts.go) and the email, or
+	// none: the email is queued once the transaction commits.
 	err = db.Tx(c, func(ctx context.Context) error {
 		if err := db.Create(ctx, u); err != nil {
+			return err
+		}
+		if err := userCreated(ctx, u); err != nil {
 			return err
 		}
 		return SendVerification(ctx, h.Auth, u)

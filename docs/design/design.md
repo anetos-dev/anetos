@@ -3579,6 +3579,79 @@ change, err = orgs.StartDeletion(c, org, in.Slug)         // nil change: deleted
   key to `orgs` (warning); the upgrade guide shows the three migrations
   that make an existing table org-owned (reader 2) (D494).
 
+**The generators** (v0.9; GEN1, designed 2026-12-13, D495–D503;
+Samiul's choices unless marked):
+
+- v0.9's work packages are GEN1 (the web and api stacks, in two parts:
+  GEN1a `make:orgs` and `make:auth`'s hooks, GEN1b org-owned
+  `make:crud`), GEN2 (the Inertia stacks), GEN3 (the SPAs), AD3 (the
+  admin), E9 and R9: the plan's G1–G3 and AD2 were already the GCS
+  driver's and the admin dashboard's IDs (D495).
+- `make:auth` writes `app/handlers/accounts.go`, whose `userCreated`
+  runs in the transaction that creates a user (registration, social
+  sign-up) and `deletingUser` in the one that deletes an account; both
+  do nothing. `make:orgs` fills them (the personal org;
+  `orgs.RemoveUser`) when the file is as `make:auth` wrote it, writes
+  them where it is missing (a project from before v0.9) and prints where
+  to call them, and otherwise prints what to put in the app's own
+  (D496).
+- `make:orgs` needs `make:auth`. It writes `orgs.go` (`setupOrgs`,
+  called after `setupAuth`: the rbac and orgs migrations, `rbac.New`
+  with the app's roles, `orgs.New`, the contacts and users functions,
+  the routes), `app/access` (permissions and the `member` org role,
+  which `make:crud --org` adds to), `routes/orgs.go`, the handlers, the
+  English text (`locales/en/orgs.yaml`), the prune job in the schedule
+  and the tests: one calling every route of `routes/orgs.go` as another
+  org's owner, a member and an admin (failing for a route it doesn't
+  call), and the flows (invitations, transfer, deletion) end to end.
+  Personal orgs are on; `--no-personal` leaves them out. On an Inertia
+  stack it refuses until GEN2; in an API project with an SPA it writes
+  the endpoints and says the SPA's pages come with GEN3 (Claude's calls)
+  (D497).
+- The emails stay package `orgs`' (translated, D472, D477); the app
+  replaces them with `SetInvitationMail` and `SetNoticeMail` (D498).
+- The web stack's pages are `examples/orgs`' without its projects: the
+  user's orgs (create, invitations, transfer offers, deleted orgs to
+  restore), members (roles, remove, leave, invite), teams, the
+  invitation link's page, the org's settings (rename, transfer, delete,
+  each step with the password and code in its request), the org's first
+  page at `/orgs/{org}/overview` (not the org's bare path: with the
+  subdomain strategy it would be the app's `/`). Logging in leads to
+  `/orgs/enter`, which goes to the last org (`orgs.Last`), else the
+  personal org, else `/orgs`; the layout's nav becomes `@mainNav`: in an
+  org, its name, its pages and a link to switch orgs (Claude's calls)
+  (D499).
+- The api stack's endpoints are the same under `/api/v1`: `/orgs`,
+  `/orgs/{org}` and `/orgs/{org}/…`, the invitee's endpoints
+  (`o.InvitationRoutes`), `openapi.json` rewritten; managing orgs, and
+  joining one through an invitation, takes a token with every ability
+  that isn't limited to a resource (`fullTokens`: TK1's tokens would
+  otherwise see the org's members, and a narrow token join an org);
+  requests without a token (the SPA's session, an invitation's token
+  alone) go through; the steps take `password` and `code` in the body; `orgs`'
+  errors answer 422 on a field; `ORGS_INVITE_URL` is set to the client's
+  `/invitations#{token}` (Claude's calls) (D500).
+- `make:crud <Model> … --org` (GEN1b) makes a resource kind with three
+  roles of its own (`<kind>-manager`, `-editor`, `-viewer`, given only
+  on that kind); its pages or endpoints give and take those roles to
+  members and teams, invite by email to the one resource, and create
+  API tokens limited to it (the password confirmed). `--parent=<Model>`
+  makes a child at any depth (each row carries its resource's ID and
+  its parent's); `--org=open` an open kind (every member sees it);
+  `--org=shared` org-owned data that isn't a resource (D501).
+- The cli tests generate a web and an api project, run `make:auth`,
+  `make:orgs` (and in GEN1b `make:crud --org` with children), and run
+  the generated tests on SQLite, and on PostgreSQL and MySQL when the
+  stack tests' databases are set; `examples/bookmarks` (checked against
+  the API templates) gets `make:auth`'s hooks file; `examples/orgs`
+  stays the by-hand example (Claude's call) (D502).
+- `make:orgs` and `make:admin` work in either order: after `make:admin`,
+  whose `admin.go` calls `rbac.New`, `make:orgs` gives that call
+  `app/access`'s permissions and roles, `setupOrgs` takes rbac's
+  registry, and `setupOrgs` runs after `setupAdmin`; after `make:orgs`,
+  `make:admin` sets up no roles (as with any app calling `rbac.New`) and
+  calls `setupAdmin` after `setupOrgs` (Claude's call) (D503).
+
 ---
 
 ## 16. Plugin system
@@ -4644,6 +4717,15 @@ unless new information arrives), **Open**, **Superseded**.
 | D492 | v0.8's exit check: a docs-only reader builds an org API from the guides on SQLite, PostgreSQL and MySQL, another upgrades a v0.7 rbac app by the upgrade guide, then an audit | Accepted (Samiul's choice) | The two ways people meet v0.8: a new app, and an existing one |
 | D493 | A new org's first owner (`Create`, `CreatePersonal`) is made without D482's proof, whoever acts | Accepted | Reader 1: a personal org created in a logged-in user's request (an administrator, a test registering a second user) failed; D482 guards changes to an existing org's owners, and a new org has none |
 | D494 | doctor reports an owned table's nullable `org_id` (problem) and a missing foreign key to `orgs` (warning) | Accepted | Reader 2: an existing table made org-owned in steps, stopped halfway, left rows no one could see without a word from doctor |
+| D495 | v0.9's work packages are GEN1 (GEN1a `make:orgs` and `make:auth`'s hooks; GEN1b org-owned `make:crud`), GEN2, GEN3, AD3, E9, R9 | Accepted (Samiul's choice) | The plan's G1–G3 and AD2 were already the GCS driver's (2026-10-03) and the admin dashboard's (2026-10-06): commit messages and CHANGELOG entries would be ambiguous |
+| D496 | `make:auth` writes `app/handlers/accounts.go` with `userCreated` (in the transaction creating a user: registration, social sign-up) and `deletingUser` (in the account deletion's), doing nothing; `make:orgs` fills them when the file is as `make:auth` wrote it, writes them where it is missing (before v0.9) with the calls to add printed, and otherwise prints what to put in the app's own | Accepted (Samiul's choice: hooks in make:auth) | One small file the generators own, instead of editing the registration and deletion handlers the app may have changed; projects from before v0.9 get the lines to add |
+| D497 | `make:orgs` needs `make:auth` and writes `orgs.go` (`setupOrgs` after `setupAuth`), `app/access` (the `member` org role), `routes/orgs.go`, the handlers, `locales/en/orgs.yaml`, the prune job and the tests (every route of `routes/orgs.go`, failing for one not called; the flows end to end); personal orgs on, `--no-personal` off; refuses Inertia stacks until GEN2; an API project's SPA gets its pages in GEN3 | Accepted | What `examples/orgs` built by hand, without its projects (GEN1b's); the route test is the exit criterion's proof, generated |
+| D498 | `make:orgs` writes no emails: package `orgs`' invitation and notices stay, replaceable with `SetInvitationMail` and `SetNoticeMail` | Accepted (Samiul's choice) | They are translated (bn, es, fr) already; 14 templates more in every app would need the same |
+| D499 | The web stack's org pages are `examples/orgs`' without projects, the org's first page at `/orgs/{org}/overview`; logging in leads to `/orgs/enter` (the last org, else the personal one, else `/orgs`); the layout's nav is `@mainNav` (in an org: its name, pages and a link to switch orgs) | Accepted | The example's pages were checked by two readers and a review; landing in an org saves a click on every login |
+| D500 | The api stack's endpoints are the pages' under `/api/v1` (`/orgs`, `/orgs/{org}`, `/orgs/{org}/…`, the invitee's `o.InvitationRoutes`), for tokens with every ability not limited to a resource, steps taking `password` and `code` in the body, `orgs`' errors as 422 on a field, `openapi.json` rewritten, `ORGS_INVITE_URL` set to the client's `/invitations#{token}` | Accepted | The same flows as the web stack's; a client needs one shape of error; the link must open the client, not the API (E8's reader) |
+| D501 | `make:crud --org` makes a resource kind with three roles of its own (`<kind>-manager`, `-editor`, `-viewer`); its pages give its roles to members and teams, invite to it and create tokens limited to it; `--parent=<Model>` a child at any depth; `--org=open`, `--org=shared` | Accepted (Samiul's choices: three roles per kind, people, invitations and tokens, any depth, both other kinds) | Roles per kind stand alone and read plainly ("Project editor"); the kinds `orgs` supports (resource, open, child, owned data) all generated |
+| D502 | The cli tests generate web and api projects through `make:auth`, `make:orgs` (and GEN1b's `make:crud --org`) and run their tests on SQLite, and on PostgreSQL and MySQL when set; `examples/bookmarks` gets the hooks file; `examples/orgs` stays by hand | Accepted | The generated tests prove the generated app; a checked-in copy of the output would duplicate the templates |
+| D503 | `make:orgs` after `make:admin` adds `app/access`'s permissions and roles to `admin.go`'s `rbac.New` and calls `setupOrgs` after `setupAdmin`; `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs` | Accepted | rbac.New may run once per app; both generators keep the `*auth.Auth`; either order gives a project that builds and passes its tests |
 
 ---
 
@@ -4797,3 +4879,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | OR3 (transfer and deletion) designed and built: D475–D482 (Samiul's choices: proof in the step's own request, orgs sends the emails, sole orgs deleted with their user; after the review, proof, cooldown and emails for changes of owners) |
 | 2026-12-12 | SC1 (checks for organizations) designed and built: D483–D488 (Samiul's choices: refuse SQL on owned tables at run time too, doctor checks seats, grants and schema, escape hatches as notes) |
 | 2026-12-13 | E8 (v0.8's example, docs and exit check) designed and built: §15.1's examples and docs, D489–D494 (Samiul's choices: a web example, three guides, two readers and an audit) |
+| 2026-12-13 | v0.9's generators designed (GEN1): §15.1's generators, D495–D502 (Samiul's choices: hooks in `make:auth`, three roles per resource kind, people, invitations and tokens on a resource's pages, orgs' own emails, children at any depth, open and shared kinds, GEN1 in two parts, the IDs GEN1–GEN3 and AD3) |

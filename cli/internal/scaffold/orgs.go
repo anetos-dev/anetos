@@ -1,0 +1,595 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package scaffold
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"golang.org/x/mod/modfile"
+)
+
+// orgsFiles are the files make:orgs writes in a project of the web
+// stack: template (under templates/orgs) → path in the project.
+var orgsFiles = [][2]string{
+	{"setup.go.tmpl", "orgs.go"},
+	{"web/test.go.tmpl", "orgs_test.go"},
+	{"web/flows_test.go.tmpl", "orgs_flows_test.go"},
+	{"access.go.tmpl", "app/access/access.go"},
+	{"web/common.go.tmpl", "app/handlers/orgs_common.go"},
+	{"web/orgs.go.tmpl", "app/handlers/orgs.go"},
+	{"web/members.go.tmpl", "app/handlers/members.go"},
+	{"web/teams.go.tmpl", "app/handlers/teams.go"},
+	{"web/settings.go.tmpl", "app/handlers/org_settings.go"},
+	{"web/views.go.tmpl", "views/orgs.go"},
+	{"web/orgs.templ.tmpl", "views/orgs.templ"},
+	{"web/org.templ.tmpl", "views/org.templ"},
+	{"web/routes.go.tmpl", "routes/orgs.go"},
+	{"locale.yaml.tmpl", "locales/en/orgs.yaml"},
+	{"web/invitation.js.tmpl", "public/static/invitation.js"},
+}
+
+// orgsNames are the top-level names the web stack's files declare, by
+// package directory ("" is the root, package main).
+var orgsNames = map[string][]string{
+	"app/access":   {"Permissions", "Member", "Roles", "OrgRoles"},
+	"app/handlers": {"errNotInOrg", "currentOrg", "Proof", "prove", "orgFormErrors", "orgFormError", "orgUserID", "orgUsers", "Orgs", "NewOrg", "OfferID", "offerTo", "AcceptOffer", "OrgID", "Invitations", "InvitationToken", "InvitationID", "joinedOrg", "Members", "orgRole", "MemberRole", "MemberInput", "InviteMember", "notOrgMember", "Teams", "TeamInput", "manageTeams", "manageTeam", "TeamID", "TeamMemberInput", "TeamMemberPath", "OrgSettings", "OrgName", "OrgTransfer", "ProofInput", "OrgDeletion"},
+	"views":        {"OrgsHome", "MembersData", "MemberRow", "OrgSettingsData", "can", "currentOrg", "loggedIn", "overviewLead", "roleName", "roleOptions", "orgRoles", "inviteTargets", "memberOptions", "invitationTarget", "invitedTarget", "changeStep", "userName", "OrgsPage", "orgURL", "InvitationLinkPage", "InvitationGone", "InvitationPage", "proofFields", "optionalProofFields", "mainNav", "orgNav", "orgLink", "OrgOverviewPage", "MembersPage", "TeamsPage", "TeamPage", "OrgSettingsPage", "changeCard", "inlineProof"},
+	"routes":       {"Orgs", "noStore"},
+	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "noPersonalOrgs", "actAs", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInForms", "orgProof", "withFields", "lastOrgInvitation", "registerUser", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgInvitationsDeclinedWrongAndRevoked", "TestOrgInvitationIntoATeam", "TestOrgOwners", "TestOrgAdminsDontMakeOwners", "TestOrgTransfer", "TestOrgTransferCanceled", "TestOrgStepsTakeThePassword", "TestOrgChangesLapse", "TestOrgDeletion", "TestOrgDeletionApprovedAndPurged", "TestOrgDeletionCanceled", "TestDeleteAccountLeavesOrgs"},
+}
+
+// orgsAPIFiles are the files make:orgs writes in an API project.
+var orgsAPIFiles = [][2]string{
+	{"setup.go.tmpl", "orgs.go"},
+	{"api/test.go.tmpl", "orgs_test.go"},
+	{"access.go.tmpl", "app/access/access.go"},
+	{"api/handlers.go.tmpl", "app/handlers/orgs.go"},
+	{"api/routes.go.tmpl", "routes/orgs.go"},
+	{"api/locale.yaml.tmpl", "locales/en/orgs.yaml"},
+}
+
+// orgsAPINames are orgsNames in an API project.
+var orgsAPINames = map[string][]string{
+	"app/access":   {"Permissions", "Member", "Roles", "OrgRoles"},
+	"app/handlers": {"OrgsAPI", "OrgResponse", "orgResponse", "orgResponses", "OrgProof", "orgFormErrors", "orgFormError", "errNotInOrg", "currentOrg", "orgUsers", "NewOrgInput", "OrgNameInput", "MemberResponse", "orgRole", "MemberRoleInput", "MemberInput", "notOrgMember", "InvitationResponse", "invitationResponse", "InviteInput", "InvitationIDInput", "TeamResponse", "TeamInput", "manageTeams", "manageTeam", "TeamIDInput", "TeamMemberInput", "TeamMemberPath", "ChangeResponse", "changeResponse", "PendingResponse", "TransferInput", "DeleteInput", "OfferResponse", "offerTo", "OfferInput", "OrgIDInput"},
+	"routes":       {"Orgs", "fullTokens"},
+	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "orgToken", "createOrgToken", "actAs", "sendJSON", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgProof", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInBodies", "withFields", "lastOrgInvitation", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgOwners", "TestOrgTransfer", "TestOrgTransferCanceled", "TestOrgDeletionPurged", "TestOrgTeams"},
+}
+
+// OrgsOptions are make:orgs' choices.
+type OrgsOptions struct {
+	// NoPersonal leaves personal orgs out: ORGS_PERSONAL=false in the
+	// settings files (and the tests).
+	NoPersonal bool
+}
+
+// OrgsResult is what [MakeOrgs] did.
+type OrgsResult struct {
+	// Created are the files written, relative to the project.
+	Created []string
+	// Wired says main.go's setup now calls setupOrgs after setupAuth;
+	// when false, the app calls it itself (Manual says how).
+	Wired bool
+	// Hooked says app/handlers/accounts.go, as make:auth wrote it, now
+	// creates the personal org and takes a deleted user out of their
+	// orgs; when false, Manual says what to add.
+	Hooked bool
+	// AdminRoles says make:admin's rbac.New (admin.go) now has the app's
+	// roles (app/access).
+	AdminRoles bool
+	// Scheduled says main.go's schedules now prunes expired invitations.
+	Scheduled bool
+	// Nav says the layout's nav is now mainNav, and Flash that it shows
+	// error messages (the web stack).
+	Nav, Flash bool
+	// Env are the settings files the ORGS_* settings were added to.
+	Env []string
+	// API says the project is an API project ([IsAPI]): JSON endpoints.
+	API bool
+	// SPA is the framework of the API project's single-page app, which
+	// make:orgs writes no pages for (yet), "" for none.
+	SPA string
+	// Manual are the edits make:orgs couldn't make, for the app to make
+	// by hand.
+	Manual []string
+}
+
+// accountsHook is make:auth's account hooks file.
+const accountsHook = "app/handlers/accounts.go"
+
+// MakeOrgs writes organizations into the project at root, after
+// make:auth: package orgs set up with the app's roles (orgs.go,
+// app/access), the routes and handlers of the user's orgs, an org's
+// members, teams, invitations, settings, transfer and deletion, their
+// English text and the tests. It writes nothing if one of the files
+// exists already, or a name they declare is taken in its package; if a
+// write fails, it removes what it wrote. Then it fills in make:auth's
+// account hooks, calls setupOrgs from setup in main.go, prunes expired
+// invitations in the schedule, makes the layout's nav the org's, and
+// adds the ORGS_* settings to the settings files, each where the file is
+// as the generators wrote it; Manual lists the edits it couldn't make.
+func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
+	res := OrgsResult{API: IsAPI(root)}
+	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return res, err
+	}
+	mod := modfile.ModulePath(b)
+	if mod == "" {
+		return res, errors.New("go.mod has no module line")
+	}
+	if InertiaFramework(root) != "" {
+		return res, errors.New("make:orgs writes the web and api stacks' organizations; the react, vue and svelte stacks' aren't ready yet: add package orgs by hand (the guide \"Add organizations\")")
+	}
+	if !mainCalls(root, "setupAuth(") {
+		return res, errors.New("main.go doesn't call setupAuth: run go tool anetos make:auth first (organizations need accounts)")
+	}
+	files, names := orgsFiles, orgsNames
+	dirs := []string{"app/handlers", "app/models", "views", "routes", "locales", "public/static"}
+	if res.API {
+		files, names = orgsAPIFiles, orgsAPINames
+		dirs = []string{"app/handlers", "app/models", "routes", "locales"}
+		res.SPA = SPAFramework(root)
+	}
+	for _, dir := range dirs {
+		if _, err := os.Stat(filepath.Join(root, dir)); err != nil {
+			return res, fmt.Errorf("no %s directory: make:orgs adds to a project made with anetos new and make:auth", dir)
+		}
+	}
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f[1]))); err == nil {
+			return res, fmt.Errorf("%s exists: make:orgs writes nothing over the app's files", f[1])
+		}
+	}
+	for dir, list := range names {
+		taken, err := declared(filepath.Join(root, filepath.FromSlash(dir)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return res, err
+		}
+		for _, n := range list {
+			if taken[n] {
+				return res, fmt.Errorf("%s already declares %s, which make:orgs would add: rename yours, or add organizations by hand", dirLabel(dir), n)
+			}
+		}
+	}
+
+	// An app that sets up roles already (make:admin's admin.go): its
+	// rbac.New gets the app's roles, and setupOrgs uses its registry.
+	rbacTaken, err := projectCalls(root, "rbac.New(")
+	if err != nil {
+		return res, err
+	}
+	data := struct {
+		Module              string
+		API, Personal, RBAC bool
+	}{mod, res.API, !opts.NoPersonal, !rbacTaken}
+	out := make([][]byte, len(files))
+	for i, f := range files {
+		if out[i], err = render("templates/orgs/"+f[0], "", data); err != nil {
+			return res, err
+		}
+	}
+	// The files make:orgs edits, as they are, so a failure puts them back.
+	edited := []string{"main.go", "admin.go", accountsHook, "views/layout.templ", ".env", ".env.example", "deploy/production.env.example"}
+	before := map[string][]byte{}
+	for _, name := range edited {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return res, err
+		}
+		before[name] = b
+	}
+	undo := func(err error) (OrgsResult, error) {
+		for _, c := range res.Created {
+			_ = os.Remove(filepath.Join(root, filepath.FromSlash(c)))
+		}
+		_ = os.Remove(filepath.Join(root, "app", "access")) // if make:orgs created it, it's empty
+		for name, b := range before {
+			if b != nil {
+				_ = os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), b, 0o644)
+			}
+		}
+		return OrgsResult{}, fmt.Errorf("%w (the files written were removed)", err)
+	}
+	for i, f := range files {
+		if err := writeNew(filepath.Join(root, filepath.FromSlash(f[1])), out[i], 0o644); err != nil {
+			return undo(err)
+		}
+		res.Created = append(res.Created, f[1])
+	}
+
+	// make:auth's hooks, when the file is as it wrote them.
+	authTmpl, orgsTmpl := "templates/auth/accounts.go.tmpl", "templates/orgs/accounts.go.tmpl"
+	if res.API {
+		authTmpl, orgsTmpl = "templates/auth/api/accounts.go.tmpl", "templates/orgs/api/accounts.go.tmpl"
+	}
+	hooks, err := fillHooks(root, mod, authTmpl, orgsTmpl)
+	if err != nil {
+		return undo(err)
+	}
+	switch hooks {
+	case hooksFilled:
+		res.Hooked = true
+	case hooksWritten:
+		res.Created = append(res.Created, accountsHook)
+		res.Manual = append(res.Manual, hooksCalls(res.API)...)
+	case hooksEdited:
+		res.Manual = append(res.Manual, hooksEditedManual(res.API))
+	}
+
+	call, after := orgsCall, authCall
+	if res.API {
+		call, after = orgsCallAPI, authCallAPI
+	}
+	if res.Wired, err = replaceIn(filepath.Join(root, "main.go"), after, call, "setupOrgs("); err != nil {
+		return undo(err)
+	}
+	if !res.Wired && !res.API {
+		// After make:admin, which keeps the *auth.Auth and sets up the
+		// roles: setupOrgs after setupAdmin.
+		if res.Wired, err = replaceIn(filepath.Join(root, "main.go"), adminSetupCall, adminSetupCall+orgsSetupCall, "setupOrgs("); err != nil {
+			return undo(err)
+		}
+	}
+	if !res.Wired {
+		res.Manual = append(res.Manual, wireManual(res.API))
+	}
+	if rbacTaken {
+		ok, err := addAdminRoles(filepath.Join(root, "admin.go"), mod)
+		if err != nil {
+			return undo(err)
+		}
+		res.AdminRoles = ok
+		if !ok {
+			res.Manual = append(res.Manual, `the app's rbac.New: give it the app's permissions and roles (app/access), and call setupOrgs after it:
+	rbac.New(app, access.Permissions, append(roles, access.Roles...)...)`)
+		}
+	}
+	if res.Scheduled, err = replaceIn(filepath.Join(root, "main.go"), schedulesNone, schedulesPrune, `"prune-invitations"`); err != nil {
+		return undo(err)
+	}
+	if !res.Scheduled {
+		res.Manual = append(res.Manual, `main.go's schedules: prune expired invitations every night:
+	s.Add(schedule.DailyAt("03:00"), "prune-invitations", pruneInvitations, schedule.OnOneServer())`)
+	}
+
+	if !res.API {
+		layout := filepath.Join(root, "views", "layout.templ")
+		if res.Nav, err = replaceLine(layout, `@navLink("home", i18n.T(ctx, "nav.home"))`, "@mainNav()", "@mainNav()"); err != nil {
+			return undo(err)
+		}
+		if !res.Nav {
+			res.Manual = append(res.Manual, "views/layout.templ: put @mainNav() (views/org.templ) in the header's nav, for the org's links")
+		}
+		if res.Flash, err = addErrorFlash(layout); err != nil {
+			return undo(err)
+		}
+		if !res.Flash {
+			res.Manual = append(res.Manual, `views/layout.templ: show view.Flash(ctx, "error") messages, as it shows "status" ones (the org pages flash errors)`)
+		}
+	}
+
+	for _, name := range []string{".env", ".env.example", "deploy/production.env.example"} {
+		if before[name] == nil {
+			continue
+		}
+		added, err := addSettings(filepath.Join(root, filepath.FromSlash(name)), orgsSettings(res.API, opts.NoPersonal, before[name]))
+		if added || err != nil {
+			res.Env = append(res.Env, name)
+		}
+		if err != nil {
+			return undo(err)
+		}
+	}
+	return res, nil
+}
+
+// What fillHooks did.
+const (
+	hooksFilled  = iota // replaced make:auth's file
+	hooksWritten        // wrote the file, missing in a project from before v0.9
+	hooksEdited         // left the app's edited file alone
+)
+
+// fillHooks writes make:orgs' account hooks over make:auth's, when the
+// file is as make:auth wrote it, or where it is missing (a project from
+// before v0.9, whose handlers don't call the hooks yet), unless the
+// handlers declare their names.
+func fillHooks(root, mod, authTmpl, orgsTmpl string) (int, error) {
+	file := filepath.Join(root, filepath.FromSlash(accountsHook))
+	data := struct{ Module string }{mod}
+	filled, err := render(orgsTmpl, "", data)
+	if err != nil {
+		return 0, err
+	}
+	cur, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		taken, err := declared(filepath.Dir(file))
+		if err != nil {
+			return 0, err
+		}
+		for _, n := range []string{"HomeURL", "userCreated", "deletingUser", "accountKept"} {
+			if taken[n] {
+				return hooksEdited, nil
+			}
+		}
+		return hooksWritten, writeNew(file, filled, 0o644)
+	}
+	if err != nil {
+		return 0, err
+	}
+	want, err := render(authTmpl, "", data)
+	if err != nil {
+		return 0, err
+	}
+	if !bytes.Equal(bytes.ReplaceAll(cur, []byte("\r\n"), []byte("\n")), want) {
+		return hooksEdited, nil
+	}
+	return hooksFilled, os.WriteFile(file, filled, 0o644)
+}
+
+// hooksCalls says where to call the hooks make:orgs wrote in a project
+// whose make:auth is from before v0.9.
+func hooksCalls(api bool) []string {
+	if api {
+		return []string{`app/handlers/auth.go, Register: in the transaction that creates the user, after db.Create,
+call userCreated (app/handlers/accounts.go), which creates their personal org:
+	if err := userCreated(ctx, u); err != nil {
+		return err
+	}`}
+	}
+	return []string{
+		`app/handlers/auth.go, Register and SocialUser: in the transaction that creates the user, after
+db.Create, call userCreated (app/handlers/accounts.go), which creates their personal org:
+	if err := userCreated(ctx, u); err != nil {
+		return err
+	}`,
+		`app/handlers/settings.go, DeleteAccount: first in its transaction, call deletingUser, which takes
+the user out of their orgs; after it, send an org's last owner back to the settings page:
+	if err := deletingUser(ctx, u); err != nil {
+		return err
+	}
+	…
+	if kept := (*accountKept)(nil); errors.As(err, &kept) {
+		c.Session().Flash("error", kept.message)
+		return c.Redirect(http.StatusSeeOther, web.MustURL(c, "settings"))
+	}`,
+		`auth.go, setupAuth: lead logging in to the user's last or personal org,
+	auth.WithDefaultHomeURL(handlers.HomeURL)
+then, in auth_test.go, the redirects after registering and logging in (not those to the page
+asked for) go to handlers.HomeURL, not "/dashboard"`,
+	}
+}
+
+// hooksEditedManual says what to put in the app's own account hooks.
+func hooksEditedManual(api bool) string {
+	if api {
+		return `app/handlers/accounts.go (yours): userCreated creates the user's personal org:
+	_, err := orgs.CreatePersonal(ctx, u.AuthID(), i18n.T(ctx, "orgs.personal"))`
+	}
+	return `app/handlers/accounts.go (yours): userCreated creates the user's personal org, deletingUser
+takes them out of their orgs, and logging in leads to their last or personal org:
+	_, err := orgs.CreatePersonal(ctx, u.AuthID(), i18n.T(ctx, "orgs.personal"))  // userCreated
+	err := orgs.RemoveUser(ctx, u.AuthID())  // deletingUser; orgs.ErrLastOwner: an *accountKept with
+	                                         // i18n.T(ctx, "orgs.errors.last_owner_account")
+	const HomeURL = "/orgs/enter"`
+}
+
+// wireManual says how to call setupOrgs where make:orgs couldn't.
+func wireManual(api bool) string {
+	if api {
+		return `main.go's setup: call setupOrgs (orgs.go) after setupAuth, with its *auth.Auth:
+	a, err := setupAuth(app, srv.Router())
+	…
+	if _, err := setupOrgs(app, srv.Router(), a); err != nil {`
+	}
+	return `main.go's setup: call setupOrgs (orgs.go) after setupAuth, with its *auth.Auth:
+	a, err := setupAuth(app, srv.Router(), sessions)
+	…
+	if _, err := setupOrgs(app, srv.Router(), sessions, a); err != nil {`
+}
+
+// orgsCall replaces make:auth's authCall in main.go: the *auth.Auth goes
+// to setupOrgs.
+const orgsCall = `	// Accounts (anetos make:auth): registration, login with a password,
+	// Google or GitHub, two-factor authentication, account settings, email
+	// verification, password reset and API tokens.
+	a, err := setupAuth(app, srv.Router(), sessions)
+	if err != nil {
+		return nil, err
+	}
+	// Organizations (anetos make:orgs): orgs, members, teams, invitations,
+	// transfer and deletion (orgs.go).
+	if _, err := setupOrgs(app, srv.Router(), sessions, a); err != nil {
+		return nil, err
+	}
+`
+
+// orgsSetupCall is orgsCall's setupOrgs call, which make:orgs adds
+// after make:admin's setupAdmin call.
+const (
+	orgsSetupCall = `	// Organizations (anetos make:orgs): orgs, members, teams, invitations,
+	// transfer and deletion (orgs.go).
+	if _, err := setupOrgs(app, srv.Router(), sessions, a); err != nil {
+		return nil, err
+	}
+`
+)
+
+// addAdminRoles gives make:admin's rbac.New (admin.go) the app's
+// permissions and roles, with app/access's import, both or neither, and
+// reports whether admin.go has them.
+func addAdminRoles(file, mod string) (bool, error) {
+	src, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s := strings.ReplaceAll(string(src), "\r\n", "\n")
+	if strings.Contains(s, "access.Roles") {
+		return true, nil
+	}
+	imp := "\tappadmin \"" + mod + "/app/admin\""
+	if strings.Count(s, adminRoles) != 1 || strings.Count(s, imp) != 1 {
+		return false, nil
+	}
+	s = strings.Replace(s, adminRoles, adminRolesOrgs, 1)
+	s = strings.Replace(s, imp, "\t\""+mod+"/app/access\"\n"+imp, 1)
+	return true, os.WriteFile(file, []byte(s), 0o644)
+}
+
+// adminRoles is make:admin's rbac.New, and adminRolesOrgs the same with
+// the app's permissions and roles (app/access).
+const (
+	adminRoles = `	roles := []rbac.Role{{Name: "admin", Title: "Administrator", Super: true}}
+	if _, err := rbac.New(app, nil, roles...); err != nil {`
+	adminRolesOrgs = `	// The admin role, and the org roles (app/access, anetos make:orgs).
+	roles := []rbac.Role{{Name: "admin", Title: "Administrator", Super: true}}
+	if _, err := rbac.New(app, access.Permissions, append(roles, access.Roles...)...); err != nil {`
+)
+
+// orgsCallAPI is orgsCall in an API project.
+const orgsCallAPI = `	// Accounts (anetos make:auth): registration, login with API tokens
+	// (and two-factor codes), email verification, password reset and
+	// change, token management.
+	a, err := setupAuth(app, srv.Router())
+	if err != nil {
+		return nil, err
+	}
+	// Organizations (anetos make:orgs): orgs, members, teams, invitations,
+	// transfer and deletion (orgs.go).
+	if _, err := setupOrgs(app, srv.Router(), a); err != nil {
+		return nil, err
+	}
+`
+
+// schedulesNone is an anetos new project's schedules, with no tasks, and
+// schedulesPrune make:orgs' (pruneInvitations is in orgs.go).
+const (
+	schedulesNone = `func schedules(s *schedule.Scheduler) error {
+	return nil
+}`
+	schedulesPrune = `func schedules(s *schedule.Scheduler) error {
+	// Expired invitations (anetos make:orgs), deleted every night. Package
+	// orgs adds its own task, orgs:run-due, every hour: it carries out
+	// confirmed transfers and purges deleted orgs.
+	return s.Add(schedule.DailyAt("03:00"), "prune-invitations", pruneInvitations, schedule.OnOneServer())
+}`
+)
+
+// replaceIn replaces old, once, with new in file, and reports whether the
+// file has it: true also when it has done already (it contains done).
+func replaceIn(file, old, new, done string) (bool, error) {
+	src, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s := strings.ReplaceAll(string(src), "\r\n", "\n")
+	if strings.Contains(s, done) {
+		return true, nil
+	}
+	if strings.Count(s, old) != 1 {
+		return false, nil
+	}
+	return true, os.WriteFile(file, []byte(strings.Replace(s, old, new, 1)), 0o644)
+}
+
+// replaceLine replaces the line of file that is old, indented, with new
+// at the same indent, and reports whether the file has new (done).
+func replaceLine(file, old, new, done string) (bool, error) {
+	src, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if bytes.Contains(src, []byte(done)) {
+		return true, nil
+	}
+	re := regexp.MustCompile(`(?m)^([ \t]*)` + regexp.QuoteMeta(old) + `(\r?)$`)
+	if len(re.FindAllIndex(src, -1)) != 1 {
+		return false, nil
+	}
+	return true, os.WriteFile(file, re.ReplaceAll(src, []byte("${1}"+strings.ReplaceAll(new, "$", "$$")+"${2}")), 0o644)
+}
+
+// flashStatus is the layout's status message, as anetos new writes it;
+// make:orgs adds the error message's after it.
+var flashStatus = regexp.MustCompile(`(?m)^([ \t]*)if msg := view\.Flash\(ctx, "status"\); msg != "" \{\r?\n[ \t]*@ui\.Flash\(ui\.Success\) \{\r?\n[ \t]*\{ msg \}\r?\n[ \t]*\}\r?\n[ \t]*\}\r?\n`)
+
+// addErrorFlash makes the layout show "error" flash messages after the
+// "status" ones, and reports whether it does.
+func addErrorFlash(layout string) (bool, error) {
+	src, err := os.ReadFile(layout)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if bytes.Contains(src, []byte(`view.Flash(ctx, "error")`)) {
+		return true, nil
+	}
+	m := flashStatus.FindSubmatchIndex(src)
+	if m == nil || len(flashStatus.FindAllIndex(src, -1)) != 1 {
+		return false, nil
+	}
+	in := string(src[m[2]:m[3]])
+	block := in + `if msg := view.Flash(ctx, "error"); msg != "" {` + "\n" +
+		in + "\t@ui.Flash(ui.Error) {\n" +
+		in + "\t\t{ msg }\n" +
+		in + "\t}\n" +
+		in + "}\n"
+	patched := append(append(append([]byte(nil), src[:m[1]]...), block...), src[m[1]:]...)
+	return true, os.WriteFile(layout, patched, 0o644)
+}
+
+// orgsSettings is the ORGS_* block of a settings file (current is its
+// content): the defaults, commented out, but ORGS_PERSONAL=false without
+// personal orgs, and in an API project ORGS_INVITE_URL, the client's page
+// for an invitation's link.
+func orgsSettings(api, noPersonal bool, current []byte) string {
+	personal := "# ORGS_PERSONAL=true"
+	if noPersonal {
+		personal = "ORGS_PERSONAL=false"
+	}
+	invite := ""
+	if api {
+		client := "https://app.example.com"
+		if m := regexp.MustCompile(`(?m)^AUTH_CLIENT_URL=(\S+)`).FindSubmatch(current); m != nil {
+			client = strings.TrimRight(strings.Trim(string(m[1]), `"'`), "/")
+		}
+		invite = `# The client app's page for an invitation's link: the email links to it,
+# with the token after #, which it posts to /api/v1/invitations/lookup,
+# accept or decline.
+ORGS_INVITE_URL=` + client + "/invitations#{token}\n"
+	}
+	return `
+# Organizations (anetos make:orgs, package orgs). The defaults are shown:
+# an org's pages are under /orgs/<slug>/; every user has a personal org;
+# invitations last 7 days; a transfer or deletion waits for another
+# owner's approval and lapses after 7 days; a confirmed transfer happens
+# a day later; a deleted org can be restored for 30 days.
+# ORGS_STRATEGY=path
+# ORGS_PATH_PREFIX=orgs
+` + personal + `
+# ORGS_INVITE_TTL=168h
+# ORGS_CHANGE_APPROVAL=true
+# ORGS_CHANGE_TTL=168h
+# ORGS_TRANSFER_WAIT=24h
+# ORGS_DELETE_GRACE=720h
+` + invite
+}

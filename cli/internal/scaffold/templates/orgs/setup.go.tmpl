@@ -1,0 +1,113 @@
+package main
+
+import (
+	"context"
+	"strconv"
+
+	"anetos.dev/anetos"
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/db/migrate"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/session"
+	"anetos.dev/anetos/web"
+
+[[- if .RBAC]]
+	"[[.Module]]/app/access"
+[[- end]]
+	"[[.Module]]/app/models"
+	"[[.Module]]/routes"
+)
+
+// setupOrgs adds organizations (anetos make:orgs): the [[if .RBAC]]rbac and [[end]]orgs
+// tables, the app's roles (app/access[[if not .RBAC]], given to setupAdmin's rbac.New[[end]]), package orgs
+// (ORGS_* settings) with the org-owned models, the users' names and
+// addresses, and the routes of routes/orgs.go. setup calls it after
+// setup[[if .RBAC]]Auth[[else]]Admin[[end]].
+func setupOrgs(app *anetos.App, r *web.Router, [[if not .API]]sessions *session.Manager, [[end]]a *auth.Auth[*models.User]) (*orgs.Orgs, error) {
+	runner, err := anetos.Resolve[*migrate.Runner](app)
+	if err != nil {
+		return nil, err
+	}
+[[- if .RBAC]]
+	if err := runner.Add(rbac.Migrations(), orgs.Migrations()); err != nil {
+		return nil, err
+	}
+	reg, err := rbac.New(app, access.Permissions, access.Roles...)
+	if err != nil {
+		return nil, err
+	}
+[[- else]]
+	if err := runner.Add(orgs.Migrations()); err != nil {
+		return nil, err
+	}
+	// The roles: setupAdmin's rbac.New (admin.go), with access.Roles.
+	reg, err := anetos.Resolve[*rbac.Registry](app)
+	if err != nil {
+		return nil, err
+	}
+[[- end]]
+	o, err := orgs.New(app) // after rbac.New and db.Connect
+	if err != nil {
+		return nil, err
+	}
+	if err := ownedModels(reg, o); err != nil {
+		return nil, err
+	}
+	o.SetContacts(orgContact)
+	o.SetUsers(eachOrgUser) // for the orgs:personal command
+[[- if .API]]
+	// The app's own SPA logs in with a session (setupAuth made the
+	// manager).
+	sessions, err := anetos.Resolve[*session.Manager](app)
+	if err != nil {
+		return nil, err
+	}
+	routes.Orgs(r, a, sessions, o)
+[[- else]]
+	routes.Orgs(r, sessions, a, o)
+[[- end]]
+	return o, nil
+}
+
+// ownedModels declares the kinds of the orgs' resources (rbac) and lists
+// the org-owned models (package orgs): package db then filters every
+// query, write and load of theirs by the current org, and the resources
+// a user may view. make:crud --org adds to it.
+func ownedModels(reg *rbac.Registry, o *orgs.Orgs) error {
+	return nil
+}
+
+// orgContact gives package orgs a user's name and address, which package
+// auth doesn't know: invitations go to addresses, and creating an org or
+// inviting needs a verified one.
+func orgContact(ctx context.Context, id string) (orgs.Contact, error) {
+	u, err := models.Users.ByID(ctx, id)
+	if err != nil {
+		return orgs.Contact{}, err
+	}
+	return orgs.Contact{Name: u.Name, Email: u.Email, Verified: u.EmailVerifiedAt != nil}, nil
+}
+
+// pruneInvitations deletes the expired invitations: main.go's schedules
+// runs it every night.
+func pruneInvitations(ctx context.Context) error {
+	_, err := orgs.PruneInvitations(ctx)
+	return err
+}
+
+// eachOrgUser walks the users, for orgs:personal, which creates the
+// personal orgs of those who registered before the app had orgs.
+func eachOrgUser(ctx context.Context, each func(userID, name string) error) error {
+	for u, err := range db.Query[models.User](ctx).All() {
+		if err != nil {
+			return err
+		}
+		if err := each(strconv.FormatInt(u.ID, 10), i18n.T(ctx, "orgs.personal")); err != nil {
+			return err
+		}
+	}
+	return nil
+}

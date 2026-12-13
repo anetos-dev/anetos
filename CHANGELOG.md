@@ -6,9 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `anetos make:orgs` (GEN1a): organizations generated in a web or API
+  project, after `make:auth`. In the web stack, the pages of the user's
+  orgs (create, invitations, transfer offers, deleted orgs to restore)
+  and of an org's (overview, members and their roles, teams, invitations
+  by email, name, transfer and deletion, each step taking the password
+  in its own request), the invitation link's page, an org-aware nav
+  (`@mainNav`); in the api stack, the same as JSON endpoints under
+  `/api/v1` with package orgs' invitee endpoints and `openapi.json`;
+  in both, `setupOrgs` (`orgs.go`), the app's roles (`app/access`), the
+  English text, the prune job and tests calling every route of
+  `routes/orgs.go` (failing for one they don't call) and the flows end
+  to end. Personal orgs at registration (`--no-personal`: none), and
+  `ORGS_INVITE_URL` pointing at the client in an API project; managing
+  or joining orgs through the API takes a token with every ability, not
+  limited to a resource. With `make:admin`, in either order, the project
+  builds and passes its tests (after `make:admin`, its `rbac.New` gets
+  the org roles; after `make:orgs`, `make:admin` sets up no roles of its
+  own, as in any app with roles). Guide "Generate organizations".
+- `make:auth` writes `app/handlers/accounts.go`, the account hooks
+  (GEN1a): `HomeURL` (where logging in leads), `userCreated` (in the
+  transaction that creates a user: registration, a first social login)
+  and `deletingUser` (first in the one that deletes an account; its
+  `accountKept` error goes back to the settings page), doing nothing
+  until the app or `make:orgs` fills them in. In a project whose
+  `make:auth` is from before v0.9, `make:orgs` writes the file and prints
+  where to call the hooks (and the home URL's redirects in
+  `auth_test.go`); until those edits, `orgs_flows_test.go` fails.
+
 ### Changed
 - `plugins/postmark` works with Anetos v0.9 too (`Requires`:
   `>= v0.2.0, < v0.10.0`) (after v0.8.0).
+- `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs`
+  (GEN1a).
 
 ## [0.8.0] - 2026-12-13
 

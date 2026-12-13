@@ -1,0 +1,51 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+
+	"[[.Module]]/app/models"
+)
+
+// The account hooks (anetos make:auth), filled in by anetos make:orgs:
+// what else happens when a user is created or an account deleted, and
+// where logging in leads.
+
+// HomeURL is where logging in and registering lead (setupAuth's
+// default), unless AUTH_HOME_URL names another page: the user's last org,
+// else their personal org, else their orgs page (Orgs.Enter).
+const HomeURL = "/orgs/enter"
+
+// userCreated runs in the transaction that creates a user, at
+// registration and at a first login with Google or GitHub: an error
+// undoes the user. It creates the user's personal org (none with
+// ORGS_PERSONAL=false).
+func userCreated(ctx context.Context, u *models.User) error {
+	_, err := orgs.CreatePersonal(ctx, u.AuthID(), i18n.T(ctx, "orgs.personal"))
+	return err
+}
+
+// deletingUser runs in the transaction that deletes an account, before
+// the user's row goes: an error keeps the account, and an accountKept
+// error goes back to the settings page with its message.
+// orgs.RemoveUser takes the user out of every org (their roles with it),
+// deletes their personal org and the orgs where they are alone, and
+// refuses while they are the last owner of an org with other members.
+func deletingUser(ctx context.Context, u *models.User) error {
+	err := orgs.RemoveUser(ctx, u.AuthID())
+	if errors.Is(err, orgs.ErrLastOwner) {
+		return &accountKept{message: i18n.T(ctx, "orgs.errors.last_owner_account")}
+	}
+	return err
+}
+
+// accountKept is why an account can't be deleted yet, for its owner.
+type accountKept struct {
+	message string
+}
+
+// Error returns the message.
+func (e *accountKept) Error() string { return e.message }

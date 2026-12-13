@@ -18,6 +18,7 @@
 //	make:agent <Name>         add an AI agent
 //	make:crud <Model> <fields>  add a model with pages to list, show, create, edit and delete it
 //	make:auth                 add accounts: registration, login, verification, reset, API tokens
+//	make:orgs                 add organizations: members, teams, invitations, transfer (after make:auth)
 //	make:admin                add the admin interface (after make:auth)
 //	make:admin-resource <Model>  add a model to the admin
 //	generate [--check] [packages]  generate typed columns for models (default ./...), and TypeScript types
@@ -78,6 +79,7 @@ Commands:
   make:agent <Name>         add an AI agent to app/agents
   make:crud <Model> <field:type>...  add a model, its table, and pages to list, show, create, edit and delete it
   make:auth                 add accounts: registration, login, email verification, password reset, API tokens
+  make:orgs                 add organizations: members, teams, invitations, transfer and deletion (after make:auth)
   make:admin                add the admin interface at /admin (after make:auth)
   make:admin-resource <Model>  add a model to the admin (app/admin)
   generate [--check] [packages]  generate typed columns for models (default ./...), and TypeScript types
@@ -151,6 +153,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		return makeAuth(ctx, args[1:], stdout, stderr)
+	case "make:orgs":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return makeOrgs(ctx, args[1:], stdout, stderr)
 	case "make:crud":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -220,7 +226,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 var commandNames = []string{
 	"new", "dev", "build", "generate", "add", "remove", "check", "doctor", "docs", "version", "help",
 	"make:handler", "make:model", "make:migration", "make:middleware", "make:agent",
-	"make:crud", "make:auth", "make:admin", "make:admin-resource",
+	"make:crud", "make:auth", "make:orgs", "make:admin", "make:admin-resource",
 	"css:build", "css:use", "vite:install", "key:generate", "locale:add", "agent:install", "agent:update", "model:list", "mcp", "security:check",
 }
 

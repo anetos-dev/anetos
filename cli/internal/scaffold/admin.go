@@ -66,6 +66,14 @@ const adminCall = `	// Accounts (anetos make:auth): registration, login with a p
 	}
 `
 
+// adminSetupCall is adminCall's setupAdmin call, which make:admin adds
+// after make:orgs' calls.
+const adminSetupCall = `	// The admin interface (anetos make:admin) at ADMIN_PATH (/admin).
+	if err := setupAdmin(app, srv.Router(), sessions, a); err != nil {
+		return nil, err
+	}
+`
+
 // adminSettings are the admin's settings.
 const adminSettings = `
 # The admin interface (anetos make:admin): its path (default /admin), or
@@ -226,6 +234,14 @@ func MakeAdmin(root string) (AdminResult, error) {
 	case err == nil && bytes.Count(src, []byte(authCall)) == 1:
 		if err := os.WriteFile(main, bytes.Replace(src, []byte(authCall), []byte(adminCall), 1), 0o644); err != nil {
 			_ = os.WriteFile(main, src, 0o644) // it may be half written
+			return undo(err)
+		}
+		res.Wired = true
+	case err == nil && bytes.Count(src, []byte(orgsCall)) == 1:
+		// After make:orgs, which keeps the *auth.Auth: setupAdmin after
+		// setupOrgs.
+		if err := os.WriteFile(main, bytes.Replace(src, []byte(orgsCall), []byte(orgsCall+adminSetupCall), 1), 0o644); err != nil {
+			_ = os.WriteFile(main, src, 0o644)
 			return undo(err)
 		}
 		res.Wired = true

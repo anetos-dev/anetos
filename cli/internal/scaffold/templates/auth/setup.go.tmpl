@@ -25,9 +25,9 @@ func setupAuth(app *anetos.App, r *web.Router, sessions *session.Manager) (*auth
 	if err := runner.Add(auth.Migrations(), social.Migrations()); err != nil {
 		return nil, err
 	}
-	// Logging in leads to the dashboard, unless AUTH_HOME_URL names
-	// another page (or this default changes).
-	a, err := auth.New(app, models.Users, auth.WithDefaultHomeURL("/dashboard"))
+	// Logging in leads to handlers.HomeURL (accounts.go), unless
+	// AUTH_HOME_URL names another page.
+	a, err := auth.New(app, models.Users, auth.WithDefaultHomeURL(handlers.HomeURL))
 	if err != nil {
 		return nil, err
 	}

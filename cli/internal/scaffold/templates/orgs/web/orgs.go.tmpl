@@ -1,0 +1,289 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/models"
+	"[[.Module]]/views"
+)
+
+// Orgs serves the pages outside any org (anetos make:orgs): the user's
+// orgs, a new org, their transfer offers and the orgs they may restore;
+// and an org's overview.
+type Orgs struct {
+	Auth *auth.Auth[*models.User]
+}
+
+// Index lists the user's orgs, with the invitations to their verified
+// address, the transfers offered to them and the deleted orgs they own.
+func (Orgs) Index(c *web.Ctx) error {
+	id, err := auth.CurrentID(c)
+	if err != nil {
+		return err
+	}
+	var home views.OrgsHome
+	if home.Orgs, err = orgs.Of(c, id); err != nil {
+		return err
+	}
+	if home.Invitations, err = orgs.InvitationsFor(c, id); err != nil {
+		return err
+	}
+	if home.Offers, err = orgs.TransfersFor(c, id); err != nil {
+		return err
+	}
+	if home.Deleted, err = orgs.DeletedOrgs(c, id); err != nil {
+		return err
+	}
+	return c.Render(http.StatusOK, views.OrgsPage(home))
+}
+
+// Enter is where logging in leads (HomeURL): the last org the user was
+// in during this session, else their personal org, else their orgs page.
+func (Orgs) Enter(c *web.Ctx) error {
+	id, err := auth.CurrentID(c)
+	if err != nil {
+		return err
+	}
+	mine, err := orgs.Of(c, id)
+	if err != nil {
+		return err
+	}
+	var to *orgs.Org
+	last := orgs.Last(c)
+	for i := range mine {
+		if mine[i].Slug == last || to == nil && mine[i].IsPersonal() {
+			to = &mine[i]
+		}
+	}
+	if to == nil {
+		return c.Redirect(http.StatusSeeOther, web.MustURL(c, "orgs.index"))
+	}
+	url, err := orgs.URL(c, to, "orgs.home") // a link into an org from outside it
+	if err != nil {
+		return err
+	}
+	return c.Redirect(http.StatusSeeOther, url)
+}
+
+// NewOrg is the form of a new org: its slug, in its URLs for good, and
+// its name, which can change.
+type NewOrg struct {
+	Slug string `json:"slug" label:"orgs.labels.slug" validate:"required|max:40"`
+	Name string `json:"name" label:"orgs.labels.name" validate:"required|max:100"`
+}
+
+// Create creates an org, the user its owner, and goes to it. An app that
+// limits or charges for orgs checks that first.
+func (Orgs) Create(c *web.Ctx, in NewOrg) (web.Responder, error) {
+	org, err := orgs.Create(c, in.Slug, in.Name)
+	if err != nil {
+		return nil, orgFormError(c, err) // the slug taken, the address not verified…
+	}
+	url, err := orgs.URL(c, org, "orgs.home")
+	if err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.created", "org", org.Name))
+	return web.Redirect(url), nil
+}
+
+// Overview is an org's first page: its name, the user's role and the
+// org's pages.
+func (Orgs) Overview(c *web.Ctx) error {
+	org, err := currentOrg(c)
+	if err != nil {
+		return err
+	}
+	return c.Render(http.StatusOK, views.OrgOverviewPage(*org))
+}
+
+// OfferID is a transfer offered to the user, by its ID.
+type OfferID struct {
+	ID int64 `path:"id"`
+}
+
+// offerTo returns the transfer with the ID offered to the user, or
+// db.ErrNotFound.
+func offerTo(c *web.Ctx, id int64) (*orgs.Offer, error) {
+	uid, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	offers, err := orgs.TransfersFor(c, uid)
+	if err != nil {
+		return nil, err
+	}
+	for i := range offers {
+		if offers[i].Change.ID == id {
+			return &offers[i], nil
+		}
+	}
+	return nil, db.ErrNotFound
+}
+
+// AcceptOffer accepts a transfer: its ID and the user's password.
+type AcceptOffer struct {
+	ID int64 `path:"id"`
+	Proof
+}
+
+// AcceptTransfer accepts a transfer offered to the user: the owner who
+// started it then confirms it, and it happens after the waiting period.
+func (h Orgs) AcceptTransfer(c *web.Ctx, in AcceptOffer) (web.Responder, error) {
+	o, err := offerTo(c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := prove(c, h.Auth, in.Proof); err != nil {
+		return nil, err
+	}
+	if _, err := orgs.AcceptTransfer(c, &o.Org); err != nil {
+		return nil, orgFormError(c, err)
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.transfer_accepted", "org", o.Org.Name))
+	return web.RedirectRoute("orgs.index"), nil
+}
+
+// CancelOffer declines a transfer offered to the user.
+func (Orgs) CancelOffer(c *web.Ctx, in OfferID) (web.Responder, error) {
+	o, err := offerTo(c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := orgs.CancelChange(c, &o.Org); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.change_canceled"))
+	return web.RedirectRoute("orgs.index"), nil
+}
+
+// OrgID is an org by its ID.
+type OrgID struct {
+	ID int64 `path:"id"`
+}
+
+// Restore brings back a deleted org the user owns, within the grace
+// period.
+func (Orgs) Restore(c *web.Ctx, in OrgID) (web.Responder, error) {
+	uid, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	deleted, err := orgs.DeletedOrgs(c, uid)
+	if err != nil {
+		return nil, err
+	}
+	for i := range deleted {
+		if deleted[i].ID == in.ID {
+			if err := orgs.Restore(c, &deleted[i]); err != nil {
+				return nil, err
+			}
+			c.Session().Flash("status", i18n.T(c, "orgs.status.restored", "org", deleted[i].Name))
+			return web.RedirectRoute("orgs.index"), nil
+		}
+	}
+	return nil, db.ErrNotFound
+}
+
+// Invitations serves an invitation's link, and the invitations to the
+// user's verified address on their orgs page.
+type Invitations struct {
+	Auth *auth.Auth[*models.User]
+}
+
+// LinkPage is the page an invitation's email links to (ORGS_INVITE_URL,
+// /invitations#<token>): its script posts the token, which browsers don't
+// send in the URL after #, so it stays out of access logs and referrers.
+func (Invitations) LinkPage(c *web.Ctx) error {
+	return c.Render(http.StatusOK, views.InvitationLinkPage())
+}
+
+// InvitationToken is an invitation's token, from its link.
+type InvitationToken struct {
+	Token string `json:"token" validate:"required|max:100"`
+}
+
+// Open shows the invitation: the org, who invited, and what it gives,
+// with the buttons to accept (logged in) and decline.
+func (Invitations) Open(c *web.Ctx, in InvitationToken) (web.Responder, error) {
+	inv, err := orgs.LookupInvitation(c, in.Token)
+	if errors.Is(err, orgs.ErrInvitationInvalid) {
+		return web.Render(views.InvitationGone()), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, err = auth.CurrentID(c)
+	loggedIn := err == nil
+	return web.Render(views.InvitationPage(*inv, in.Token, loggedIn)), nil
+}
+
+// AcceptLink accepts the invitation of the link: the logged-in user's
+// verified address must be the invited one.
+func (Invitations) AcceptLink(c *web.Ctx, in InvitationToken) (web.Responder, error) {
+	org, err := orgs.AcceptInvitation(c, in.Token)
+	return joinedOrg(c, org, err)
+}
+
+// DeclineLink declines the invitation of the link: the link is enough.
+func (Invitations) DeclineLink(c *web.Ctx, in InvitationToken) (web.Responder, error) {
+	if err := orgs.DeclineInvitation(c, in.Token); err != nil && !errors.Is(err, orgs.ErrInvitationInvalid) {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.invitation_declined"))
+	return web.RedirectRoute("home"), nil
+}
+
+// InvitationID is an invitation, by its ID.
+type InvitationID struct {
+	ID int64 `path:"id"`
+}
+
+// Accept accepts an invitation to the user's verified address, from
+// their orgs page.
+func (Invitations) Accept(c *web.Ctx, in InvitationID) (web.Responder, error) {
+	org, err := orgs.AcceptInvitationByID(c, in.ID)
+	return joinedOrg(c, org, err)
+}
+
+// Decline declines an invitation to the user's verified address.
+func (Invitations) Decline(c *web.Ctx, in InvitationID) (web.Responder, error) {
+	if err := orgs.DeclineInvitationByID(c, in.ID); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.invitation_declined"))
+	return web.RedirectRoute("orgs.index"), nil
+}
+
+// joinedOrg goes to the org the user joined, or back to their orgs with
+// why they couldn't.
+func joinedOrg(c *web.Ctx, org *orgs.Org, err error) (web.Responder, error) {
+	var key string
+	switch {
+	case errors.Is(err, orgs.ErrInvitationInvalid):
+		key = "orgs.errors.invitation_invalid"
+	case errors.Is(err, orgs.ErrWrongEmail):
+		key = "orgs.errors.wrong_email"
+	case errors.Is(err, orgs.ErrEmailNotVerified):
+		key = "orgs.errors.verify_email"
+	case err != nil:
+		return nil, err
+	}
+	if key != "" {
+		c.Session().Flash("error", i18n.T(c, key))
+		return web.RedirectRoute("orgs.index"), nil
+	}
+	url, err := orgs.URL(c, org, "orgs.home")
+	if err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.joined", "org", org.Name))
+	return web.Redirect(url), nil
+}

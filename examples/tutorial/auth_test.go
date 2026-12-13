@@ -14,6 +14,7 @@ import (
 	"anetos.dev/anetos/auth"
 	"anetos.dev/anetos/db"
 
+	"tracker/app/handlers"
 	"tracker/app/mailers"
 	"tracker/app/models"
 )
@@ -29,7 +30,7 @@ func authRegister(t *testing.T) *anetostest.App {
 	app.PostForm("/register", url.Values{
 		"name": {"Ada"}, "email": {"Ada@Example.com"},
 		"password": {"correct horse"}, "password_confirmation": {"correct horse"},
-	}).AssertRedirect("/dashboard")
+	}).AssertRedirect(handlers.HomeURL)
 	return app
 }
 
@@ -87,7 +88,7 @@ func TestRegisterValidation(t *testing.T) {
 	app.PostForm("/register", url.Values{
 		"name": {"  Grace \r\nBcc: x@example.com "}, "email": {"grace@example.com"},
 		"password": {"correct horse"}, "password_confirmation": {"correct horse"},
-	}).AssertRedirect("/dashboard")
+	}).AssertRedirect(handlers.HomeURL)
 	anetostest.AssertDatabaseHas[models.User](app, models.UserCols.Name.Eq("Grace Bcc: x@example.com"))
 }
 
@@ -98,7 +99,7 @@ func TestLoginAndLogout(t *testing.T) {
 
 	app.Get("/login").AssertOK()
 	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"wrong"}}).AssertValidationErrors("email")
-	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse"}}).AssertRedirect("/dashboard")
+	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse"}}).AssertRedirect("/dashboard") // the page asked for
 	app.Get("/dashboard").AssertOK()
 }
 
@@ -137,7 +138,7 @@ func TestTwoFactor(t *testing.T) {
 	app.Get("/dashboard").AssertRedirect("/login") // not yet
 	app.Get("/two-factor-challenge").AssertOK()
 	app.PostForm("/two-factor-challenge", url.Values{"code": {"000000"}}).AssertValidationErrors("code")
-	app.PostForm("/two-factor-challenge", url.Values{"code": {recovery[0][1]}}).AssertRedirect("/dashboard")
+	app.PostForm("/two-factor-challenge", url.Values{"code": {recovery[0][1]}}).AssertRedirect("/dashboard") // the page asked for
 	app.PostForm("/logout", nil)
 	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse"}})
 	app.PostForm("/two-factor-challenge", url.Values{"code": {recovery[0][1]}}).AssertValidationErrors("code") // used
@@ -160,7 +161,7 @@ func TestSettings(t *testing.T) {
 	app.Get("/dashboard").AssertOK() // this session stays logged in
 	app.PostForm("/logout", nil)
 	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse"}}).AssertValidationErrors("email")
-	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"new password"}}).AssertRedirect("/dashboard")
+	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"new password"}}).AssertRedirect(handlers.HomeURL)
 
 	app.PostForm("/settings/preferences", url.Values{"locale": {"xx"}, "time_zone": {"Asia/Dhaka"}}).AssertValidationErrors("locale")
 	app.PostForm("/settings/preferences", url.Values{"locale": {"en"}, "time_zone": {"Mars/Base"}}).AssertValidationErrors("time_zone")
@@ -231,7 +232,7 @@ func TestRevertEmailChange(t *testing.T) {
 	app.Get(link)
 	app.PostForm("/reset-password", url.Values{"token": {rq.Get("token")}, "password": {"brand new pass"}, "password_confirmation": {"brand new pass"}}).
 		AssertRedirect("/login")
-	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"brand new pass"}}).AssertRedirect("/dashboard")
+	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"brand new pass"}}).AssertRedirect("/dashboard") // the page asked for
 	// Once done, the link has nothing to undo.
 	app.PostForm("/settings/email/revert", url.Values{"token": {q.Get("token")}}).AssertStatus(http.StatusBadRequest)
 }
@@ -279,7 +280,7 @@ func TestPasswordReset(t *testing.T) {
 	// The link proved the address, never verified before, is hers.
 	anetostest.AssertDatabaseHas[models.User](app, models.UserCols.Email.Eq("ada@example.com"), models.UserCols.EmailVerifiedAt.NotNull())
 
-	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"new password"}}).AssertRedirect("/dashboard")
+	app.PostForm("/login", url.Values{"email": {"ada@example.com"}, "password": {"new password"}}).AssertRedirect(handlers.HomeURL)
 }
 
 // A new password logs out other browsers and revokes the API tokens.
@@ -342,12 +343,12 @@ func TestSocialLogin(t *testing.T) {
 	app := anetostest.New(t, setup, anetostest.FakeSocial())
 	app.Get("/login").AssertSee("Log in with Google", "Log in with GitHub")
 	grace := anetostest.SocialAccount{ID: "g-1", Email: "Grace@Example.com", EmailVerified: true, Name: "Grace"}
-	app.SocialLogin("/auth/google/redirect", grace).AssertRedirect("/dashboard")
+	app.SocialLogin("/auth/google/redirect", grace).AssertRedirect(handlers.HomeURL)
 	app.Get("/dashboard").AssertSee("Hello, Grace").AssertDontSee("Please verify")
 	app.PostForm("/logout", nil)
 
 	// The same account again: the same user.
-	app.SocialLogin("/auth/google/redirect", grace).AssertRedirect("/dashboard")
+	app.SocialLogin("/auth/google/redirect", grace).AssertRedirect(handlers.HomeURL)
 	anetostest.AssertDatabaseCount[models.User](app, 1)
 	anetostest.AssertDatabaseHas[models.User](app, models.UserCols.Email.Eq("grace@example.com"))
 }
@@ -360,7 +361,7 @@ func TestSocialLoginFindsVerifiedAccounts(t *testing.T) {
 	app.PostForm("/register", url.Values{
 		"name": {"Ada"}, "email": {"ada@example.com"},
 		"password": {"correct horse"}, "password_confirmation": {"correct horse"},
-	}).AssertRedirect("/dashboard")
+	}).AssertRedirect(handlers.HomeURL)
 	app.PostForm("/logout", nil)
 	ada := anetostest.SocialAccount{ID: "42", Email: "ada@example.com", EmailVerified: true, Name: "Ada L."}
 
@@ -373,7 +374,7 @@ func TestSocialLoginFindsVerifiedAccounts(t *testing.T) {
 
 	// Verified here: the account is found, and linked.
 	app.Get(authLink(t, anetostest.Mailables[mailers.VerifyEmail](app)[0].URL)) // logs nobody in
-	app.SocialLogin("/auth/github/redirect", ada).AssertRedirect("/dashboard")
+	app.SocialLogin("/auth/github/redirect", ada).AssertRedirect(handlers.HomeURL)
 	app.Get("/dashboard").AssertSee("Hello, Ada")
 	app.PostForm("/logout", nil)
 	anetostest.AssertDatabaseCount[models.User](app, 1)

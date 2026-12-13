@@ -1,0 +1,30 @@
+// Package access declares who may do what in an org (package auth/rbac):
+// the app's permissions and roles (anetos make:orgs). Package orgs adds
+// its own: the org's owners and admins (orgs.OwnerRole, orgs.AdminRole)
+// hold every permission in it, these included. make:crud --org adds each
+// resource kind's permissions and roles.
+package access
+
+import (
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/orgs"
+)
+
+// Permissions are the app's, for rbac.New.
+var Permissions = []rbac.Permission{
+	orgs.InviteMembers,
+}
+
+// Member is the org role of its members who are neither owners nor
+// admins: it holds what every member may do in the org.
+const Member = "member"
+
+// Roles are the app's roles. In says where each may be given: on an org
+// (orgs.Kind), or on a resource of a kind.
+var Roles = []rbac.Role{
+	{Name: Member, Title: "Member", Permissions: []rbac.Permission{}, In: []string{orgs.Kind}},
+}
+
+// OrgRoles are the roles the members page gives on the org, from most to
+// least.
+var OrgRoles = []string{orgs.OwnerRole, orgs.AdminRole, Member}

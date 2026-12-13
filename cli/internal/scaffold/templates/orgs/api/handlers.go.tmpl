@@ -1,0 +1,868 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/validate"
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+)
+
+// OrgsAPI serves the API's organizations (anetos make:orgs): the user's
+// orgs, transfer offers and deleted orgs outside any org; in one
+// (/api/v1/orgs/{org}/…), its members, invitations, teams, name,
+// transfer and deletion. The invitee's endpoints (an invitation's lookup,
+// acceptance and refusal, the user's invitations) are package orgs'
+// (o.InvitationRoutes). Each step of a transfer or deletion takes the
+// password (and the two-factor code) in its body.
+type OrgsAPI struct {
+	Auth *auth.Auth[*models.User]
+}
+
+// OrgResponse is how the API shows an org.
+type OrgResponse struct {
+	ID       int64      `json:"id"`
+	Slug     string     `json:"slug"`
+	Name     string     `json:"name"`
+	Personal bool       `json:"personal"`
+	PurgeAt  *time.Time `json:"purge_at,omitempty"` // a deleted org's end
+}
+
+func orgResponse(o *orgs.Org) OrgResponse {
+	return OrgResponse{ID: o.ID, Slug: o.Slug, Name: o.Name, Personal: o.IsPersonal(), PurgeAt: o.PurgeAt}
+}
+
+func orgResponses(list []orgs.Org) []OrgResponse {
+	out := make([]OrgResponse, 0, len(list))
+	for i := range list {
+		out = append(out, orgResponse(&list[i]))
+	}
+	return out
+}
+
+// OrgProof is what a dangerous step asks for: the password, and the
+// two-factor code for users who have it on. Making, unmaking, inviting or
+// removing an owner takes it too.
+type OrgProof struct {
+	Password string `json:"password,omitempty"`
+	Code     string `json:"code,omitempty"`
+}
+
+// prove checks the user's password (and code) in this request: package
+// orgs refuses a step of a transfer or a deletion, and making or removing
+// another owner, without it (auth.ErrNotReauthenticated). A wrong
+// password or code answers 422 on its field.
+func (h OrgsAPI) prove(c *web.Ctx, p OrgProof) error {
+	err := h.Auth.Reauthenticate(c, p.Password, p.Code)
+	switch {
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		return validate.Fail("password", i18n.T(c, "orgs.errors.password"))
+	case errors.Is(err, auth.ErrTwoFactorRequired), errors.Is(err, auth.ErrInvalidCode):
+		return validate.Fail("code", i18n.T(c, "orgs.errors.code"))
+	}
+	return err
+}
+
+// orgFormErrors are the errors of package orgs that answer 422 on a
+// field, with their message's key; any other keeps its status.
+var orgFormErrors = []struct {
+	err   error
+	field string
+	key   string
+}{
+	{orgs.ErrInvalidSlug, "slug", "orgs.errors.invalid_slug"},
+	{orgs.ErrSlugTaken, "slug", "orgs.errors.slug_taken"},
+	{orgs.ErrInvalidName, "name", "orgs.errors.invalid_name"},
+	{orgs.ErrSlugMismatch, "slug", "orgs.errors.slug_mismatch"},
+	{orgs.ErrEmailNotVerified, "email", "orgs.errors.verify_email"},
+	{orgs.ErrInvalidEmail, "email", "orgs.errors.invalid_email"},
+	{orgs.ErrLastOwner, "role", "orgs.errors.last_owner"},
+	{orgs.ErrTeamOwner, "role", "orgs.errors.team_owner"},
+	{orgs.ErrPersonalOrg, "slug", "orgs.errors.personal"},
+	{orgs.ErrChangePending, "slug", "orgs.errors.change_pending"},
+	{orgs.ErrOwnersChanged, "slug", "orgs.errors.owners_changed"},
+	{rbac.ErrGroupExists, "name", "orgs.errors.team_taken"},
+	{auth.ErrNotReauthenticated, "password", "orgs.errors.password"},
+}
+
+// orgFormError turns err into a 422 on a field when it is one of
+// orgFormErrors.
+func orgFormError(ctx context.Context, err error) error {
+	for _, f := range orgFormErrors {
+		if errors.Is(err, f.err) {
+			return validate.Fail(f.field, i18n.T(ctx, f.key))
+		}
+	}
+	return err
+}
+
+// errNotInOrg is a route of an org's without one: a bug in routes/orgs.go.
+var errNotInOrg = errors.New("handlers: the route isn't in o.Group")
+
+// currentOrg returns the request's org, which o.Group found from the
+// path.
+func currentOrg(ctx context.Context) (*orgs.Org, error) {
+	org, ok := orgs.Current(ctx)
+	if !ok {
+		return nil, errNotInOrg
+	}
+	return org, nil
+}
+
+// orgUsers loads the users with the IDs, for their names.
+func orgUsers(ctx context.Context, ids []string) (map[string]models.User, error) {
+	nums := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if n, err := strconv.ParseInt(id, 10, 64); err == nil {
+			nums = append(nums, n)
+		}
+	}
+	users := map[string]models.User{}
+	if len(nums) == 0 {
+		return users, nil
+	}
+	rows, err := db.Query[models.User](ctx).Where(models.UserCols.ID.In(nums...)).Get()
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range rows {
+		users[strconv.FormatInt(u.ID, 10)] = u
+	}
+	return users, nil
+}
+
+// Index lists the user's orgs.
+func (OrgsAPI) Index(c *web.Ctx, _ struct{}) ([]OrgResponse, error) {
+	id, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	list, err := orgs.Of(c, id)
+	if err != nil {
+		return nil, err
+	}
+	return orgResponses(list), nil
+}
+
+// NewOrgInput is a new org: its slug, in its URLs for good, and its name,
+// which can change.
+type NewOrgInput struct {
+	Slug string `json:"slug" label:"orgs.labels.slug" validate:"required|max:40"`
+	Name string `json:"name" label:"orgs.labels.name" validate:"required|max:100"`
+}
+
+// Create creates an org, the user its owner. An app that limits or
+// charges for orgs checks that first.
+func (OrgsAPI) Create(c *web.Ctx, in NewOrgInput) (OrgResponse, error) {
+	org, err := orgs.Create(c, in.Slug, in.Name)
+	if err != nil {
+		return OrgResponse{}, orgFormError(c, err)
+	}
+	return orgResponse(org), nil
+}
+
+// Show shows the org.
+func (OrgsAPI) Show(c *web.Ctx, _ struct{}) (OrgResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return OrgResponse{}, err
+	}
+	return orgResponse(org), nil
+}
+
+// OrgNameInput is the org's new name; its slug never changes.
+type OrgNameInput struct {
+	Name string `json:"name" label:"orgs.labels.name" validate:"required|max:100"`
+}
+
+// Rename renames the org.
+func (OrgsAPI) Rename(c *web.Ctx, in OrgNameInput) (OrgResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return OrgResponse{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.Manage); err != nil {
+		return OrgResponse{}, err
+	}
+	if err := orgs.Rename(c, org, in.Name); err != nil {
+		return OrgResponse{}, orgFormError(c, err)
+	}
+	org.Name = strings.TrimSpace(in.Name)
+	return orgResponse(org), nil
+}
+
+// MemberResponse is a member of the org: their name, their role on the
+// org ("" for a member with roles only on its resources) and when they
+// joined.
+type MemberResponse struct {
+	UserID   string    `json:"user_id"`
+	Name     string    `json:"name"`
+	Role     string    `json:"role"`
+	JoinedAt time.Time `json:"joined_at"`
+}
+
+// Members lists the org's members.
+func (OrgsAPI) Members(c *web.Ctx, _ struct{}) ([]MemberResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	members, err := orgs.Members(c, org)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+	users, err := orgUsers(c, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MemberResponse, 0, len(members))
+	for _, m := range members {
+		out = append(out, MemberResponse{UserID: m.UserID, Name: users[m.UserID].Name, Role: orgRole(m.Roles), JoinedAt: m.JoinedAt})
+	}
+	return out, nil
+}
+
+// orgRole is the highest of the app's org roles in roles ("" for none).
+func orgRole(roles []string) string {
+	for _, r := range access.OrgRoles {
+		if slices.Contains(roles, r) {
+			return r
+		}
+	}
+	return ""
+}
+
+// MemberRoleInput makes role a member's only role on the org; making
+// someone an owner, or taking the role from one, takes the password too.
+type MemberRoleInput struct {
+	User string `path:"user"`
+	Role string `json:"role" validate:"required|in:org-owner,org-admin,member"`
+	OrgProof
+}
+
+// SetRole makes the member's role on the org Role. Only owners make or
+// unmake owners (rbac.AuthorizeRole, rbac.AuthorizeRolesOf); the org
+// keeps an owner (orgs.ErrLastOwner).
+func (h OrgsAPI) SetRole(c *web.Ctx, in MemberRoleInput) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.ManageMembers); err != nil {
+		return web.Empty{}, err
+	}
+	if err := rbac.AuthorizeRole(c, org.Scope(), in.Role); err != nil {
+		return web.Empty{}, err
+	}
+	if err := rbac.AuthorizeRolesOf(c, org.Scope(), in.User); err != nil {
+		return web.Empty{}, err
+	}
+	if ok, err := orgs.IsMember(c, org, in.User); err != nil || !ok {
+		return web.Empty{}, notOrgMember(err)
+	}
+	if in.Password != "" {
+		if err := h.prove(c, in.OrgProof); err != nil {
+			return web.Empty{}, err
+		}
+	}
+	return web.Empty{}, orgFormError(c, orgs.Sync(c, org, in.User, org.Scope(), in.Role))
+}
+
+// MemberInput names a member; removing an owner takes the password.
+type MemberInput struct {
+	User string `path:"user"`
+	OrgProof
+}
+
+// RemoveMember takes a member out of the org: every role and team in it,
+// and their API tokens limited to its resources.
+func (h OrgsAPI) RemoveMember(c *web.Ctx, in MemberInput) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.ManageMembers); err != nil {
+		return web.Empty{}, err
+	}
+	if err := rbac.AuthorizeRolesOf(c, org.Scope(), in.User); err != nil {
+		return web.Empty{}, err
+	}
+	if in.Password != "" {
+		if err := h.prove(c, in.OrgProof); err != nil {
+			return web.Empty{}, err
+		}
+	}
+	return web.Empty{}, orgFormError(c, orgs.RemoveMember(c, org, in.User))
+}
+
+// Leave takes the user out of the org; its last owner can't leave, nor
+// anyone their personal org.
+func (OrgsAPI) Leave(c *web.Ctx, _ struct{}) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	me, err := auth.CurrentID(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	err = orgs.RemoveMember(c, org, me)
+	if errors.Is(err, orgs.ErrLastOwner) || errors.Is(err, orgs.ErrPersonalOrg) {
+		return web.Empty{}, validate.Fail("org", i18n.T(c, "orgs.errors.cant_leave"))
+	}
+	return web.Empty{}, err
+}
+
+// notOrgMember is a user who isn't the org's: not found.
+func notOrgMember(err error) error {
+	if err != nil {
+		return err
+	}
+	return orgs.ErrNotMember
+}
+
+// InvitationResponse is a pending invitation into the org: what it gives
+// is Roles on Scope (the org's, or one of its resources'), or TeamID.
+type InvitationResponse struct {
+	ID        int64     `json:"id"`
+	Email     string    `json:"email"`
+	Scope     string    `json:"scope,omitempty"`
+	Roles     []string  `json:"roles,omitempty"`
+	TeamID    *int64    `json:"team_id,omitempty"`
+	InvitedBy string    `json:"invited_by"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func invitationResponse(inv *orgs.Invitation) InvitationResponse {
+	return InvitationResponse{ID: inv.ID, Email: inv.Email, Scope: inv.Scope, Roles: inv.Roles, TeamID: inv.TeamID, InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt}
+}
+
+// Invitations lists the org's pending invitations, to those who may
+// invite.
+func (OrgsAPI) Invitations(c *web.Ctx, _ struct{}) ([]InvitationResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.InviteMembers); err != nil {
+		return nil, err
+	}
+	list, err := orgs.Invitations(c, org)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InvitationResponse, 0, len(list))
+	for i := range list {
+		out = append(out, invitationResponse(&list[i]))
+	}
+	return out, nil
+}
+
+// InviteInput invites someone into the org with a role on it (Role), or
+// into a team (TeamID): one of the two. Inviting an owner takes the
+// password.
+type InviteInput struct {
+	Email  string `json:"email" label:"orgs.labels.email" validate:"required|email|max:255"`
+	Role   string `json:"role,omitempty" validate:"in:org-owner,org-admin,member"`
+	TeamID int64  `json:"team_id,omitempty"`
+	OrgProof
+}
+
+// Invite invites someone into the org. orgs.Invite checks that the user
+// may invite and give what it gives, and emails the link, queued.
+func (h OrgsAPI) Invite(c *web.Ctx, in InviteInput) (InvitationResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return InvitationResponse{}, err
+	}
+	var target orgs.Target // roles on the org, or a team: not both
+	switch {
+	case in.Role != "" && in.TeamID == 0:
+		target.Scope, target.Roles = org.Scope(), []string{in.Role}
+	case in.Role == "" && in.TeamID != 0:
+		target.TeamID = in.TeamID // another org's team: not found
+	default:
+		return InvitationResponse{}, validate.Fail("role", i18n.T(c, "orgs.errors.target"))
+	}
+	if in.Password != "" {
+		if err := h.prove(c, in.OrgProof); err != nil {
+			return InvitationResponse{}, err
+		}
+	}
+	inv, err := orgs.Invite(c, org, in.Email, target)
+	if err != nil {
+		return InvitationResponse{}, orgFormError(c, err)
+	}
+	return invitationResponse(inv), nil
+}
+
+// InvitationIDInput is one of the org's invitations, by its ID.
+type InvitationIDInput struct {
+	ID int64 `path:"id"`
+}
+
+// Resend sends an invitation again, with a new link.
+func (OrgsAPI) Resend(c *web.Ctx, in InvitationIDInput) (InvitationResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return InvitationResponse{}, err
+	}
+	inv, err := orgs.ResendInvitation(c, org, in.ID)
+	if err != nil {
+		return InvitationResponse{}, err
+	}
+	return invitationResponse(inv), nil
+}
+
+// Revoke deletes a pending invitation: its link stops working.
+func (OrgsAPI) Revoke(c *web.Ctx, in InvitationIDInput) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, orgs.RevokeInvitation(c, org, in.ID)
+}
+
+// TeamResponse is a team of the org; Members are its members' user IDs
+// (in a team's own answer).
+type TeamResponse struct {
+	ID      int64    `json:"id"`
+	Name    string   `json:"name"`
+	Members []string `json:"members,omitempty"`
+}
+
+// Teams lists the org's teams.
+func (OrgsAPI) Teams(c *web.Ctx, _ struct{}) ([]TeamResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	teams, err := orgs.Teams(c, org)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TeamResponse, 0, len(teams))
+	for _, t := range teams {
+		out = append(out, TeamResponse{ID: t.ID, Name: t.Name})
+	}
+	return out, nil
+}
+
+// TeamInput is a team's name; ID when renaming.
+type TeamInput struct {
+	ID   int64  `path:"id"`
+	Name string `json:"name" label:"teams.labels.name" validate:"required|max:100"`
+}
+
+// manageTeams checks that the user may manage the org's teams.
+func manageTeams(c *web.Ctx) (*orgs.Org, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	return org, rbac.AuthorizeIn(c, org.Scope(), orgs.ManageTeams)
+}
+
+// manageTeam checks that the user may manage the org's team id: it must
+// be the org's (another org's is "not found", before rbac's check could
+// say "forbidden" and tell that it exists), and the user must hold what
+// it gives (rbac.AuthorizeGroup).
+func manageTeam(c *web.Ctx, id int64) (*orgs.Org, error) {
+	org, err := manageTeams(c)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := orgs.FindTeam(c, org, id); err != nil {
+		return nil, err
+	}
+	return org, rbac.AuthorizeGroup(c, id)
+}
+
+// CreateTeam creates a team in the org.
+func (OrgsAPI) CreateTeam(c *web.Ctx, in TeamInput) (TeamResponse, error) {
+	org, err := manageTeams(c)
+	if err != nil {
+		return TeamResponse{}, err
+	}
+	team, err := orgs.CreateTeam(c, org, in.Name)
+	if err != nil {
+		return TeamResponse{}, orgFormError(c, err)
+	}
+	return TeamResponse{ID: team.ID, Name: team.Name}, nil
+}
+
+// TeamIDInput is a team of the org, by its ID.
+type TeamIDInput struct {
+	ID int64 `path:"id"`
+}
+
+// ShowTeam shows a team with its members.
+func (OrgsAPI) ShowTeam(c *web.Ctx, in TeamIDInput) (TeamResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return TeamResponse{}, err
+	}
+	team, err := orgs.FindTeam(c, org, in.ID) // another org's team: not found
+	if err != nil {
+		return TeamResponse{}, err
+	}
+	members, err := orgs.TeamMembers(c, org, team.ID)
+	if err != nil {
+		return TeamResponse{}, err
+	}
+	return TeamResponse{ID: team.ID, Name: team.Name, Members: append([]string{}, members...)}, nil
+}
+
+// RenameTeam renames a team.
+func (OrgsAPI) RenameTeam(c *web.Ctx, in TeamInput) (TeamResponse, error) {
+	org, err := manageTeams(c)
+	if err != nil {
+		return TeamResponse{}, err
+	}
+	if err := orgs.RenameTeam(c, org, in.ID, in.Name); err != nil {
+		return TeamResponse{}, orgFormError(c, err)
+	}
+	return TeamResponse{ID: in.ID, Name: strings.TrimSpace(in.Name)}, nil
+}
+
+// DeleteTeam deletes a team: its members lose the roles it gave them.
+func (OrgsAPI) DeleteTeam(c *web.Ctx, in TeamIDInput) (web.Empty, error) {
+	org, err := manageTeam(c, in.ID)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, orgs.DeleteTeam(c, org, in.ID)
+}
+
+// TeamMemberInput is a member of the org, to add to a team.
+type TeamMemberInput struct {
+	ID   int64  `path:"id"`
+	User string `json:"user" validate:"required|max:40"`
+}
+
+// AddToTeam adds a member of the org to the team: they get the team's
+// roles. Only the org's members join teams; others are invited.
+func (OrgsAPI) AddToTeam(c *web.Ctx, in TeamMemberInput) (web.Empty, error) {
+	org, err := manageTeam(c, in.ID)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	err = orgs.AddToTeam(c, org, in.ID, in.User)
+	if errors.Is(err, orgs.ErrNotMember) {
+		return web.Empty{}, validate.Fail("user", i18n.T(c, "orgs.errors.not_member"))
+	}
+	return web.Empty{}, err
+}
+
+// TeamMemberPath is a member of a team.
+type TeamMemberPath struct {
+	ID   int64  `path:"id"`
+	User string `path:"user"`
+}
+
+// RemoveFromTeam takes a member out of the team.
+func (OrgsAPI) RemoveFromTeam(c *web.Ctx, in TeamMemberPath) (web.Empty, error) {
+	org, err := manageTeam(c, in.ID)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, orgs.RemoveFromTeam(c, org, in.ID, in.User)
+}
+
+// ChangeResponse is the org's pending transfer or deletion: its kind
+// (transfer, deletion), the step it waits for, who started it, its
+// recipient and when it happens once confirmed.
+type ChangeResponse struct {
+	ID        int64      `json:"id"`
+	Kind      string     `json:"kind"`
+	State     string     `json:"state"`
+	StartedBy string     `json:"started_by"`
+	To        string     `json:"to,omitempty"`
+	DueAt     *time.Time `json:"due_at,omitempty"`
+}
+
+func changeResponse(ch *orgs.Change) *ChangeResponse {
+	if ch == nil {
+		return nil
+	}
+	return &ChangeResponse{ID: ch.ID, Kind: ch.Kind, State: ch.State, StartedBy: ch.StartedBy, To: ch.To, DueAt: ch.DueAt}
+}
+
+// PendingResponse answers with the org's pending change, null for none;
+// after a step, Deleted says the org is deleted now.
+type PendingResponse struct {
+	Change  *ChangeResponse `json:"change"`
+	Deleted bool            `json:"deleted,omitempty"`
+}
+
+// Pending shows the org's pending transfer or deletion, to those who may
+// transfer or delete it.
+func (OrgsAPI) Pending(c *web.Ctx, _ struct{}) (PendingResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return PendingResponse{}, err
+	}
+	if !rbac.CanIn(c, org.Scope(), orgs.Transfer) && !rbac.CanIn(c, org.Scope(), orgs.Delete) {
+		return PendingResponse{}, rbac.AuthorizeIn(c, org.Scope(), orgs.Transfer)
+	}
+	ch, err := orgs.PendingChange(c, org)
+	if errors.Is(err, orgs.ErrNoChange) {
+		return PendingResponse{}, nil
+	}
+	return PendingResponse{Change: changeResponse(ch)}, err
+}
+
+// TransferInput starts a transfer: the recipient's email address, the
+// org's slug typed again, and the password.
+type TransferInput struct {
+	Email string `json:"email" label:"orgs.labels.recipient" validate:"required|email|max:255"`
+	Slug  string `json:"slug" label:"orgs.labels.slug" validate:"required|max:40"`
+	OrgProof
+}
+
+// StartTransfer starts handing the org over to another user. Another
+// owner approves it if the org has one, the recipient accepts it, its
+// starter confirms it, and it happens after ORGS_TRANSFER_WAIT: the
+// recipient is then its only owner, and its members, teams and
+// invitations are gone. Its data stays.
+func (h OrgsAPI) StartTransfer(c *web.Ctx, in TransferInput) (PendingResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return PendingResponse{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.Transfer); err != nil {
+		return PendingResponse{}, err
+	}
+	// The password first, and no personal org: before them, the endpoint
+	// mustn't tell whether an address has an account.
+	if err := h.prove(c, in.OrgProof); err != nil {
+		return PendingResponse{}, err
+	}
+	if org.IsPersonal() {
+		return PendingResponse{}, orgFormError(c, orgs.ErrPersonalOrg)
+	}
+	to, err := models.Users.ByLogin(c, in.Email)
+	if errors.Is(err, db.ErrNotFound) {
+		return PendingResponse{}, validate.Fail("email", i18n.T(c, "orgs.errors.no_account"))
+	}
+	if err != nil {
+		return PendingResponse{}, err
+	}
+	ch, err := orgs.StartTransfer(c, org, to.AuthID(), in.Slug)
+	if err != nil {
+		return PendingResponse{}, orgFormError(c, err)
+	}
+	return PendingResponse{Change: changeResponse(ch)}, nil
+}
+
+// ConfirmTransfer confirms an accepted transfer: its starter, again. It
+// happens after ORGS_TRANSFER_WAIT.
+func (h OrgsAPI) ConfirmTransfer(c *web.Ctx, in OrgProof) (PendingResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return PendingResponse{}, err
+	}
+	// First: a member mustn't learn whether a transfer is pending.
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.Transfer); err != nil {
+		return PendingResponse{}, err
+	}
+	if err := h.prove(c, in); err != nil {
+		return PendingResponse{}, err
+	}
+	ch, err := orgs.ConfirmTransfer(c, org)
+	if err != nil {
+		return PendingResponse{}, orgFormError(c, err)
+	}
+	return PendingResponse{Change: changeResponse(ch)}, nil
+}
+
+// Approve approves a transfer or a deletion another owner started; an
+// approved deletion deletes the org now.
+func (h OrgsAPI) Approve(c *web.Ctx, in OrgProof) (PendingResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return PendingResponse{}, err
+	}
+	if err := h.prove(c, in); err != nil {
+		return PendingResponse{}, err
+	}
+	ch, err := orgs.ApproveChange(c, org)
+	if err != nil {
+		return PendingResponse{}, orgFormError(c, err)
+	}
+	if ch.Kind == orgs.ChangeDeletion {
+		return PendingResponse{Deleted: true}, nil
+	}
+	return PendingResponse{Change: changeResponse(ch)}, nil
+}
+
+// Cancel cancels the org's pending transfer or deletion: no password, as
+// canceling only undoes.
+func (OrgsAPI) Cancel(c *web.Ctx, _ struct{}) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	if !rbac.CanIn(c, org.Scope(), orgs.Transfer) && !rbac.CanIn(c, org.Scope(), orgs.Delete) {
+		return web.Empty{}, rbac.AuthorizeIn(c, org.Scope(), orgs.Transfer)
+	}
+	return web.Empty{}, orgs.CancelChange(c, org)
+}
+
+// DeleteInput deletes the org: its slug typed again, and the password.
+type DeleteInput struct {
+	Slug string `json:"slug" label:"orgs.labels.slug" validate:"required|max:40"`
+	OrgProof
+}
+
+// StartDeletion deletes the org, at once (Deleted) or once another owner
+// approves (Change): it is then "not found" to everyone, its owners may
+// restore it for ORGS_DELETE_GRACE, and orgs:run-due purges it after.
+func (h OrgsAPI) StartDeletion(c *web.Ctx, in DeleteInput) (PendingResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return PendingResponse{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), orgs.Delete); err != nil {
+		return PendingResponse{}, err
+	}
+	if err := h.prove(c, in.OrgProof); err != nil {
+		return PendingResponse{}, err
+	}
+	ch, err := orgs.StartDeletion(c, org, in.Slug)
+	if err != nil {
+		return PendingResponse{}, orgFormError(c, err)
+	}
+	return PendingResponse{Change: changeResponse(ch), Deleted: ch == nil}, nil
+}
+
+// OfferResponse is a transfer offered to the user.
+type OfferResponse struct {
+	ID        int64       `json:"id"`
+	Org       OrgResponse `json:"org"`
+	StartedBy string      `json:"started_by"`
+	State     string      `json:"state"`
+}
+
+// Offers lists the transfers offered to the user.
+func (OrgsAPI) Offers(c *web.Ctx, _ struct{}) ([]OfferResponse, error) {
+	id, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	offers, err := orgs.TransfersFor(c, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]OfferResponse, 0, len(offers))
+	for i := range offers {
+		out = append(out, OfferResponse{ID: offers[i].Change.ID, Org: orgResponse(&offers[i].Org), StartedBy: offers[i].Change.StartedBy, State: offers[i].Change.State})
+	}
+	return out, nil
+}
+
+// offerTo returns the transfer with the ID offered to the user, or
+// db.ErrNotFound.
+func offerTo(c *web.Ctx, id int64) (*orgs.Offer, error) {
+	uid, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	offers, err := orgs.TransfersFor(c, uid)
+	if err != nil {
+		return nil, err
+	}
+	for i := range offers {
+		if offers[i].Change.ID == id {
+			return &offers[i], nil
+		}
+	}
+	return nil, db.ErrNotFound
+}
+
+// OfferInput is a transfer offered to the user, with the password to
+// accept it.
+type OfferInput struct {
+	ID int64 `path:"id"`
+	OrgProof
+}
+
+// AcceptTransfer accepts a transfer offered to the user: the owner who
+// started it then confirms it.
+func (h OrgsAPI) AcceptTransfer(c *web.Ctx, in OfferInput) (web.Empty, error) {
+	o, err := offerTo(c, in.ID)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	if err := h.prove(c, in.OrgProof); err != nil {
+		return web.Empty{}, err
+	}
+	_, err = orgs.AcceptTransfer(c, &o.Org)
+	return web.Empty{}, orgFormError(c, err)
+}
+
+// CancelOffer declines a transfer offered to the user.
+func (OrgsAPI) CancelOffer(c *web.Ctx, in OfferInput) (web.Empty, error) {
+	o, err := offerTo(c, in.ID)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, orgs.CancelChange(c, &o.Org)
+}
+
+// Deleted lists the deleted orgs the user may restore.
+func (OrgsAPI) Deleted(c *web.Ctx, _ struct{}) ([]OrgResponse, error) {
+	id, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	list, err := orgs.DeletedOrgs(c, id)
+	if err != nil {
+		return nil, err
+	}
+	return orgResponses(list), nil
+}
+
+// OrgIDInput is an org by its ID.
+type OrgIDInput struct {
+	ID int64 `path:"id"`
+}
+
+// Restore brings back a deleted org the user owns, within the grace
+// period.
+func (OrgsAPI) Restore(c *web.Ctx, in OrgIDInput) (OrgResponse, error) {
+	id, err := auth.CurrentID(c)
+	if err != nil {
+		return OrgResponse{}, err
+	}
+	deleted, err := orgs.DeletedOrgs(c, id)
+	if err != nil {
+		return OrgResponse{}, err
+	}
+	for i := range deleted {
+		if deleted[i].ID == in.ID {
+			if err := orgs.Restore(c, &deleted[i]); err != nil {
+				return OrgResponse{}, err
+			}
+			deleted[i].PurgeAt = nil
+			return orgResponse(&deleted[i]), nil
+		}
+	}
+	return OrgResponse{}, db.ErrNotFound
+}

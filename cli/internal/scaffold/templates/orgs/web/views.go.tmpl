@@ -1,0 +1,161 @@
+package views
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+	"[[.Module]]/views/ui"
+)
+
+// The helpers of the org pages (anetos make:orgs).
+
+// OrgsHome is what the orgs page shows.
+type OrgsHome struct {
+	Orgs        []orgs.Org     // the user's orgs
+	Invitations []orgs.Invited // invitations to their verified address
+	Offers      []orgs.Offer   // transfers offered to them
+	Deleted     []orgs.Org     // deleted orgs they own, to restore
+}
+
+// MembersData is what the members page shows.
+type MembersData struct {
+	Members     []MemberRow
+	Users       map[string]models.User
+	Invitations []orgs.Invitation // to those who may invite
+	Teams       []orgs.Team       // the invitation form's teams
+}
+
+// MemberRow is a member, with their role on the org.
+type MemberRow struct {
+	Member  orgs.Member
+	OrgRole string
+}
+
+// OrgSettingsData is what the org's settings page shows.
+type OrgSettingsData struct {
+	Change *orgs.Change           // the pending transfer or deletion, to owners
+	Users  map[string]models.User // its starter and recipient
+	Me     string                 // the user's ID
+}
+
+// can reports whether the user may do p in scope: what the pages show.
+func can(ctx context.Context, scope rbac.Scope, p rbac.Permission) bool {
+	return rbac.CanIn(ctx, scope, p)
+}
+
+// currentOrg is the request's org; the org pages are only routed in one.
+func currentOrg(ctx context.Context) *orgs.Org {
+	o, _ := orgs.Current(ctx)
+	if o == nil {
+		return &orgs.Org{}
+	}
+	return o
+}
+
+// loggedIn reports whether a user is logged in.
+func loggedIn(ctx context.Context) bool {
+	_, ok := auth.User[*models.User](ctx)
+	return ok
+}
+
+// overviewLead is the line under an org's name on its overview.
+func overviewLead(ctx context.Context, o orgs.Org) string {
+	if o.IsPersonal() {
+		return i18n.T(ctx, "orgs.overview.personal")
+	}
+	return i18n.T(ctx, "orgs.overview.lead")
+}
+
+// roleName is a role's name in the page's language.
+func roleName(ctx context.Context, role string) string {
+	return i18n.T(ctx, "roles."+role)
+}
+
+// roleOptions are the choices of a role select.
+func roleOptions(ctx context.Context, roles []string) []ui.Option {
+	opts := make([]ui.Option, 0, len(roles))
+	for _, r := range roles {
+		opts = append(opts, ui.Option{Value: r, Label: roleName(ctx, r)})
+	}
+	return opts
+}
+
+// orgRoles are the org's roles, for the members page.
+func orgRoles(ctx context.Context) []ui.Option { return roleOptions(ctx, access.OrgRoles) }
+
+// inviteTargets are what an invitation into the org may give: a role on
+// it, or a team.
+func inviteTargets(ctx context.Context, teams []orgs.Team) []ui.Option {
+	opts := []ui.Option{}
+	for _, r := range access.OrgRoles {
+		opts = append(opts, ui.Option{Value: "role:" + r, Label: roleName(ctx, r)})
+	}
+	for _, t := range teams {
+		opts = append(opts, ui.Option{Value: "team:" + strconv.FormatInt(t.ID, 10), Label: i18n.T(ctx, "orgs.members.team", "team", t.Name)})
+	}
+	return opts
+}
+
+// memberOptions are the org's members not on the team.
+func memberOptions(members []orgs.Member, onTeam []string, users map[string]models.User) []ui.Option {
+	opts := []ui.Option{}
+	for _, m := range members {
+		in := false
+		for _, id := range onTeam {
+			in = in || id == m.UserID
+		}
+		if !in {
+			opts = append(opts, ui.Option{Value: m.UserID, Label: users[m.UserID].Name})
+		}
+	}
+	return opts
+}
+
+// invitationTarget describes what an invitation gives.
+func invitationTarget(ctx context.Context, inv orgs.Invitation, teams []orgs.Team) string {
+	if inv.TeamID != nil {
+		for _, t := range teams {
+			if t.ID == *inv.TeamID {
+				return i18n.T(ctx, "orgs.members.team", "team", t.Name)
+			}
+		}
+		return i18n.T(ctx, "orgs.members.a_team")
+	}
+	names := make([]string, 0, len(inv.Roles))
+	for _, r := range inv.Roles {
+		names = append(names, roleName(ctx, r))
+	}
+	if inv.Scope != "" && rbac.Scope(inv.Scope).Kind() != orgs.Kind {
+		return i18n.T(ctx, "orgs.members.on_resource", "roles", strings.Join(names, ", "))
+	}
+	return strings.Join(names, ", ")
+}
+
+// invitedTarget describes what an invitation to the user gives.
+func invitedTarget(ctx context.Context, inv orgs.Invited) string {
+	if inv.Team != "" {
+		return i18n.T(ctx, "orgs.members.team", "team", inv.Team)
+	}
+	return invitationTarget(ctx, inv.Invitation, nil)
+}
+
+// changeStep is what a pending change waits for, in words.
+func changeStep(ctx context.Context, c *orgs.Change) string {
+	return i18n.T(ctx, "orgs.change."+c.Kind+"."+c.State)
+}
+
+// userName is a user's name, or their ID if they are gone.
+func userName(users map[string]models.User, id string) string {
+	if u, ok := users[id]; ok {
+		return u.Name
+	}
+	return id
+}

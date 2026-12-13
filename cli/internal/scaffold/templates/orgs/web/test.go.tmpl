@@ -1,0 +1,279 @@
+package main
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	"anetos.dev/anetos/anetostest"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+	"[[.Module]]/database/factories"
+)
+
+// The organizations' tests (anetos make:orgs): every route of
+// routes/orgs.go, called by another org's owner, by a member without the
+// permission it needs and by one with it.
+
+// orgsWorld is two orgs and their people. Ada owns Acme, Fay is an admin
+// there, Dan a member; Eve is on Acme's Design team, with no role on the
+// org; Carl owns Globex. Each has a personal org, and logs in with
+// factories.UserPassword. An invitation into Acme is pending.
+type orgsWorld struct {
+	Ada, Carl, Dan, Eve, Fay models.User
+	Acme, Globex             *orgs.Org
+	Design                   *orgs.Team
+	Invitation               *orgs.Invitation
+}
+
+// newOrgsWorld boots the app with the world.
+func newOrgsWorld(t *testing.T) (*anetostest.App, *orgsWorld) {
+	t.Helper()
+	app := anetostest.New(t, setup[[if not .Personal]], noPersonalOrgs[[end]])
+	ctx := app.Context()
+	w := &orgsWorld{}
+	for _, p := range []struct {
+		name string
+		u    *models.User
+	}{{"Ada", &w.Ada}, {"Carl", &w.Carl}, {"Dan", &w.Dan}, {"Eve", &w.Eve}, {"Fay", &w.Fay}} {
+		u := p.u
+		*u = factories.Users.Make()
+		u.Name, u.Email = p.name, strings.ToLower(p.name)+"@example.com"
+		if err := db.Create(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orgs.CreatePersonal(ctx, u.AuthID(), "Personal"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var err error
+	if w.Acme, err = orgs.Create(orgs.As(ctx, nil, w.Ada.AuthID()), "acme", "Acme"); err != nil {
+		t.Fatal(err)
+	}
+	if w.Globex, err = orgs.Create(orgs.As(ctx, nil, w.Carl.AuthID()), "globex", "Globex"); err != nil {
+		t.Fatal(err)
+	}
+	acme := orgs.As(ctx, w.Acme, w.Ada.AuthID())
+	for id, role := range map[string]string{w.Dan.AuthID(): access.Member, w.Eve.AuthID(): access.Member, w.Fay.AuthID(): orgs.AdminRole} {
+		if err := orgs.Assign(acme, w.Acme, id, w.Acme.Scope(), role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.Design, err = orgs.CreateTeam(acme, w.Acme, "Design"); err != nil {
+		t.Fatal(err)
+	}
+	if err := orgs.AddToTeam(acme, w.Acme, w.Design.ID, w.Eve.AuthID()); err != nil {
+		t.Fatal(err)
+	}
+	// Eve keeps her seat through the team, without a role on the org.
+	if err := orgs.Unassign(acme, w.Acme, w.Eve.AuthID(), w.Acme.Scope(), access.Member); err != nil {
+		t.Fatal(err)
+	}
+	if w.Invitation, err = orgs.Invite(acme, w.Acme, "new@example.com", orgs.Target{Scope: w.Acme.Scope(), Roles: []string{access.Member}}); err != nil {
+		t.Fatal(err)
+	}
+	return app, w
+}
+[[- if not .Personal]]
+
+// noPersonalOrgs runs the tests as the app runs, without personal orgs
+// (ORGS_PERSONAL=false in .env).
+var noPersonalOrgs = anetostest.Env(map[string]string{"ORGS_PERSONAL": "false"})
+[[- end]]
+
+// actAs logs u in, with their password confirmed.
+func actAs(t *testing.T, app *anetostest.App, u models.User) *anetostest.App {
+	t.Helper()
+	anetostest.ActingAs(app, &u)
+	app.Get("/confirm-password")
+	app.PostForm("/confirm-password", url.Values{"password": {factories.UserPassword}}).AssertStatus(http.StatusSeeOther)
+	return app
+}
+
+func orgID(n int64) string { return strconv.FormatInt(n, 10) }
+
+// orgRoute is a route of an org's: how to call it, who lacks the
+// permission it needs (and gets deny), and who has it (and gets allow).
+type orgRoute struct {
+	name    string
+	method  string
+	path    string // with {org}, {team}, {invitation}, {user}
+	form    url.Values
+	denied  func(*orgsWorld) models.User // nil: every member may
+	deny    int
+	allowed func(*orgsWorld) models.User // nil: tested by its own test
+	allow   int
+}
+
+func ada(w *orgsWorld) models.User { return w.Ada }
+func dan(w *orgsWorld) models.User { return w.Dan }
+func eve(w *orgsWorld) models.User { return w.Eve }
+func fay(w *orgsWorld) models.User { return w.Fay }
+
+// orgRoutes are the routes in an org: TestOrgRoutes fails for a route of
+// routes/orgs.go that is neither here nor in outsideOrgRoutes.
+var orgRoutes = []orgRoute{
+	{name: "orgs.home", method: "GET", path: "/orgs/{org}/overview", allowed: eve, allow: 200},
+	{name: "members.index", method: "GET", path: "/orgs/{org}/members", allowed: eve, allow: 200},
+	{name: "members.update", method: "PUT", path: "/orgs/{org}/members/{user}", form: url.Values{"role": {"org-admin"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "members.remove", method: "DELETE", path: "/orgs/{org}/members/{user}", denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "orgs.leave", method: "POST", path: "/orgs/{org}/leave", allowed: dan, allow: 303},
+	{name: "invitations.create", method: "POST", path: "/orgs/{org}/invitations", form: url.Values{"email": {"guest@example.com"}, "target": {"role:member"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "invitations.resend", method: "POST", path: "/orgs/{org}/invitations/{invitation}/resend", denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "invitations.revoke", method: "DELETE", path: "/orgs/{org}/invitations/{invitation}", denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "teams.index", method: "GET", path: "/orgs/{org}/teams", allowed: eve, allow: 200},
+	{name: "teams.create", method: "POST", path: "/orgs/{org}/teams", form: url.Values{"name": {"Ops"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "teams.show", method: "GET", path: "/orgs/{org}/teams/{team}", allowed: dan, allow: 200},
+	{name: "teams.update", method: "PUT", path: "/orgs/{org}/teams/{team}", form: url.Values{"name": {"Designers"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "teams.delete", method: "DELETE", path: "/orgs/{org}/teams/{team}", denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "teams.members.add", method: "POST", path: "/orgs/{org}/teams/{team}/members", form: url.Values{"user": {"{dan}"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "teams.members.remove", method: "DELETE", path: "/orgs/{org}/teams/{team}/members/{eve}", denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "orgs.settings", method: "GET", path: "/orgs/{org}/settings", allowed: eve, allow: 200},
+	{name: "orgs.rename", method: "PUT", path: "/orgs/{org}/settings", form: url.Values{"name": {"Acme Inc."}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+	{name: "orgs.transfer", method: "POST", path: "/orgs/{org}/transfer", form: url.Values{"email": {"carl@example.com"}, "slug": {"acme"}, "password": {factories.UserPassword}}, denied: fay, deny: 403},
+	{name: "orgs.transfer.confirm", method: "POST", path: "/orgs/{org}/transfer/confirm", form: url.Values{"password": {factories.UserPassword}}, denied: fay, deny: 403},
+	{name: "orgs.change.approve", method: "POST", path: "/orgs/{org}/change/approve", form: url.Values{"password": {factories.UserPassword}}, denied: fay, deny: 403},
+	{name: "orgs.change.cancel", method: "POST", path: "/orgs/{org}/change/cancel", denied: fay, deny: 403},
+	{name: "orgs.delete", method: "POST", path: "/orgs/{org}/delete", form: url.Values{"slug": {"acme"}, "password": {factories.UserPassword}}, denied: fay, deny: 403, allowed: ada, allow: 303},
+}
+
+// url is the route's path in org, with Acme's IDs.
+func (r orgRoute) url(w *orgsWorld, org string) string {
+	return strings.NewReplacer("{org}", org, "{team}", orgID(w.Design.ID), "{invitation}", orgID(w.Invitation.ID),
+		"{user}", w.Dan.AuthID(), "{eve}", w.Eve.AuthID()).Replace(r.path)
+}
+
+// call makes the route's request to path, as u.
+func (r orgRoute) call(t *testing.T, app *anetostest.App, w *orgsWorld, u models.User, path string) *anetostest.Response {
+	t.Helper()
+	actAs(t, app, u)
+	form := url.Values{}
+	for k, vs := range r.form {
+		for _, v := range vs {
+			form.Add(k, strings.ReplaceAll(v, "{dan}", w.Dan.AuthID()))
+		}
+	}
+	switch r.method {
+	case "GET":
+		return app.Get(path)
+	case "POST":
+		return app.PostForm(path, form)
+	case "PUT":
+		return app.PutForm(path, form)
+	case "DELETE":
+		return app.DeleteForm(path, form)
+	}
+	t.Fatalf("method %s", r.method)
+	return nil
+}
+
+// TestOrgRoutes checks each of an org's routes: Globex's owner gets a 404
+// at Acme's URL, and at Globex's own with Acme's IDs; an Acme member
+// without the permission gets a 403 (or a 404); and one with it gets
+// through.
+func TestOrgRoutes(t *testing.T) {
+	covered := map[string]bool{}
+	for _, r := range orgRoutes {
+		covered[r.name] = true
+		t.Run(r.name, func(t *testing.T) {
+			app, w := newOrgsWorld(t)
+			r.call(t, app, w, w.Carl, r.url(w, "acme")).AssertNotFound()
+			if strings.Count(r.path, "{") > 1 { // Acme's IDs in Globex's URL
+				r.call(t, app, w, w.Carl, r.url(w, "globex")).AssertNotFound()
+			}
+			if r.denied != nil {
+				r.call(t, app, w, r.denied(w), r.url(w, "acme")).AssertStatus(r.deny)
+			}
+			if r.allowed != nil {
+				res := r.call(t, app, w, r.allowed(w), r.url(w, "acme")).AssertStatus(r.allow)
+				if r.method != "GET" {
+					res.AssertNoValidationErrors() // a failed form answers 303 too
+				}
+			}
+		})
+	}
+	for _, name := range outsideOrgRoutes {
+		covered[name] = true
+	}
+	app := anetostest.New(t, setup)
+	for _, r := range app.Router().Routes() {
+		if strings.HasSuffix(r.File, "routes/orgs.go") && !covered[r.Name] {
+			t.Errorf("route %s %s (%s) of routes/orgs.go isn't tested", r.Method, r.Pattern, r.Name)
+		}
+	}
+}
+
+// outsideOrgRoutes are the routes of routes/orgs.go outside any org, each
+// tested by TestOutsideOrgRoutes and the flows (orgs_flows_test.go).
+var outsideOrgRoutes = []string{"orgs.index", "orgs.enter", "orgs.create", "invitations.link", "invitations.open",
+	"invitations.decline-link", "invitations.accept-link", "invitations.accept", "invitations.decline",
+	"transfers.accept", "transfers.cancel", "orgs.restore"}
+
+// TestOutsideOrgRoutes checks the routes outside any org: each acts on
+// the user's own orgs, invitations and offers only, whatever ID is given.
+func TestOutsideOrgRoutes(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Carl).Get("/orgs").AssertOK().AssertSee("Globex").AssertDontSee("Acme")
+[[- if .Personal]]
+	personal, err := orgs.Personal(app.Context(), w.Carl.AuthID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Get("/orgs/enter").AssertRedirect("/orgs/" + personal.Slug + "/overview") // no org yet in this session: the personal one
+[[- else]]
+	app.Get("/orgs/enter").AssertRedirect("/orgs") // no org yet in this session
+[[- end]]
+	app.Get("/orgs/globex/overview").AssertOK()
+	app.Get("/orgs/enter").AssertRedirect("/orgs/globex/overview") // the last one
+	app.PostForm("/orgs", url.Values{"slug": {"acme"}, "name": {"Mine"}}).AssertValidationErrors("slug")
+	// Another address's invitation, by its ID or its link: as good as none.
+	token := lastOrgInvitation(t, app, "new@example.com")
+	app.PostForm("/invitations/"+orgID(w.Invitation.ID)+"/accept", nil).AssertRedirect("/orgs").
+		AssertSessionHas("error", "This invitation has expired, or was used or revoked.")
+	app.PostForm("/invitations/"+orgID(w.Invitation.ID)+"/decline", nil).AssertStatus(http.StatusNotFound)
+	app.PostForm("/invitations/accept", url.Values{"token": {token}}).AssertRedirect("/orgs").
+		AssertSessionHas("error", "This invitation is for another email address: log in with that one.")
+	// Its link's page opens for anyone with it, and declines with it.
+	app.Get("/invitations").AssertOK().AssertHeader("Cache-Control", "no-store").AssertHeader("Referrer-Policy", "no-referrer")
+	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK().AssertSee("Join Acme")
+	app.PostForm("/invitations/open", url.Values{"token": {"not-a-token"}}).AssertOK().AssertSee("expired, or was used or revoked")
+	app.PostForm("/invitations/decline", url.Values{"token": {token}}).AssertRedirect("/")
+	// A transfer offered to someone else, a deleted org someone else owns.
+	withCoOwner(t, app, w)
+	actAs(t, app, w.Ada).PostForm("/orgs/acme/transfer", withFields(orgProof, "email", "carl@example.com", "slug", "acme")).AssertNoValidationErrors()
+	actAs(t, app, w.Fay).PostForm("/orgs/acme/change/approve", orgProof).AssertNoValidationErrors()
+	offers, err := orgs.TransfersFor(app.Context(), w.Carl.AuthID())
+	if err != nil || len(offers) != 1 {
+		t.Fatalf("offers: %v, %v", offers, err)
+	}
+	actAs(t, app, w.Dan).PostForm("/transfers/"+orgID(offers[0].Change.ID)+"/accept", orgProof).AssertNotFound()
+	app.PostForm("/transfers/"+orgID(offers[0].Change.ID)+"/cancel", nil).AssertNotFound()
+	actAs(t, app, w.Ada).PostForm("/orgs/acme/change/cancel", nil)
+	app.PostForm("/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertRedirect("/orgs/acme/settings") // waits for Fay
+	actAs(t, app, w.Fay).PostForm("/orgs/acme/change/approve", orgProof).AssertRedirect("/orgs")
+	actAs(t, app, w.Dan).PostForm("/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
+	actAs(t, app, w.Carl).PostForm("/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
+}
+
+// TestOrgIDsInForms checks the IDs a form sends in its body: another
+// org's member or team is refused, in an org where the user may do the
+// rest.
+func TestOrgIDsInForms(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Carl)
+	app.PostForm("/orgs/globex/invitations", url.Values{"email": {"x@example.com"}, "target": {"team:" + orgID(w.Design.ID)}}).AssertNotFound()
+	team, err := orgs.CreateTeam(orgs.As(app.Context(), w.Globex, w.Carl.AuthID()), w.Globex, "Ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.PostForm("/orgs/globex/teams/"+orgID(team.ID)+"/members", url.Values{"user": {w.Dan.AuthID()}}).AssertValidationErrors("user")
+	app.PutForm("/orgs/globex/members/"+w.Dan.AuthID(), url.Values{"role": {"member"}}).AssertNotFound()
+	if ok, _ := orgs.IsMember(app.Context(), w.Globex, w.Dan.AuthID()); ok {
+		t.Error("Dan got into Globex")
+	}
+}

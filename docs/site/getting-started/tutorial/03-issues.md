@@ -386,8 +386,8 @@ Open http://localhost:8080/issues. Open an issue with an empty title
 (the form says what's wrong), then with one. Edit it.
 
 > **Tip:** Logging in leads to `/dashboard`. To land on the issues
-> instead, add `AUTH_HOME_URL=/issues` to `.env`, or change the default
-> in `auth.go`: `auth.WithDefaultHomeURL("/issues")`.
+> instead, add `AUTH_HOME_URL=/issues` to `.env`, or change the default,
+> `HomeURL` in `app/handlers/accounts.go`.
 
 ## Test it
 

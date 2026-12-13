@@ -1,0 +1,21 @@
+package handlers
+
+import (
+	"context"
+
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+
+	"[[.Module]]/app/models"
+)
+
+// The account hooks (anetos make:auth), filled in by anetos make:orgs:
+// what else happens when a user is created.
+
+// userCreated runs in the transaction that creates a user, at
+// registration: an error undoes the user. It creates the user's personal
+// org (none with ORGS_PERSONAL=false).
+func userCreated(ctx context.Context, u *models.User) error {
+	_, err := orgs.CreatePersonal(ctx, u.AuthID(), i18n.T(ctx, "orgs.personal"))
+	return err
+}

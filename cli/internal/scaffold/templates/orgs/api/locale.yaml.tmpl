@@ -1,0 +1,38 @@
+# The English text of the organizations' API (anetos make:orgs): the
+# personal org's name, the fields' names in validation messages and the
+# errors. Translate it with a file of the same keys in another locale's
+# folder (locales/bn/orgs.yaml). The framework's own orgs.invitation.*
+# and orgs.notice.* (its emails) are in its catalog.
+orgs:
+  personal: "Personal"
+  # The fields' names in validation messages: the inputs' label tags.
+  labels:
+    name: "name"
+    slug: "URL name"
+    email: "email address"
+    recipient: "new owner's email address"
+  errors:
+    invalid_slug: "Use lowercase letters, digits and hyphens, a letter first; some words are reserved."
+    slug_taken: "Another organization has this URL name."
+    invalid_name: "Use 1 to 100 characters."
+    slug_mismatch: "That isn't the organization's URL name."
+    verify_email: "Verify your email address first."
+    invalid_email: "That isn't an email address."
+    last_owner: "The organization needs another owner first."
+    last_owner_account: "You are the last owner of an organization with other members: give it another owner, transfer it or delete it first."
+    cant_leave: "You can't leave: the organization needs another owner first, and you can't leave your personal organization."
+    team_owner: "A team can't be an owner."
+    team_taken: "A team has this name already."
+    personal: "Not for a personal organization."
+    change_pending: "A transfer or a deletion is pending: cancel it first."
+    owners_changed: "The owners changed recently: wait, so every owner can react."
+    password: "The password is wrong, or missing."
+    code: "The two-factor code is wrong, or missing."
+    no_account: "No account has this address."
+    not_member: "Choose a member of the organization."
+    target: "Choose what the invitation gives."
+    invitation_invalid: "This invitation has expired, or was used or revoked."
+    wrong_email: "This invitation is for another email address: log in with that one."
+teams:
+  labels:
+    name: "name"

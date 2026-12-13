@@ -34,6 +34,7 @@ go tool anetos make:auth
 ```text
 created app/models/user.go
 created app/handlers/auth.go
+created app/handlers/accounts.go
 created app/handlers/settings.go
 created app/mailers/auth.go
 created views/auth.templ
@@ -146,6 +147,7 @@ matter.
 | `app/handlers/auth.go` | `handlers.Accounts`: each page and form. Validation messages, redirects and what happens after registration are here; `SocialUser` finds or creates the user of a Google or GitHub account; `SendVerification` and `SendPasswordReset` email the links (the admin's buttons use them too) |
 | `app/handlers/settings.go`, `views/settings.templ` | The settings page and its forms: add your own fields here |
 | `views/auth.templ` | The pages, inside your `Layout` |
+| `app/handlers/accounts.go` | The account hooks (since v0.9): `HomeURL`, where logging in leads; `userCreated`, run in the transaction that creates a user (registration, a first Google or GitHub login); `deletingUser`, run in the one that deletes an account, before the user's row goes. They do nothing until you, or [`make:orgs`](organizations-generated.md), fill them in |
 | `app/mailers/auth.go`, `views/auth_mail.templ` | The verification, reset and change-of-address emails |
 | `routes/auth.go` | The routes and their names (`login`, `register`, `dashboard`, `settings`, …), the rate limits of the forgotten-password and verification forms, and what the settings allow (`AllowEmailChange`, `AllowAccountDeletion`) |
 | `auth.go` | `setupAuth`: the `api_tokens` and `social_accounts` migrations, `auth.New`, `social.New` with the providers, and the routes |
@@ -180,9 +182,11 @@ The routes:
 Logging in, registering and logging in with a provider lead to the page
 the user asked for before logging in, or else to `AUTH_HOME_URL`:
 `/dashboard`, the default `setupAuth` gives in `auth.go`
-(`auth.WithDefaultHomeURL("/dashboard")`). To send users elsewhere, set
-`AUTH_HOME_URL=/projects` in the environment, or change the default in
-`auth.go`; the setting wins, so each deployment can choose. Logged-in
+(`auth.WithDefaultHomeURL(handlers.HomeURL)`, `HomeURL` in
+`app/handlers/accounts.go`; before v0.9, `"/dashboard"` in `auth.go`).
+To send users elsewhere, set `AUTH_HOME_URL=/projects` in the
+environment, or change `HomeURL`; the setting wins, so each deployment
+can choose. Logged-in
 users who open a guest page go there too; guests who open a member page
 go to `AUTH_LOGIN_URL` and come back after logging in. To protect your own pages, put them in a group with
 `a.Middleware` and `a.Require`, as `routes/auth.go` does: `setupAuth`
@@ -247,9 +251,10 @@ of `Accounts` and the settings routes; the `auth.settings`, `auth.mail`
 and other new keys of `locales/en/auth.yaml`. Then run `go tool anetos
 gen` and `go tool templ generate`.
 
-To do more when someone signs up (a welcome email, a trial), change
-`Register` and `SocialUser` in `app/handlers/auth.go`, which create
-users. [`examples/saas`](../../../examples/saas), a `make:auth` app,
+To do more when someone signs up (a welcome email, a trial), fill in
+`userCreated` in `app/handlers/accounts.go` (since v0.9), which
+`Register` and `SocialUser` in `app/handlers/auth.go` call in the
+transaction that creates the user. [`examples/saas`](../../../examples/saas), a `make:auth` app,
 queues a welcome job in the transaction that creates the user, so the
 job runs only if the user is committed:
 

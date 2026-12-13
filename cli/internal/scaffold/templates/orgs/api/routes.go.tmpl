@@ -1,0 +1,87 @@
+package routes
+
+import (
+	"net/http"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/session"
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/handlers"
+	"[[.Module]]/app/models"
+)
+
+// Orgs adds the routes of organizations (anetos make:orgs) to the API,
+// version 1, beside routes/auth.go's: outside any org, the user's orgs,
+// transfer offers and deleted orgs, and the invitee's endpoints (package
+// orgs': /invitations, /invitations/lookup, accept and decline); in one
+// (/api/v1/orgs/{org}/…, o.Group), its members, invitations, teams, name,
+// transfer and deletion. Managing orgs takes a token with every ability
+// ("*", a login's), never one limited to a resource; joining an org
+// through an invitation too. With ORGS_STRATEGY=subdomain, the org's
+// paths are the API's own, so none may be one of its other routes.
+// orgs_test.go calls every route of this file.
+func Orgs(r *web.Router, a *auth.Auth[*models.User], sessions *session.Manager, o *orgs.Orgs) {
+	h := handlers.OrgsAPI{Auth: a}
+	spa := web.FirstParty(sessions.Middleware, web.CSRF(web.WithXSRFCookie()))
+	api := r.Group("/api/v1", spa, a.TokenMiddleware).As("api.")
+	// POST /invitations/{lookup,accept,decline} with the token; GET
+	// /invitations. Lookup and decline need only the token; a request with
+	// an API token needs a full one, as below.
+	o.InvitationRoutes(api.With(fullTokens))
+
+	account := api.Group("", a.Require, auth.RequireAbilities("*"), fullTokens)
+	account.Get("/orgs", web.H(h.Index)).Name("orgs.index")
+	account.Post("/orgs", web.H(h.Create)).Name("orgs.create").Status(http.StatusCreated)
+	account.Get("/transfers", web.H(h.Offers)).Name("transfers.index")
+	account.Post("/transfers/{id}/accept", web.H(h.AcceptTransfer)).Name("transfers.accept")
+	account.Post("/transfers/{id}/cancel", web.H(h.CancelOffer)).Name("transfers.cancel")
+	account.Get("/deleted-orgs", web.H(h.Deleted)).Name("orgs.deleted")
+	account.Post("/deleted-orgs/{id}/restore", web.H(h.Restore)).Name("orgs.restore")
+
+	// In an org: o.Group finds it from the path and lets in its members
+	// only (404 for anyone else).
+	in := o.Group(account)
+	in.Get("", web.H(h.Show)).Name("orgs.show")
+	in.Put("", web.H(h.Rename)).Name("orgs.update")
+	in.Get("/members", web.H(h.Members)).Name("members.index")
+	in.Put("/members/{user}", web.H(h.SetRole)).Name("members.update")
+	in.Delete("/members/{user}", web.H(h.RemoveMember)).Name("members.remove")
+	in.Post("/leave", web.H(h.Leave)).Name("orgs.leave")
+	in.Get("/invitations", web.H(h.Invitations)).Name("invitations.index")
+	in.Post("/invitations", web.H(h.Invite)).Name("invitations.create").Status(http.StatusCreated)
+	in.Post("/invitations/{id}/resend", web.H(h.Resend)).Name("invitations.resend")
+	in.Delete("/invitations/{id}", web.H(h.Revoke)).Name("invitations.revoke")
+	in.Get("/teams", web.H(h.Teams)).Name("teams.index")
+	in.Post("/teams", web.H(h.CreateTeam)).Name("teams.create").Status(http.StatusCreated)
+	in.Get("/teams/{id}", web.H(h.ShowTeam)).Name("teams.show")
+	in.Put("/teams/{id}", web.H(h.RenameTeam)).Name("teams.update")
+	in.Delete("/teams/{id}", web.H(h.DeleteTeam)).Name("teams.delete")
+	in.Post("/teams/{id}/members", web.H(h.AddToTeam)).Name("teams.members.add")
+	in.Delete("/teams/{id}/members/{user}", web.H(h.RemoveFromTeam)).Name("teams.members.remove")
+
+	// The org's transfer and deletion: each step but canceling takes the
+	// password (and the two-factor code) in its body.
+	in.Get("/change", web.H(h.Pending)).Name("orgs.change")
+	in.Post("/transfer", web.H(h.StartTransfer)).Name("orgs.transfer")
+	in.Post("/transfer/confirm", web.H(h.ConfirmTransfer)).Name("orgs.transfer.confirm")
+	in.Post("/change/approve", web.H(h.Approve)).Name("orgs.change.approve")
+	in.Post("/change/cancel", web.H(h.Cancel)).Name("orgs.change.cancel")
+	in.Post("/delete", web.H(h.StartDeletion)).Name("orgs.delete")
+}
+
+// fullTokens refuses, with 403, API tokens without every ability ("*")
+// and those limited to a resource (orgs.LimitTo): they work in their own
+// routes, not where orgs and their members are managed or joined.
+// Requests without a token (the SPA's session, an invitation's token
+// alone) go through.
+func fullTokens(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tok, ok := auth.CurrentToken(r.Context()); ok && (tok.LimitedTo != "" || !tok.Can("*")) {
+			web.WriteError(w, r, web.Error(http.StatusForbidden, http.StatusText(http.StatusForbidden)))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

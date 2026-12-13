@@ -38,7 +38,10 @@ go run . migrate
 ```
 
 `make:auth` writes the `User` model and its migration,
-`app/handlers/auth.go` (the handlers), `routes/auth.go` (the routes),
+`app/handlers/auth.go` (the handlers), `app/handlers/accounts.go`
+(`userCreated`, run in the transaction that creates a user; since
+v0.9, [`make:orgs`](organizations-generated.md) fills it in),
+`routes/auth.go` (the routes),
 `app/mailers/` (the emails), `auth.go` (`setupAuth`, which `main.go`
 now calls), `locales/en/auth.yaml` (the messages) and `auth_test.go`.
 It adds `AUTH_CLIENT_URL` to `.env`, `.env.example` and

@@ -199,10 +199,13 @@ func (h Accounts) Register(c *web.Ctx, in RegisterInput) (web.Responder, error) 
 		return nil, err
 	}
 	u := &models.User{Name: name, Email: email, Password: hash}
-	// The user and the email, or neither: the email is queued once the
-	// transaction commits.
+	// The user, what userCreated adds (accounts.go) and the email, or
+	// none: the email is queued once the transaction commits.
 	err = db.Tx(c, func(ctx context.Context) error {
 		if err := db.Create(ctx, u); err != nil {
+			return err
+		}
+		if err := userCreated(ctx, u); err != nil {
 			return err
 		}
 		return h.sendVerification(ctx, u)
@@ -317,7 +320,9 @@ func SocialUser(ctx context.Context, p social.Profile) (*models.User, error) {
 				name, _, _ = strings.Cut(p.Email, "@")
 			}
 			u = &models.User{Name: name, Email: strings.ToLower(p.Email), EmailVerifiedAt: &now}
-			err = db.Create(ctx, u)
+			if err = db.Create(ctx, u); err == nil {
+				err = userCreated(ctx, u) // accounts.go
+			}
 		}
 		if err != nil {
 			return err

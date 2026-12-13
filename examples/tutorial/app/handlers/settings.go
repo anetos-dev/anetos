@@ -357,8 +357,9 @@ func (h Accounts) UpdatePreferences(c *web.Ctx, in PreferencesInput) (web.Respon
 
 // DeleteAccount deletes the user's account (once the password is
 // confirmed again), with their API tokens and their links to Google and
-// GitHub, and logs them out. If the app gives users roles (auth/rbac),
-// remove them here too: rbac.RemoveUser.
+// GitHub, and logs them out. deletingUser (accounts.go) runs first: if
+// the app gives users roles (auth/rbac), remove them there too
+// (rbac.RemoveUser).
 func (h Accounts) DeleteAccount(c *web.Ctx) error {
 	if !h.AllowAccountDeletion {
 		return web.Error(http.StatusNotFound, "")
@@ -368,6 +369,9 @@ func (h Accounts) DeleteAccount(c *web.Ctx) error {
 		return err
 	}
 	err = db.Tx(c, func(ctx context.Context) error {
+		if err := deletingUser(ctx, u); err != nil {
+			return err
+		}
 		links, err := social.Links(ctx, u.AuthID())
 		if err != nil {
 			return err
@@ -382,6 +386,10 @@ func (h Accounts) DeleteAccount(c *web.Ctx) error {
 		}
 		return db.Delete(ctx, u)
 	})
+	if kept := (*accountKept)(nil); errors.As(err, &kept) {
+		c.Session().Flash("error", kept.message)
+		return c.Redirect(http.StatusSeeOther, web.MustURL(c, "settings"))
+	}
 	if err != nil {
 		return err
 	}

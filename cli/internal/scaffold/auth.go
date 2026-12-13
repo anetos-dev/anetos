@@ -23,6 +23,7 @@ import (
 var authFiles = [][2]string{
 	{"user.go.tmpl", "app/models/user.go"},
 	{"handlers.go.tmpl", "app/handlers/auth.go"},
+	{"accounts.go.tmpl", "app/handlers/accounts.go"},
 	{"settings.go.tmpl", "app/handlers/settings.go"},
 	{"mailers.go.tmpl", "app/mailers/auth.go"},
 	{"pages.templ.tmpl", "views/auth.templ"},
@@ -41,6 +42,7 @@ var authFiles = [][2]string{
 var authInertiaFiles = [][2]string{
 	{"user.go.tmpl", "app/models/user.go"},
 	{"handlers.go.tmpl", "app/handlers/auth.go"},
+	{"accounts.go.tmpl", "app/handlers/accounts.go"},
 	{"settings.go.tmpl", "app/handlers/settings.go"},
 	{"mailers.go.tmpl", "app/mailers/auth.go"},
 	{"mail.templ.tmpl", "views/auth_mail.templ"},
@@ -66,6 +68,7 @@ var authPages = []string{
 var authAPIFiles = [][2]string{
 	{"api/user.go.tmpl", "app/models/user.go"},
 	{"api/handlers.go.tmpl", "app/handlers/auth.go"},
+	{"api/accounts.go.tmpl", "app/handlers/accounts.go"},
 	{"api/mailers.go.tmpl", "app/mailers/auth.go"},
 	{"api/mail.html.tmpl", "app/mailers/auth.html"},
 	{"api/routes.go.tmpl", "routes/auth.go"},
@@ -533,7 +536,7 @@ func addSettings(file, block string) (bool, error) {
 // package directory ("" is the root, package main).
 var authNames = map[string][]string{
 	"app/models":         {"User", "Users", "UserCols"},
-	"app/handlers":       {"Accounts", "RegisterInput", "LoginInput", "ForgotInput", "ResetInput", "TokenQuery", "NewTokenInput", "TokenID", "CodeInput", "PasswordInput", "ProfileInput", "EmailInput", "NewPasswordInput", "PreferencesInput", "RevertInput", "sendEmailChange", "SocialUser", "SendVerification", "SendPasswordReset", "emailTaken", "cleanName"},
+	"app/handlers":       {"Accounts", "RegisterInput", "LoginInput", "ForgotInput", "ResetInput", "TokenQuery", "NewTokenInput", "TokenID", "CodeInput", "PasswordInput", "ProfileInput", "EmailInput", "NewPasswordInput", "PreferencesInput", "RevertInput", "sendEmailChange", "SocialUser", "SendVerification", "SendPasswordReset", "emailTaken", "cleanName", "HomeURL", "userCreated", "deletingUser", "accountKept"},
 	"app/mailers":        {"VerifyEmail", "ResetPassword", "ChangeEmail", "EmailChanging"},
 	"views":              {"AccountMenu", "SocialButton", "Register", "Login", "ForgotPassword", "ResetPassword", "Dashboard", "TwoFactorChallenge", "ConfirmPassword", "TwoFactorPage", "TwoFactor", "Choice", "SettingsPage", "Settings", "RevertEmail", "ChangeEmailMail", "EmailChangingMail", "socialButtons", "localeOptions", "zoneOptions", "VerifyEmailMail", "ResetPasswordMail", "authMail"},
 	"routes":             {"Auth"},
@@ -544,7 +547,7 @@ var authNames = map[string][]string{
 // authInertiaNames are authNames in a project of an Inertia stack.
 var authInertiaNames = map[string][]string{
 	"app/models":         {"User", "Users", "UserCols"},
-	"app/handlers":       {"Accounts", "RegisterInput", "LoginInput", "ForgotInput", "ResetInput", "TokenQuery", "NewTokenInput", "TokenID", "CodeInput", "PasswordInput", "ProfileInput", "EmailInput", "NewPasswordInput", "PreferencesInput", "RevertInput", "sendEmailChange", "SocialUser", "SendVerification", "SendPasswordReset", "emailTaken", "cleanName", "registerPage", "loginPage", "forgotPage", "resetPage", "challengePage", "confirmPage", "twoFactorPage", "dashboardPage", "settingsPage", "revertEmailPage", "NoProps", "SocialButton", "SocialProps", "ResetProps", "TwoFactorProps", "DashboardProps", "TokenProps", "SettingsProps", "Choice", "RevertEmailProps", "authUser"},
+	"app/handlers":       {"Accounts", "RegisterInput", "LoginInput", "ForgotInput", "ResetInput", "TokenQuery", "NewTokenInput", "TokenID", "CodeInput", "PasswordInput", "ProfileInput", "EmailInput", "NewPasswordInput", "PreferencesInput", "RevertInput", "sendEmailChange", "SocialUser", "SendVerification", "SendPasswordReset", "emailTaken", "cleanName", "registerPage", "loginPage", "forgotPage", "resetPage", "challengePage", "confirmPage", "twoFactorPage", "dashboardPage", "settingsPage", "revertEmailPage", "NoProps", "SocialButton", "SocialProps", "ResetProps", "TwoFactorProps", "DashboardProps", "TokenProps", "SettingsProps", "Choice", "RevertEmailProps", "authUser", "HomeURL", "userCreated", "deletingUser", "accountKept"},
 	"app/mailers":        {"VerifyEmail", "ResetPassword", "ChangeEmail", "EmailChanging"},
 	"views":              {"ChangeEmailMail", "EmailChangingMail", "VerifyEmailMail", "ResetPasswordMail", "authMail"},
 	"routes":             {"Auth"},
@@ -555,7 +558,7 @@ var authInertiaNames = map[string][]string{
 // authAPINames are authNames in an API project.
 var authAPINames = map[string][]string{
 	"app/models":         {"User", "Users", "UserCols"},
-	"app/handlers":       {"Accounts", "loginTTL", "tokenTTL", "UserResponse", "userResponse", "LoginResponse", "RegisterInput", "LoginInput", "ChallengeInput", "EmailInput", "LinkInput", "ResetInput", "ChangePasswordInput", "PasswordInput", "CodeInput", "NewTokenInput", "TokenID", "TokenResponse", "NewTokenResponse", "TwoFactorResponse", "TwoFactorSetupResponse", "RecoveryCodesResponse", "emailTaken", "cleanName", "SendVerification", "SendPasswordReset", "tooMany", "tooManyFor", "tokenResponse"},
+	"app/handlers":       {"Accounts", "loginTTL", "tokenTTL", "UserResponse", "userResponse", "LoginResponse", "RegisterInput", "LoginInput", "ChallengeInput", "EmailInput", "LinkInput", "ResetInput", "ChangePasswordInput", "PasswordInput", "CodeInput", "NewTokenInput", "TokenID", "TokenResponse", "NewTokenResponse", "TwoFactorResponse", "TwoFactorSetupResponse", "RecoveryCodesResponse", "emailTaken", "cleanName", "SendVerification", "SendPasswordReset", "tooMany", "tooManyFor", "tokenResponse", "userCreated"},
 	"app/mailers":        {"authHTML", "authMail", "authMailData", "authBody", "VerifyEmail", "ResetPassword"},
 	"routes":             {"Auth"},
 	"database/factories": {"Users", "UserPassword", "userHash"},

@@ -1,0 +1,514 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"anetos.dev/anetos"
+	"anetos.dev/anetos/anetostest"
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+	"[[.Module]]/database/factories"
+)
+
+// The organizations' tests (anetos make:orgs): every route of
+// routes/orgs.go, called by another org's owner, by a member without the
+// permission it needs and by one with it; then the flows (invitations,
+// owners, transfers, deletions) end to end.
+
+// orgsWorld is two orgs and their people. Ada owns Acme, Fay is an admin
+// there, Dan a member; Eve is on Acme's Design team, with no role on the
+// org; Carl owns Globex. Each has a personal org, and the password
+// factories.UserPassword. An invitation into Acme is pending.
+type orgsWorld struct {
+	Ada, Carl, Dan, Eve, Fay models.User
+	Acme, Globex             *orgs.Org
+	Design                   *orgs.Team
+	Invitation               *orgs.Invitation
+}
+
+// newOrgsWorld boots the app with the world.
+func newOrgsWorld(t *testing.T) (*anetostest.App, *orgsWorld) {
+	t.Helper()
+	app := anetostest.New(t, setup, anetostest.Env(map[string]string{
+		"AUTH_CLIENT_URL": "https://app.example.com",
+		"ORGS_INVITE_URL": "https://app.example.com/invitations#{token}", // as in .env[[if not .Personal]]
+		"ORGS_PERSONAL":   "false",[[end]]
+	}))
+	ctx := app.Context()
+	w := &orgsWorld{}
+	for _, p := range []struct {
+		name string
+		u    *models.User
+	}{{"Ada", &w.Ada}, {"Carl", &w.Carl}, {"Dan", &w.Dan}, {"Eve", &w.Eve}, {"Fay", &w.Fay}} {
+		u := p.u
+		*u = factories.Users.Make()
+		u.Name, u.Email = p.name, strings.ToLower(p.name)+"@example.com"
+		if err := db.Create(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orgs.CreatePersonal(ctx, u.AuthID(), "Personal"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var err error
+	if w.Acme, err = orgs.Create(orgs.As(ctx, nil, w.Ada.AuthID()), "acme", "Acme"); err != nil {
+		t.Fatal(err)
+	}
+	if w.Globex, err = orgs.Create(orgs.As(ctx, nil, w.Carl.AuthID()), "globex", "Globex"); err != nil {
+		t.Fatal(err)
+	}
+	acme := orgs.As(ctx, w.Acme, w.Ada.AuthID())
+	for id, role := range map[string]string{w.Dan.AuthID(): access.Member, w.Eve.AuthID(): access.Member, w.Fay.AuthID(): orgs.AdminRole} {
+		if err := orgs.Assign(acme, w.Acme, id, w.Acme.Scope(), role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.Design, err = orgs.CreateTeam(acme, w.Acme, "Design"); err != nil {
+		t.Fatal(err)
+	}
+	if err := orgs.AddToTeam(acme, w.Acme, w.Design.ID, w.Eve.AuthID()); err != nil {
+		t.Fatal(err)
+	}
+	// Eve keeps her seat through the team, without a role on the org.
+	if err := orgs.Unassign(acme, w.Acme, w.Eve.AuthID(), w.Acme.Scope(), access.Member); err != nil {
+		t.Fatal(err)
+	}
+	if w.Invitation, err = orgs.Invite(acme, w.Acme, "new@example.com", orgs.Target{Scope: w.Acme.Scope(), Roles: []string{access.Member}}); err != nil {
+		t.Fatal(err)
+	}
+	return app, w
+}
+
+// orgToken creates an API token of u's with abilities.
+func orgToken(t *testing.T, app *anetostest.App, u models.User, abilities ...string) string {
+	t.Helper()
+	return createOrgToken(t, app, u, abilities)
+}
+
+// createOrgToken creates an API token of u's with abilities and opts.
+func createOrgToken(t *testing.T, app *anetostest.App, u models.User, abilities []string, opts ...auth.TokenOption) string {
+	t.Helper()
+	a, err := anetos.Resolve[*auth.Auth[*models.User]](app.App)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, _, err := a.CreateToken(app.Context(), &u, "test", abilities, time.Hour, opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plain
+}
+
+// actAs sends a token of u's with every ability with the requests that
+// follow.
+func actAs(t *testing.T, app *anetostest.App, u models.User) *anetostest.App {
+	t.Helper()
+	return app.WithHeader("Authorization", "Bearer "+orgToken(t, app, u, "*"))
+}
+
+// sendJSON sends a request of any method with body as JSON.
+func sendJSON(app *anetostest.App, method, path string, body any) *anetostest.Response {
+	b, _ := json.Marshal(body)
+	req := httptest.NewRequest(method, path, bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	return app.Do(req)
+}
+
+func orgID(n int64) string { return strconv.FormatInt(n, 10) }
+
+// orgRoute is a route of an org's: how to call it, who lacks the
+// permission it needs (and gets deny), and who has it (and gets allow).
+type orgRoute struct {
+	name    string
+	method  string
+	path    string // with {org}, {team}, {invitation}, {user}, {eve}
+	body    map[string]any
+	denied  func(*orgsWorld) models.User // nil: every member may
+	deny    int
+	allowed func(*orgsWorld) models.User // nil: tested by its own test
+	allow   int
+}
+
+func ada(w *orgsWorld) models.User { return w.Ada }
+func dan(w *orgsWorld) models.User { return w.Dan }
+func eve(w *orgsWorld) models.User { return w.Eve }
+func fay(w *orgsWorld) models.User { return w.Fay }
+
+// orgProof is a body's password.
+var orgProof = map[string]any{"password": factories.UserPassword}
+
+// orgRoutes are the routes in an org: TestOrgRoutes fails for a route of
+// routes/orgs.go that is neither here nor in outsideOrgRoutes.
+var orgRoutes = []orgRoute{
+	{name: "api.orgs.show", method: "GET", path: "/api/v1/orgs/{org}", allowed: eve, allow: 200},
+	{name: "api.orgs.update", method: "PUT", path: "/api/v1/orgs/{org}", body: map[string]any{"name": "Acme Inc."}, denied: dan, deny: 403, allowed: fay, allow: 200},
+	{name: "api.members.index", method: "GET", path: "/api/v1/orgs/{org}/members", allowed: eve, allow: 200},
+	{name: "api.members.update", method: "PUT", path: "/api/v1/orgs/{org}/members/{user}", body: map[string]any{"role": "org-admin"}, denied: dan, deny: 403, allowed: fay, allow: 204},
+	{name: "api.members.remove", method: "DELETE", path: "/api/v1/orgs/{org}/members/{user}", denied: dan, deny: 403, allowed: fay, allow: 204},
+	{name: "api.orgs.leave", method: "POST", path: "/api/v1/orgs/{org}/leave", allowed: dan, allow: 204},
+	{name: "api.invitations.index", method: "GET", path: "/api/v1/orgs/{org}/invitations", denied: dan, deny: 403, allowed: fay, allow: 200},
+	{name: "api.invitations.create", method: "POST", path: "/api/v1/orgs/{org}/invitations", body: map[string]any{"email": "guest@example.com", "role": "member"}, denied: dan, deny: 403, allowed: fay, allow: 201},
+	{name: "api.invitations.resend", method: "POST", path: "/api/v1/orgs/{org}/invitations/{invitation}/resend", denied: dan, deny: 403, allowed: fay, allow: 200},
+	{name: "api.invitations.revoke", method: "DELETE", path: "/api/v1/orgs/{org}/invitations/{invitation}", denied: dan, deny: 403, allowed: fay, allow: 204},
+	{name: "api.teams.index", method: "GET", path: "/api/v1/orgs/{org}/teams", allowed: eve, allow: 200},
+	{name: "api.teams.create", method: "POST", path: "/api/v1/orgs/{org}/teams", body: map[string]any{"name": "Ops"}, denied: dan, deny: 403, allowed: fay, allow: 201},
+	{name: "api.teams.show", method: "GET", path: "/api/v1/orgs/{org}/teams/{team}", allowed: dan, allow: 200},
+	{name: "api.teams.update", method: "PUT", path: "/api/v1/orgs/{org}/teams/{team}", body: map[string]any{"name": "Designers"}, denied: dan, deny: 403, allowed: fay, allow: 200},
+	{name: "api.teams.delete", method: "DELETE", path: "/api/v1/orgs/{org}/teams/{team}", denied: dan, deny: 403, allowed: fay, allow: 204},
+	{name: "api.teams.members.add", method: "POST", path: "/api/v1/orgs/{org}/teams/{team}/members", body: map[string]any{"user": "{dan}"}, denied: dan, deny: 403, allowed: fay, allow: 204},
+	{name: "api.teams.members.remove", method: "DELETE", path: "/api/v1/orgs/{org}/teams/{team}/members/{eve}", denied: dan, deny: 403, allowed: fay, allow: 204},
+	{name: "api.orgs.change", method: "GET", path: "/api/v1/orgs/{org}/change", denied: fay, deny: 403, allowed: ada, allow: 200},
+	{name: "api.orgs.transfer", method: "POST", path: "/api/v1/orgs/{org}/transfer", body: map[string]any{"email": "carl@example.com", "slug": "acme", "password": factories.UserPassword}, denied: fay, deny: 403},
+	{name: "api.orgs.transfer.confirm", method: "POST", path: "/api/v1/orgs/{org}/transfer/confirm", body: orgProof, denied: fay, deny: 403},
+	{name: "api.orgs.change.approve", method: "POST", path: "/api/v1/orgs/{org}/change/approve", body: orgProof, denied: fay, deny: 403},
+	{name: "api.orgs.change.cancel", method: "POST", path: "/api/v1/orgs/{org}/change/cancel", denied: fay, deny: 403},
+	{name: "api.orgs.delete", method: "POST", path: "/api/v1/orgs/{org}/delete", body: map[string]any{"slug": "acme", "password": factories.UserPassword}, denied: fay, deny: 403, allowed: ada, allow: 200},
+}
+
+// url is the route's path in org, with Acme's IDs.
+func (r orgRoute) url(w *orgsWorld, org string) string {
+	return strings.NewReplacer("{org}", org, "{team}", orgID(w.Design.ID), "{invitation}", orgID(w.Invitation.ID),
+		"{user}", w.Dan.AuthID(), "{eve}", w.Eve.AuthID()).Replace(r.path)
+}
+
+// call makes the route's request to path, as u.
+func (r orgRoute) call(t *testing.T, app *anetostest.App, w *orgsWorld, u models.User, path string) *anetostest.Response {
+	t.Helper()
+	actAs(t, app, u)
+	body := map[string]any{}
+	for k, v := range r.body {
+		if v == "{dan}" {
+			v = w.Dan.AuthID()
+		}
+		body[k] = v
+	}
+	if r.method == "GET" {
+		return app.GetJSON(path)
+	}
+	return sendJSON(app, r.method, path, body)
+}
+
+// TestOrgRoutes checks each of an org's routes: Globex's owner gets a 404
+// at Acme's URL, and at Globex's own with Acme's IDs; an Acme member
+// without the permission gets a 403 (or a 404); one with it gets through,
+// but not with a token without every ability, nor one limited to a
+// resource of Acme's (orgs.LimitTo's, which make:crud --org's resources
+// give).
+func TestOrgRoutes(t *testing.T) {
+	covered := map[string]bool{}
+	for _, r := range orgRoutes {
+		covered[r.name] = true
+		t.Run(r.name, func(t *testing.T) {
+			app, w := newOrgsWorld(t)
+			r.call(t, app, w, w.Carl, r.url(w, "acme")).AssertNotFound()
+			if strings.Count(r.path, "{") > 1 { // Acme's IDs in Globex's URL
+				r.call(t, app, w, w.Carl, r.url(w, "globex")).AssertNotFound()
+			}
+			if r.denied != nil {
+				r.call(t, app, w, r.denied(w), r.url(w, "acme")).AssertStatus(r.deny)
+			}
+			if r.allowed != nil {
+				r.call(t, app, w, r.allowed(w), r.url(w, "acme")).AssertStatus(r.allow)
+				u := r.allowed(w)
+				narrow := orgToken(t, app, u, "deploy")
+				limited := createOrgToken(t, app, u, []string{"*"}, auth.LimitTo(u.AuthID(), string(w.Acme.Scope())+"/thing:1"))
+				for _, tok := range []string{narrow, limited} {
+					app.WithHeader("Authorization", "Bearer "+tok)
+					if r.method == "GET" {
+						app.GetJSON(r.url(w, "acme")).AssertForbidden()
+					} else {
+						sendJSON(app, r.method, r.url(w, "acme"), r.body).AssertStatus(http.StatusForbidden)
+					}
+				}
+			}
+		})
+	}
+	for _, name := range outsideOrgRoutes {
+		covered[name] = true
+	}
+	app := anetostest.New(t, setup)
+	for _, r := range app.Router().Routes() {
+		if strings.HasSuffix(r.File, "routes/orgs.go") && !covered[r.Name] {
+			t.Errorf("route %s %s (%s) of routes/orgs.go isn't tested", r.Method, r.Pattern, r.Name)
+		}
+	}
+}
+
+// outsideOrgRoutes are the routes of routes/orgs.go outside any org,
+// tested by TestOutsideOrgRoutes and the flows.
+var outsideOrgRoutes = []string{"api.orgs.index", "api.orgs.create", "api.transfers.index", "api.transfers.accept",
+	"api.transfers.cancel", "api.orgs.deleted", "api.orgs.restore", "api.orgs.invitations.lookup",
+	"api.orgs.invitations.accept", "api.orgs.invitations.decline", "api.orgs.invitations.index"}
+
+// TestOutsideOrgRoutes checks the routes outside any org: each acts on
+// the user's own orgs, invitations and offers only, whatever ID is given.
+func TestOutsideOrgRoutes(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	var mine []struct {
+		Slug string `json:"slug"`
+	}
+	actAs(t, app, w.Carl).GetJSON("/api/v1/orgs").AssertOK().JSON(&mine)
+	slugs := []string{}
+	for _, o := range mine {
+		slugs = append(slugs, o.Slug)
+	}
+	if !slices.Contains(slugs, "globex") || slices.Contains(slugs, "acme") {
+		t.Errorf("Carl's orgs: %v", slugs)
+	}
+	app.PostJSON("/api/v1/orgs", map[string]any{"slug": "acme", "name": "Mine"}).AssertValidationErrors("slug")
+	app.PostJSON("/api/v1/orgs", map[string]any{"slug": "rockets", "name": "Rockets"}).AssertCreated().AssertJSONPath("slug", "rockets")
+	// Another address's invitation, by its ID or its link: as good as none.
+	token := lastOrgInvitation(t, app, "new@example.com")
+	app.PostJSON("/api/v1/invitations/accept", map[string]any{"id": w.Invitation.ID}).AssertNotFound()
+	app.PostJSON("/api/v1/invitations/accept", map[string]any{"token": token}).AssertStatus(http.StatusForbidden)
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": token}).AssertOK().AssertJSONPath("org.name", "Acme")
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": "not-a-token"}).AssertNotFound()
+	// A transfer offered to someone else, a deleted org someone else owns.
+	withCoOwner(t, app, w)
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/transfer", withFields(orgProof, "email", "carl@example.com", "slug", "acme")).AssertOK()
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertOK()
+	offers, err := orgs.TransfersFor(app.Context(), w.Carl.AuthID())
+	if err != nil || len(offers) != 1 {
+		t.Fatalf("offers: %v, %v", offers, err)
+	}
+	actAs(t, app, w.Carl).GetJSON("/api/v1/transfers").AssertOK().AssertJSONPath("0.org.slug", "acme")
+	actAs(t, app, w.Dan).PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/accept", orgProof).AssertNotFound()
+	app.PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/cancel", nil).AssertNotFound()
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/change/cancel", nil).AssertNoContent()
+	app.PostJSON("/api/v1/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertOK().AssertJSONPath("change.kind", "deletion")
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertOK().AssertJSONPath("deleted", true)
+	actAs(t, app, w.Dan).GetJSON("/api/v1/deleted-orgs").AssertOK().AssertJSON([]any{})
+	app.PostJSON("/api/v1/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
+	actAs(t, app, w.Carl).PostJSON("/api/v1/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
+	actAs(t, app, w.Ada).GetJSON("/api/v1/deleted-orgs").AssertOK().AssertJSONPath("0.slug", "acme")
+	app.PostJSON("/api/v1/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertOK().AssertJSONPath("slug", "acme")
+	actAs(t, app, w.Dan).GetJSON("/api/v1/orgs/acme").AssertOK()
+}
+
+// TestOrgIDsInBodies checks the IDs a body sends: another org's member
+// or team is refused, in an org where the user may do the rest.
+func TestOrgIDsInBodies(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Carl)
+	app.PostJSON("/api/v1/orgs/globex/invitations", map[string]any{"email": "x@example.com", "team_id": w.Design.ID}).AssertNotFound()
+	team, err := orgs.CreateTeam(orgs.As(app.Context(), w.Globex, w.Carl.AuthID()), w.Globex, "Ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.PostJSON("/api/v1/orgs/globex/teams/"+orgID(team.ID)+"/members", map[string]any{"user": w.Dan.AuthID()}).AssertValidationErrors("user")
+	app.PutJSON("/api/v1/orgs/globex/members/"+w.Dan.AuthID(), map[string]any{"role": "member"}).AssertNotFound()
+	if ok, _ := orgs.IsMember(app.Context(), w.Globex, w.Dan.AuthID()); ok {
+		t.Error("Dan got into Globex")
+	}
+}
+
+// withFields adds fields to a body.
+func withFields(body map[string]any, kv ...string) map[string]any {
+	out := map[string]any{}
+	for k, v := range body {
+		out[k] = v
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		out[kv[i]] = kv[i+1]
+	}
+	return out
+}
+
+// lastOrgInvitation returns the link's token of the last invitation
+// emailed to email.
+func lastOrgInvitation(t *testing.T, app *anetostest.App, email string) string {
+	t.Helper()
+	sent := anetostest.Mailables[orgs.InvitationMail](app)
+	for _, m := range slices.Backward(sent) {
+		if m.Invitation.Email == email {
+			_, token, ok := strings.Cut(m.URL, "#")
+			if !ok {
+				t.Fatalf("invitation link without #: %s", m.URL)
+			}
+			return token
+		}
+	}
+	t.Fatalf("no invitation emailed to %s", email)
+	return ""
+}
+
+// withCoOwner makes Fay an owner of Acme, and lets the time pass after
+// which a new owner may approve (ORGS_CHANGE_TTL).
+func withCoOwner(t *testing.T, app *anetostest.App, w *orgsWorld) {
+	t.Helper()
+	actAs(t, app, w.Ada).PutJSON("/api/v1/orgs/acme/members/"+w.Fay.AuthID(), withFields(orgProof, "role", "org-owner")).AssertNoContent()
+	app.Travel(7*24*time.Hour + time.Minute)
+}
+
+// changeState is the org's pending change's state, "" for none.
+func changeState(t *testing.T, app *anetostest.App, org *orgs.Org, owner models.User) string {
+	t.Helper()
+	c, err := orgs.PendingChange(orgs.As(app.Context(), org, owner.AuthID()), org)
+	if err != nil {
+		return ""
+	}
+	return c.State
+}
+[[- if .Personal]]
+
+// TestPersonalOrg checks that registering creates the user's personal
+// org.
+func TestPersonalOrg(t *testing.T) {
+	app, _ := newOrgsWorld(t)
+	var res struct {
+		Token string `json:"token"`
+	}
+	app.PostJSON("/api/v1/register", map[string]any{
+		"name": "Gina", "email": "gina@example.com",
+		"password": "correct horse", "password_confirmation": "correct horse",
+	}).AssertCreated().JSON(&res)
+	app.WithHeader("Authorization", "Bearer "+res.Token)
+	app.GetJSON("/api/v1/orgs").AssertOK().AssertJSONPath("0.personal", true)
+}
+[[- end]]
+
+// TestOrgInvitations follows an invitation from the email to a member:
+// looking it up with the link's token, accepting it with the invited
+// address, once.
+func TestOrgInvitations(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/invitations", map[string]any{"email": "carl@example.com", "role": "member"}).AssertCreated()
+	sent := anetostest.Mailables[orgs.InvitationMail](app)
+	if url := sent[len(sent)-1].URL; !strings.HasPrefix(url, "https://app.example.com/invitations#") {
+		t.Errorf("the link goes to %s, not the client", url)
+	}
+	token := lastOrgInvitation(t, app, "carl@example.com")
+	app.WithHeader("Authorization", "")
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": token}).AssertOK().AssertJSONPath("org.name", "Acme")
+	// A token without every ability neither lists nor accepts.
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Carl, "deploy"))
+	app.GetJSON("/api/v1/invitations").AssertForbidden()
+	app.PostJSON("/api/v1/invitations/accept", map[string]any{"token": token}).AssertForbidden()
+	actAs(t, app, w.Carl).GetJSON("/api/v1/invitations").AssertOK().AssertJSONPath("invitations.0.org.name", "Acme")
+	app.PostJSON("/api/v1/invitations/accept", map[string]any{"token": token}).AssertOK().AssertJSONPath("slug", "acme")
+	app.GetJSON("/api/v1/orgs/acme/members").AssertOK()
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": token}).AssertNotFound() // used once
+	// Declined with the link alone; resent and revoked.
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/invitations", map[string]any{"email": "hal@example.com", "team_id": w.Design.ID}).AssertCreated()
+	hal := lastOrgInvitation(t, app, "hal@example.com")
+	app.WithHeader("Authorization", "")
+	app.PostJSON("/api/v1/invitations/decline", map[string]any{"token": hal}).AssertNoContent()
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": hal}).AssertNotFound()
+	var inv struct {
+		ID int64 `json:"id"`
+	}
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/invitations", map[string]any{"email": "jay@example.com", "role": "member"}).AssertCreated().JSON(&inv)
+	jay := lastOrgInvitation(t, app, "jay@example.com")
+	app.PostJSON("/api/v1/orgs/acme/invitations/"+orgID(inv.ID)+"/resend", nil).AssertOK()
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": jay}).AssertNotFound()
+	app.DeleteJSON("/api/v1/orgs/acme/invitations/" + orgID(inv.ID)).AssertNoContent()
+	app.PostJSON("/api/v1/invitations/lookup", map[string]any{"token": lastOrgInvitation(t, app, "jay@example.com")}).AssertNotFound()
+	// One of the two targets, not both.
+	app.PostJSON("/api/v1/orgs/acme/invitations", map[string]any{"email": "kim@example.com", "role": "member", "team_id": w.Design.ID}).AssertValidationErrors("role")
+}
+
+// TestOrgOwners checks that making or unmaking an owner takes the
+// password, that the org keeps one, and what admins can't do.
+func TestOrgOwners(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay)
+	app.PutJSON("/api/v1/orgs/acme/members/"+w.Dan.AuthID(), withFields(orgProof, "role", "org-owner")).AssertForbidden()
+	app.PostJSON("/api/v1/orgs/acme/transfer", withFields(orgProof, "email", "carl@example.com", "slug", "acme")).AssertForbidden()
+	sendJSON(app, "DELETE", "/api/v1/orgs/acme/members/"+w.Ada.AuthID(), orgProof).AssertForbidden()
+	actAs(t, app, w.Ada)
+	app.PutJSON("/api/v1/orgs/acme/members/"+w.Fay.AuthID(), map[string]any{"role": "org-owner"}).AssertValidationErrors("password")
+	app.PutJSON("/api/v1/orgs/acme/members/"+w.Fay.AuthID(), map[string]any{"role": "org-owner", "password": "wrong"}).AssertValidationErrors("password")
+	app.PutJSON("/api/v1/orgs/acme/members/"+w.Fay.AuthID(), withFields(orgProof, "role", "org-owner")).AssertNoContent()
+	actAs(t, app, w.Fay).PutJSON("/api/v1/orgs/acme/members/"+w.Ada.AuthID(), withFields(orgProof, "role", "member")).AssertNoContent()
+	app.PutJSON("/api/v1/orgs/acme/members/"+w.Fay.AuthID(), withFields(orgProof, "role", "member")).AssertValidationErrors("role")
+	app.PostJSON("/api/v1/orgs/acme/leave", nil).AssertValidationErrors("org")
+	actAs(t, app, w.Dan).PostJSON("/api/v1/orgs/acme/leave", nil).AssertNoContent()
+	app.GetJSON("/api/v1/orgs/acme").AssertNotFound()
+}
+
+// TestOrgTransfer hands Acme over to Carl, every step with the password
+// in its body; a day after the last, orgs:run-due carries it out.
+func TestOrgTransfer(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	withCoOwner(t, app, w)
+	start := withFields(orgProof, "email", "carl@example.com", "slug", "acme")
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/transfer", map[string]any{"email": "carl@example.com", "slug": "acme"}).AssertValidationErrors("password")
+	app.PostJSON("/api/v1/orgs/acme/transfer", withFields(start, "slug", "acme-inc")).AssertValidationErrors("slug")
+	app.PostJSON("/api/v1/orgs/acme/transfer", start).AssertOK().AssertJSONPath("change.state", orgs.AwaitingApproval)
+	app.PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertForbidden() // not her own
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/change/approve", map[string]any{}).AssertValidationErrors("password")
+	app.PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertOK().AssertJSONPath("change.state", orgs.AwaitingAcceptance)
+	offers, _ := orgs.TransfersFor(app.Context(), w.Carl.AuthID())
+	actAs(t, app, w.Carl).PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/accept", nil).AssertValidationErrors("password")
+	app.PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/accept", orgProof).AssertNoContent()
+	actAs(t, app, w.Ada).GetJSON("/api/v1/orgs/acme/change").AssertOK().AssertJSONPath("change.state", orgs.AwaitingConfirmation)
+	app.PostJSON("/api/v1/orgs/acme/transfer/confirm", orgProof).AssertOK().AssertJSONPath("change.state", orgs.Waiting)
+	app.Travel(25 * time.Hour)
+	if due, err := orgs.RunDue(app.Context()); err != nil || due.Transferred != 1 {
+		t.Fatalf("run-due: %+v, %v", due, err)
+	}
+	actAs(t, app, w.Carl).GetJSON("/api/v1/orgs/acme").AssertOK()
+	for _, u := range []models.User{w.Ada, w.Dan, w.Fay} {
+		actAs(t, app, u).GetJSON("/api/v1/orgs/acme").AssertNotFound()
+	}
+}
+
+// TestOrgTransferCanceled cancels a transfer by its recipient, then
+// another by another owner: nothing changes.
+func TestOrgTransferCanceled(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	withCoOwner(t, app, w)
+	start := withFields(orgProof, "email", "carl@example.com", "slug", "acme")
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/transfer", start).AssertOK()
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertOK()
+	offers, _ := orgs.TransfersFor(app.Context(), w.Carl.AuthID())
+	actAs(t, app, w.Carl).PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/cancel", nil).AssertNoContent()
+	if s := changeState(t, app, w.Acme, w.Ada); s != "" {
+		t.Fatalf("after the recipient canceled: %q", s)
+	}
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/transfer", start).AssertOK()
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/change/cancel", nil).AssertNoContent()
+	actAs(t, app, w.Ada).GetJSON("/api/v1/orgs/acme/change").AssertOK().AssertJSONPath("change", nil)
+}
+
+// TestOrgDeletionPurged deletes Acme, then purges it after the grace
+// period: it can't be restored, and its slug is free.
+func TestOrgDeletionPurged(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/delete", map[string]any{"slug": "acme"}).AssertValidationErrors("password")
+	app.PostJSON("/api/v1/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertOK().AssertJSONPath("deleted", true)
+	actAs(t, app, w.Dan).GetJSON("/api/v1/orgs/acme").AssertNotFound()
+	app.Travel(31 * 24 * time.Hour)
+	if due, err := orgs.RunDue(app.Context()); err != nil || due.Purged != 1 {
+		t.Fatalf("run-due: %+v, %v", due, err)
+	}
+	actAs(t, app, w.Ada).PostJSON("/api/v1/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
+	app.PostJSON("/api/v1/orgs", map[string]any{"slug": "acme", "name": "Acme again"}).AssertCreated()
+}
+
+// TestOrgTeams checks a team's members: added from the org's only.
+func TestOrgTeams(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/teams/"+orgID(w.Design.ID)+"/members", map[string]any{"user": w.Dan.AuthID()}).AssertNoContent()
+	var team struct {
+		Members []string `json:"members"`
+	}
+	app.GetJSON("/api/v1/orgs/acme/teams/" + orgID(w.Design.ID)).AssertOK().JSON(&team)
+	if !slices.Contains(team.Members, w.Dan.AuthID()) || !slices.Contains(team.Members, w.Eve.AuthID()) {
+		t.Errorf("Design's members: %v", team.Members)
+	}
+	app.PostJSON("/api/v1/orgs/acme/teams/"+orgID(w.Design.ID)+"/members", map[string]any{"user": w.Carl.AuthID()}).AssertValidationErrors("user")
+}

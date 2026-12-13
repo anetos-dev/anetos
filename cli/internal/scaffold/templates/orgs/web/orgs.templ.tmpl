@@ -1,0 +1,213 @@
+package views
+
+import (
+	"context"
+
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/view"
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/public"
+	"[[.Module]]/views/ui"
+)
+
+// The pages outside any org (anetos make:orgs): the user's orgs, an
+// invitation's link. Their text is in locales/en/orgs.yaml.
+
+// OrgsPage lists the user's orgs, the invitations and transfers offered
+// to them, the deleted orgs they may restore, and the form of a new org.
+templ OrgsPage(home OrgsHome) {
+	@Layout(i18n.T(ctx, "orgs.index.title")) {
+		@ui.PageHeader(i18n.T(ctx, "orgs.index.title"), "")
+		if len(home.Invitations) > 0 {
+			@ui.Card(i18n.T(ctx, "orgs.index.invitations")) {
+				@ui.Table() {
+					<tbody>
+						for _, inv := range home.Invitations {
+							<tr>
+								<td>{ i18n.T(ctx, "orgs.index.invited", "inviter", inv.Inviter.Name, "org", inv.Org.Name, "what", invitedTarget(ctx, inv)) }</td>
+								@ui.ActionsCell() {
+									@ui.PostButton(web.MustURL(ctx, "invitations.accept", inv.Invitation.ID), "POST", ui.Primary, ui.Small) {
+										{ i18n.T(ctx, "orgs.index.accept") }
+									}
+									@ui.PostButton(web.MustURL(ctx, "invitations.decline", inv.Invitation.ID), "POST", ui.Secondary, ui.Small) {
+										{ i18n.T(ctx, "orgs.index.decline") }
+									}
+								}
+							</tr>
+						}
+					</tbody>
+				}
+			}
+		}
+		for _, o := range home.Offers {
+			@ui.Card(i18n.T(ctx, "orgs.index.offer", "org", o.Org.Name)) {
+				<p>{ i18n.T(ctx, "orgs.index.offer_text") }</p>
+				@ui.Form(web.MustURL(ctx, "transfers.accept", o.Change.ID), "POST", nil) {
+					@proofFields()
+					@ui.Actions() {
+						@ui.Button(ui.Primary, nil) {
+							{ i18n.T(ctx, "orgs.index.accept_transfer") }
+						}
+					}
+				}
+				@ui.PostButton(web.MustURL(ctx, "transfers.cancel", o.Change.ID), "POST", ui.Secondary, ui.Small) {
+					{ i18n.T(ctx, "orgs.index.decline_transfer") }
+				}
+			}
+		}
+		@ui.Card(i18n.T(ctx, "orgs.index.yours")) {
+			if len(home.Orgs) == 0 {
+				@ui.Empty(i18n.T(ctx, "orgs.index.none"))
+			} else {
+				<ul>
+					for i := range home.Orgs {
+						<li>
+							<a href={ orgURL(ctx, &home.Orgs[i]) }>{ home.Orgs[i].Name }</a>
+							if home.Orgs[i].IsPersonal() {
+								@ui.Badge(ui.Neutral) {
+									{ i18n.T(ctx, "orgs.index.personal") }
+								}
+							}
+						</li>
+					}
+				</ul>
+			}
+		}
+		@ui.Card(i18n.T(ctx, "orgs.index.new")) {
+			@ui.Form(web.MustURL(ctx, "orgs.create"), "POST", nil) {
+				@ui.Field("name", i18n.T(ctx, "orgs.fields.name"), "") {
+					@ui.Input("name", "", view.Old(ctx, "name", ""), nil)
+				}
+				@ui.Field("slug", i18n.T(ctx, "orgs.fields.slug"), i18n.T(ctx, "orgs.index.slug_hint")) {
+					@ui.Input("slug", "", view.Old(ctx, "slug", ""), templ.Attributes{"pattern": "[a-z][a-z0-9-]*"})
+				}
+				@ui.Actions() {
+					@ui.Button(ui.Primary, nil) {
+						{ i18n.T(ctx, "orgs.index.create") }
+					}
+				}
+			}
+		}
+		if len(home.Deleted) > 0 {
+			@ui.Card(i18n.T(ctx, "orgs.index.deleted")) {
+				@ui.Table() {
+					<tbody>
+						for _, o := range home.Deleted {
+							<tr>
+								<td>
+									{ o.Name }
+									if o.PurgeAt != nil {
+										{ " · " + i18n.T(ctx, "orgs.index.purge_at", "date", i18n.Date(ctx, *o.PurgeAt)) }
+									}
+								</td>
+								@ui.ActionsCell() {
+									@ui.PostButton(web.MustURL(ctx, "orgs.restore", o.ID), "POST", ui.Secondary, ui.Small) {
+										{ i18n.T(ctx, "orgs.index.restore") }
+									}
+								}
+							</tr>
+						}
+					</tbody>
+				}
+			}
+		}
+	}
+}
+
+// orgURL links to an org's overview from outside it.
+func orgURL(ctx context.Context, o *orgs.Org) templ.SafeURL {
+	u, err := orgs.URL(ctx, o, "orgs.home")
+	if err != nil {
+		return "#"
+	}
+	return templ.SafeURL(u)
+}
+
+// InvitationLinkPage is where an invitation's email links: its script
+// (public/static/invitation.js) posts the token after # (which browsers
+// don't send) and takes it out of the address bar.
+templ InvitationLinkPage() {
+	@Layout(i18n.T(ctx, "orgs.link.title")) {
+		@ui.Narrow() {
+			<h1>{ i18n.T(ctx, "orgs.link.title") }</h1>
+			@ui.Form(web.MustURL(ctx, "invitations.open"), "POST", templ.Attributes{"id": "invitation"}) {
+				<input type="hidden" name="token" id="token"/>
+				<noscript>{ i18n.T(ctx, "orgs.link.noscript") }</noscript>
+			}
+			<p id="no-token" hidden>{ i18n.T(ctx, "orgs.link.no_token") }</p>
+			<script src={ public.Assets.URL("invitation.js") } defer></script>
+		}
+	}
+}
+
+
+// InvitationGone is an invitation that expired, was used or was revoked.
+templ InvitationGone() {
+	@Layout(i18n.T(ctx, "orgs.link.title")) {
+		@ui.Narrow() {
+			<h1>{ i18n.T(ctx, "orgs.link.title") }</h1>
+			<p>{ i18n.T(ctx, "orgs.errors.invitation_invalid") }</p>
+		}
+	}
+}
+
+// InvitationPage shows an invitation, with the buttons to accept it
+// (logged in as the invited address) and decline it.
+templ InvitationPage(inv orgs.Invited, token string, loggedIn bool) {
+	@Layout(i18n.T(ctx, "orgs.link.title")) {
+		@ui.Narrow() {
+			<h1>{ i18n.T(ctx, "orgs.link.join", "org", inv.Org.Name) }</h1>
+			@ui.Card("") {
+				<p>{ i18n.T(ctx, "orgs.index.invited", "inviter", inv.Inviter.Name, "org", inv.Org.Name, "what", invitedTarget(ctx, inv)) }</p>
+				<p>{ i18n.T(ctx, "orgs.link.for", "email", inv.Invitation.Email) }</p>
+				if loggedIn {
+					@ui.Form(web.MustURL(ctx, "invitations.accept-link"), "POST", nil) {
+						<input type="hidden" name="token" value={ token }/>
+						@ui.Actions() {
+							@ui.Button(ui.Primary, nil) {
+								{ i18n.T(ctx, "orgs.index.accept") }
+							}
+						}
+					}
+				} else {
+					<p>
+						{ i18n.T(ctx, "orgs.link.log_in") }
+						<a href={ web.URL(ctx, "login") }>{ i18n.T(ctx, "orgs.link.login") }</a>
+						·
+						<a href={ web.URL(ctx, "register") }>{ i18n.T(ctx, "orgs.link.register") }</a>
+					</p>
+				}
+				@ui.Form(web.MustURL(ctx, "invitations.decline-link"), "POST", nil) {
+					<input type="hidden" name="token" value={ token }/>
+					@ui.Button(ui.Secondary, nil, ui.Small) {
+						{ i18n.T(ctx, "orgs.index.decline") }
+					}
+				}
+			}
+		}
+	}
+}
+
+// proofFields ask for the password, and the two-factor code of users who
+// have it on, for a step that takes them in its request.
+templ proofFields() {
+	@ui.Field("password", i18n.T(ctx, "orgs.fields.password"), "") {
+		@ui.Input("password", "password", "", templ.Attributes{"autocomplete": "current-password", "required": true})
+	}
+	@ui.Field("code", i18n.T(ctx, "orgs.fields.code"), i18n.T(ctx, "orgs.fields.code_hint")) {
+		@ui.Input("code", "", "", templ.Attributes{"autocomplete": "one-time-code", "inputmode": "numeric"})
+	}
+}
+
+// optionalProofFields are proofFields for a form that needs them only to
+// make or unmake an owner.
+templ optionalProofFields() {
+	@ui.Field("password", i18n.T(ctx, "orgs.fields.password"), i18n.T(ctx, "orgs.fields.password_owner_hint")) {
+		@ui.Input("password", "password", "", templ.Attributes{"autocomplete": "current-password"})
+	}
+	@ui.Field("code", i18n.T(ctx, "orgs.fields.code"), i18n.T(ctx, "orgs.fields.code_hint")) {
+		@ui.Input("code", "", "", templ.Attributes{"autocomplete": "one-time-code", "inputmode": "numeric"})
+	}
+}

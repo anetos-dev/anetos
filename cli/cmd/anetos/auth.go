@@ -25,8 +25,10 @@ the handlers, the pages and emails, the routes, the users table's
 migration, setupAuth (auth.go) and its tests, adds the SOCIAL_*
 settings to .env and .env.example, calls setupAuth from setup in
 main.go, and adds the account links (AccountMenu) to the layout's
-header. Logging in leads to /dashboard: AUTH_HOME_URL, or the default in
-auth.go, sets another page. The code is yours to change; hashing, tokens, sessions and
+header. Logging in leads to /dashboard: AUTH_HOME_URL, or HomeURL in
+app/handlers/accounts.go, sets another page; accounts.go's hooks run
+when a user is created and before an account is deleted (make:orgs
+fills them in). The code is yours to change; hashing, tokens, sessions and
 throttling stay in package auth, the login flow in package social.
 
 In an API project (anetos new --stack=api), it writes JSON endpoints

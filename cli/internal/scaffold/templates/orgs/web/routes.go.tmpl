@@ -1,0 +1,96 @@
+package routes
+
+import (
+	"net/http"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/session"
+	"anetos.dev/anetos/web"
+	"anetos.dev/anetos/web/ratelimit"
+
+	"[[.Module]]/app/handlers"
+	"[[.Module]]/app/models"
+)
+
+// Orgs adds the routes of organizations (anetos make:orgs): outside any
+// org, the user's orgs, invitations and transfer offers; inside one
+// (/orgs/{org}/…, o.Group), its overview, members, teams and settings.
+// orgs_test.go calls every route of this file.
+func Orgs(r *web.Router, sessions *session.Manager, a *auth.Auth[*models.User], o *orgs.Orgs) {
+	pages := r.Group("", sessions.Middleware, web.CSRF(), a.Middleware)
+
+	// An invitation's link: the page reads the token after # and posts
+	// it, so it stays out of logs. The routes taking a token are
+	// rate-limited per client and answer with no-store and no-referrer;
+	// declining needs only the link, accepting a login.
+	invite := handlers.Invitations{Auth: a}
+	links := pages.With(noStore)
+	tokens := links.With(ratelimit.Middleware("invitations", ratelimit.PerMinute(10), ratelimit.PerHour(100)))
+	links.Get("/invitations", invite.LinkPage).Name("invitations.link")
+	tokens.Post("/invitations/open", web.H(invite.Open)).Name("invitations.open")
+	tokens.Post("/invitations/decline", web.H(invite.DeclineLink)).Name("invitations.decline-link")
+	tokens.With(a.Require).Post("/invitations/accept", web.H(invite.AcceptLink)).Name("invitations.accept-link")
+
+	loggedIn := pages.Group("", a.Require)
+
+	// Outside any org: the user's orgs, where logging in leads, a new
+	// org, their invitations and transfer offers, and the orgs they may
+	// restore.
+	home := handlers.Orgs{Auth: a}
+	loggedIn.Get("/orgs", home.Index).Name("orgs.index")
+	loggedIn.Get("/orgs/enter", home.Enter).Name("orgs.enter")
+	loggedIn.Post("/orgs", web.H(home.Create)).Name("orgs.create")
+	loggedIn.Post("/invitations/{id}/accept", web.H(invite.Accept)).Name("invitations.accept")
+	loggedIn.Post("/invitations/{id}/decline", web.H(invite.Decline)).Name("invitations.decline")
+	loggedIn.Post("/transfers/{id}/accept", web.H(home.AcceptTransfer)).Name("transfers.accept")
+	loggedIn.Post("/transfers/{id}/cancel", web.H(home.CancelOffer)).Name("transfers.cancel")
+	loggedIn.Post("/deleted-orgs/{id}/restore", web.H(home.Restore)).Name("orgs.restore")
+
+	// In an org: o.Group finds it from the path and lets in its members
+	// only (404 for anyone else). Route URLs fill {org} from the current
+	// org: web.URL(ctx, "members.index") is /orgs/acme/members. With
+	// ORGS_STRATEGY=subdomain, the org's paths are the app's own, so none
+	// may be one of the app's other routes.
+	in := o.Group(loggedIn)
+	in.Get("/overview", home.Overview).Name("orgs.home")
+
+	members := handlers.Members{Auth: a}
+	in.Get("/members", members.Index).Name("members.index")
+	in.Put("/members/{user}", web.H(members.SetRole)).Name("members.update")
+	in.Delete("/members/{user}", web.H(members.Remove)).Name("members.remove")
+	in.Post("/leave", members.Leave).Name("orgs.leave")
+	in.Post("/invitations", web.H(members.Invite)).Name("invitations.create")
+	in.Post("/invitations/{id}/resend", web.H(members.Resend)).Name("invitations.resend")
+	in.Delete("/invitations/{id}", web.H(members.Revoke)).Name("invitations.revoke")
+
+	teams := handlers.Teams{}
+	in.Get("/teams", teams.Index).Name("teams.index")
+	in.Post("/teams", web.H(teams.Create)).Name("teams.create")
+	in.Get("/teams/{id}", web.H(teams.Show)).Name("teams.show")
+	in.Put("/teams/{id}", web.H(teams.Rename)).Name("teams.update")
+	in.Delete("/teams/{id}", web.H(teams.Delete)).Name("teams.delete")
+	in.Post("/teams/{id}/members", web.H(teams.AddMember)).Name("teams.members.add")
+	in.Delete("/teams/{id}/members/{user}", web.H(teams.RemoveMember)).Name("teams.members.remove")
+
+	// The org's settings: its name, and its transfer and deletion, each
+	// step taking the password (and the two-factor code) in its request.
+	settings := handlers.OrgSettings{Auth: a}
+	in.Get("/settings", settings.Show).Name("orgs.settings")
+	in.Put("/settings", web.H(settings.Rename)).Name("orgs.rename")
+	in.Post("/transfer", web.H(settings.StartTransfer)).Name("orgs.transfer")
+	in.Post("/transfer/confirm", web.H(settings.ConfirmTransfer)).Name("orgs.transfer.confirm")
+	in.Post("/change/approve", web.H(settings.Approve)).Name("orgs.change.approve")
+	in.Post("/change/cancel", settings.Cancel).Name("orgs.change.cancel")
+	in.Post("/delete", web.H(settings.StartDeletion)).Name("orgs.delete")
+}
+
+// noStore keeps an invitation's pages, which hold its token, out of
+// caches and referrers.
+func noStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}

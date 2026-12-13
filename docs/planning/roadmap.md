@@ -828,12 +828,16 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 
 | WP | Work package | Notes |
 |---|---|---|
-| G1 | web and api | `make:orgs` (pages or endpoints, OpenAPI, mail, `orgs.yaml`, tests); `make:crud` for org-owned resources and children; `make:auth` creating the personal org |
-| G2 | Inertia stacks | The same for react, vue and svelte |
-| G3 | SPAs | The same for the three SPAs |
-| AD2 | Admin | Orgs, members, teams, invitations and transfers in the admin |
+| GEN1a | `make:orgs`: web and api | `make:orgs` (pages or endpoints, OpenAPI, `orgs.yaml`, tests), `make:auth`'s hooks creating the personal org and removing a deleted user from their orgs (design D495–D500, D502, D503) |
+| GEN1b | Org-owned `make:crud`: web and api | `make:crud … --org` (resources with three roles each, people, invitations, limited tokens), `--parent` (children at any depth), `--org=open`, `--org=shared` (D501) |
+| GEN2 | Inertia stacks | The same for react, vue and svelte |
+| GEN3 | SPAs | The same for the three SPAs |
+| AD3 | Admin | Orgs, members, teams, invitations and transfers in the admin |
 | E9 | Docs and exit check | A guide per stack, translations (bn, es, fr), the coding-agent skill and `AGENTS.md`; a docs-only reader per stack and database, an audit |
 | R9 | Release | v0.9.0 |
+
+The plan's G1–G3 and AD2 were renamed GEN1–GEN3 and AD3 (D495): G1
+was the GCS driver and AD2 the admin dashboard.
 
 **Exit criteria**
 
@@ -841,6 +845,14 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
   `make:crud Project … --org` and a child resource give a tested app with
   orgs, teams, invitations, transfer and deletion, on the three databases.
 - A docs-only reader per stack builds it from the guides.
+
+**Progress**
+
+| WP | Status |
+|---|---|
+| GEN1 Design | ✅ Designed 2026-12-13 (design §15.1's generators, D495–D502; Samiul's choices: hooks in `make:auth`, three roles per resource kind, people, invitations and tokens on a resource's pages, `orgs`' own emails, children at any depth, open and shared kinds, two parts, the IDs) |
+| GEN1a `make:orgs` | ✅ Done 2026-12-13 (design D495–D503): `make:orgs [--no-personal]` after `make:auth` in the web stack (templ pages: the user's orgs, an org's overview, members, teams, invitations, settings, transfer and deletion with the password in each step's request, the invitation link's page, `@mainNav`) and the api stack (JSON under `/api/v1` with `o.InvitationRoutes` and `openapi.json`, for full tokens only); `setupOrgs`, `app/access`, the English text, tests calling every route of `routes/orgs.go` and the flows; `make:auth`'s `app/handlers/accounts.go` hooks (personal orgs, `orgs.RemoveUser`, `/orgs/enter`), written where missing in older projects; `make:admin` in either order; guide "Generate organizations". Review111's 9 findings and most nits fixed (a broken `FRONTEND_TESTS` check, projects from before v0.9, narrow tokens joining orgs through invitations, the Inertia auth test, untested controls, two existence leaks) |
+| GEN1b Org-owned `make:crud` | Next |
 
 ---
 
@@ -1048,3 +1060,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-12 | SC1 (checks for organizations) done (design D483–D488) |
 | 2026-12-13 | E8 (`examples/orgs`, the organizations docs, the exit check) done (design D489–D494) |
 | 2026-12-13 | R8: the agent files know organizations; v0.8.0 released; next v0.9 |
+| 2026-12-13 | v0.9 started: GEN1 designed (D495–D502); the plan's G1–G3 and AD2 renamed GEN1–GEN3 and AD3 (the IDs were taken) |
