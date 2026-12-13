@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
+## [Unreleased]
+
+### Changed
+- `plugins/postmark` works with Anetos v0.9 too (`Requires`:
+  `>= v0.2.0, < v0.10.0`) (after v0.8.0).
+
 ## [0.8.0] - 2026-12-13
 
 Organizations, the foundations. Package `orgs` gives an app

@@ -125,8 +125,8 @@ go run . plugin:list
 ```
 
 ```text
-PLUGIN    REQUIRES             ROUTES     ADDS
-postmark  >= v0.2.0, < v0.9.0  /postmark  config, migrations, commands, jobs, routes
+PLUGIN    REQUIRES              ROUTES     ADDS
+postmark  >= v0.2.0, < v0.10.0  /postmark  config, migrations, commands, jobs, routes
 ```
 
 A plugin's routes are under `/<name>` and named `<name>.…`

@@ -5,6 +5,8 @@ Changes to the `drivers/s3` module. The format follows
 tagged `drivers/s3/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.8.0] - 2026-12-13
 
 Released with the framework's v0.8.0.
