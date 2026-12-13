@@ -57,6 +57,14 @@ All notable changes to this project are documented here. The format follows
 - `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs`
   (GEN1a).
 
+### Fixed
+- The queue and cache conformance suites (`queue/queuetest`,
+  `cache/cachetest`) tolerate a stalled machine: a check that a delay,
+  lease or ttl still lasts counts only when it ran before the window
+  could have ended, and otherwise runs again with a longer window, up to
+  four tries (D514). They now check halfway through each window too, so
+  a store that ends one early fails.
+
 ## [0.8.0] - 2026-12-13
 
 Organizations, the foundations. Package `orgs` gives an app

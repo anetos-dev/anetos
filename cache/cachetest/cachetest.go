@@ -25,13 +25,19 @@ import (
 	"time"
 
 	"anetos.dev/anetos/cache"
+	"anetos.dev/anetos/internal/windowtest"
 )
 
-// ttl is short so expiry tests are quick; wait is comfortably longer.
+// ttl is the first ttl of the tests that check one: short so they are
+// quick, and longer only on a machine that stalls (see windowtest.Run).
+// A ttl plus slack has comfortably passed.
 const (
-	ttl  = 300 * time.Millisecond
-	wait = 700 * time.Millisecond
+	ttl   = 300 * time.Millisecond
+	slack = 400 * time.Millisecond
 )
+
+// attempt is the key prefix of a windowtest.Run attempt.
+func attempt(p string, i int) string { return fmt.Sprintf("%s%d:", p, i) }
 
 type test struct {
 	name string
@@ -112,13 +118,27 @@ func testGetSet(t *testing.T, ctx context.Context, s cache.Store, p string) {
 }
 
 func testExpiry(t *testing.T, ctx context.Context, s cache.Store, p string) {
+	windowtest.Run(t, ttl, func(i int, ttl time.Duration) bool {
+		return expiry1(t, ctx, s, attempt(p, i), ttl)
+	})
+}
+
+// expiry1 is an attempt of testExpiry, with a ttl of ttl.
+func expiry1(t *testing.T, ctx context.Context, s cache.Store, p string, ttl time.Duration) bool {
+	start := time.Now()
 	check(t, s.Set(ctx, p+"short", []byte("x"), ttl))
 	check(t, s.Set(ctx, p+"long", []byte("y"), time.Hour))
 	check(t, s.Set(ctx, p+"forever", []byte("z"), cache.Forever))
-	if _, ok := get(t, ctx, s, p+"short"); !ok {
-		t.Fatal("not there before its ttl")
+	for range 2 { // just after Set, and halfway: a ttl must not end early
+		if _, ok := get(t, ctx, s, p+"short"); !ok {
+			if windowtest.Late(start, ttl) {
+				return false
+			}
+			t.Fatal("not there before its ttl")
+		}
+		time.Sleep(ttl / 2)
 	}
-	time.Sleep(wait)
+	time.Sleep(slack)
 	if _, ok := get(t, ctx, s, p+"short"); ok {
 		t.Error("there after its ttl")
 	}
@@ -129,10 +149,11 @@ func testExpiry(t *testing.T, ctx context.Context, s cache.Store, p string) {
 	}
 	// Set replaces the ttl.
 	check(t, s.Set(ctx, p+"long", []byte("y"), ttl))
-	time.Sleep(wait)
+	time.Sleep(ttl + slack)
 	if _, ok := get(t, ctx, s, p+"long"); ok {
 		t.Error("Set didn't replace the ttl")
 	}
+	return true
 }
 
 func testAdd(t *testing.T, ctx context.Context, s cache.Store, p string) {
@@ -149,7 +170,7 @@ func testAdd(t *testing.T, ctx context.Context, s cache.Store, p string) {
 	// An expired key can be added again.
 	ok, err = s.Add(ctx, p+"e", []byte("old"), ttl)
 	check(t, err)
-	time.Sleep(wait)
+	time.Sleep(ttl + slack)
 	ok2, err := s.Add(ctx, p+"e", []byte("new"), cache.Forever)
 	check(t, err)
 	if v, _ := get(t, ctx, s, p+"e"); !ok || !ok2 || v != "new" {
@@ -166,20 +187,31 @@ func testReplace(t *testing.T, ctx context.Context, s cache.Store, p string) {
 	if _, found := get(t, ctx, s, p+"r"); found {
 		t.Error("Replace created a key")
 	}
-	check(t, s.Set(ctx, p+"r", []byte("one"), cache.Forever))
-	if ok, err := s.Replace(ctx, p+"r", []byte("two"), ttl); err != nil || !ok {
-		t.Fatalf("Replace = %v, %v", ok, err)
-	}
-	if v, _ := get(t, ctx, s, p+"r"); v != "two" {
-		t.Errorf("after Replace: %q", v)
-	}
-	time.Sleep(wait) // Replace set the ttl
-	if ok, _ := s.Replace(ctx, p+"r", []byte("three"), cache.Forever); ok {
-		t.Error("Replace of an expired key succeeded")
-	}
-	if _, found := get(t, ctx, s, p+"r"); found {
-		t.Error("Replace brought back an expired key")
-	}
+	windowtest.Run(t, ttl, func(i int, ttl time.Duration) bool {
+		k := attempt(p, i) + "r"
+		check(t, s.Set(ctx, k, []byte("one"), cache.Forever))
+		start := time.Now()
+		if ok, err := s.Replace(ctx, k, []byte("two"), ttl); err != nil || !ok {
+			t.Fatalf("Replace = %v, %v", ok, err)
+		}
+		for range 2 { // just after Replace, and halfway
+			if v, _ := get(t, ctx, s, k); v != "two" {
+				if v == "" && windowtest.Late(start, ttl) {
+					return false
+				}
+				t.Fatalf("after Replace: %q", v)
+			}
+			time.Sleep(ttl / 2)
+		}
+		time.Sleep(slack) // Replace set the ttl
+		if ok, _ := s.Replace(ctx, k, []byte("three"), cache.Forever); ok {
+			t.Error("Replace of an expired key succeeded")
+		}
+		if _, found := get(t, ctx, s, k); found {
+			t.Error("Replace brought back an expired key")
+		}
+		return true
+	})
 	// Replacing with the same value still counts as done.
 	check(t, s.Set(ctx, p+"same", []byte("v"), cache.Forever))
 	if ok, err := s.Replace(ctx, p+"same", []byte("v"), cache.Forever); err != nil || !ok {
@@ -229,16 +261,24 @@ func testIncrement(t *testing.T, ctx context.Context, s cache.Store, p string) {
 		t.Errorf("after overflow: %s", v)
 	}
 	// The ttl applies to a new counter and isn't extended by increments.
-	_, err = s.Increment(ctx, p+"w", 1, ttl)
-	check(t, err)
-	time.Sleep(ttl / 2)
-	if n, _ = s.Increment(ctx, p+"w", 1, time.Hour); n != 2 {
-		t.Errorf("second increment = %d", n)
-	}
-	time.Sleep(wait)
-	if n, _ = s.Increment(ctx, p+"w", 1, ttl); n != 1 {
-		t.Errorf("after the window expired = %d, want a new counter", n)
-	}
+	windowtest.Run(t, ttl, func(i int, ttl time.Duration) bool {
+		k := attempt(p, i) + "w"
+		start := time.Now()
+		_, err := s.Increment(ctx, k, 1, ttl)
+		check(t, err)
+		time.Sleep(ttl / 2)
+		if n, _ := s.Increment(ctx, k, 1, time.Hour); n != 2 {
+			if n == 1 && windowtest.Late(start, ttl) {
+				return false
+			}
+			t.Errorf("second increment = %d", n)
+		}
+		time.Sleep(ttl + slack)
+		if n, _ := s.Increment(ctx, k, 1, ttl); n != 1 {
+			t.Errorf("after the window expired = %d, want a new counter", n)
+		}
+		return true
+	})
 }
 
 func testCompareAndDelete(t *testing.T, ctx context.Context, s cache.Store, p string) {
@@ -258,7 +298,7 @@ func testCompareAndDelete(t *testing.T, ctx context.Context, s cache.Store, p st
 	if !ok {
 		t.Error("ExpireIf with the value failed")
 	}
-	time.Sleep(wait)
+	time.Sleep(ttl + slack)
 	if _, ok := get(t, ctx, s, p+"l"); ok {
 		t.Error("ExpireIf didn't set the ttl")
 	}
@@ -441,59 +481,10 @@ func testValues(t *testing.T, ctx context.Context, s cache.Store, p string) {
 
 // testLocks runs the lock functions of the cache package on the store.
 func testLocks(t *testing.T, ctx context.Context, s cache.Store, p string) {
+	windowtest.Run(t, ttl, func(i int, ttl time.Duration) bool {
+		return locks1(t, cache.WithCache(ctx, cache.NewWithStore(s, attempt(p, i))), ttl)
+	})
 	ctx = cache.WithCache(ctx, cache.NewWithStore(s, p))
-	a := cache.NewLock(ctx, "job", ttl)
-	b := cache.NewLock(ctx, "job", ttl)
-	ok, err := a.TryAcquire(ctx)
-	check(t, err)
-	if !ok {
-		t.Fatal("first TryAcquire failed")
-	}
-	if ok, _ := b.TryAcquire(ctx); ok {
-		t.Error("second owner acquired a held lock")
-	}
-	if ok, _ := b.Release(ctx); ok {
-		t.Error("another owner released the lock")
-	}
-	if ok, _ := a.Extend(ctx, 2*wait); !ok {
-		t.Error("Extend failed")
-	}
-	time.Sleep(wait) // past the original ttl, within the extension
-	if ok, _ := b.TryAcquire(ctx); ok {
-		t.Error("acquired an extended lock")
-	}
-	if ok, _ := a.Release(ctx); !ok {
-		t.Error("Release failed")
-	}
-
-	// Acquire waits for the holder.
-	if ok, _ := a.TryAcquire(ctx); !ok {
-		t.Fatal("re-acquire failed")
-	}
-	go func() {
-		time.Sleep(100 * time.Millisecond)
-		_, _ = a.Release(context.WithoutCancel(ctx))
-	}()
-	start := time.Now()
-	check(t, b.Acquire(ctx))
-	if time.Since(start) < 50*time.Millisecond {
-		t.Error("Acquire didn't wait")
-	}
-	// An expired lock is free again, and its old owner can't release it.
-	time.Sleep(wait)
-	if ok, _ := a.TryAcquire(ctx); !ok {
-		t.Error("expired lock not free")
-	}
-	if ok, _ := b.Release(ctx); ok {
-		t.Error("old owner released a lock it lost")
-	}
-	// Acquire gives up with the context.
-	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-	defer cancel()
-	if err := b.Acquire(short); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Acquire past its deadline: %v", err)
-	}
-	_, _ = a.Release(ctx)
 
 	// TryWithLock and WithLock.
 	ran := false
@@ -572,4 +563,90 @@ func testRemember(t *testing.T, ctx context.Context, s cache.Store, p string) {
 	if !ok || got.Posts != 42 {
 		t.Errorf("Get after Remember = %+v %v", got, ok)
 	}
+}
+
+// locks1 is the attempt of testLocks that checks locks with a ttl of
+// ttl: holding, extending, waiting for and losing them.
+func locks1(t *testing.T, ctx context.Context, ttl time.Duration) bool {
+	a := cache.NewLock(ctx, "job", ttl)
+	b := cache.NewLock(ctx, "job", ttl)
+	start := time.Now()
+	ok, err := a.TryAcquire(ctx)
+	check(t, err)
+	if !ok {
+		t.Fatal("first TryAcquire failed")
+	}
+	if ok, _ := b.TryAcquire(ctx); ok {
+		if windowtest.Late(start, ttl) {
+			return false
+		}
+		t.Error("second owner acquired a held lock")
+	}
+	if ok, _ := b.Release(ctx); ok {
+		t.Error("another owner released the lock")
+	}
+	extension := 2 * (ttl + slack)
+	extended := time.Now()
+	if ok, _ := a.Extend(ctx, extension); !ok {
+		if windowtest.Late(start, ttl) {
+			return false
+		}
+		t.Error("Extend failed")
+	}
+	time.Sleep(ttl + slack) // past the original ttl, within the extension
+	if ok, _ := b.TryAcquire(ctx); ok {
+		if windowtest.Late(extended, extension) {
+			return false
+		}
+		t.Error("acquired an extended lock")
+	}
+	if ok, _ := a.Release(ctx); !ok {
+		if windowtest.Late(extended, extension) {
+			return false
+		}
+		t.Error("Release failed")
+	}
+
+	// Acquire waits for the holder.
+	start = time.Now()
+	if ok, _ := a.TryAcquire(ctx); !ok {
+		t.Fatal("re-acquire failed")
+	}
+	released := make(chan struct{})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_, _ = a.Release(context.WithoutCancel(ctx))
+		close(released)
+	}()
+	waited := time.Now()
+	check(t, b.Acquire(ctx))
+	if time.Since(waited) < 50*time.Millisecond {
+		<-released
+		if windowtest.Late(start, ttl) {
+			return false // a's lock had expired
+		}
+		t.Error("Acquire didn't wait")
+	}
+	// A late Release would free a's next hold, below.
+	<-released
+	// An expired lock is free again, and its old owner can't release it.
+	time.Sleep(ttl + slack)
+	start = time.Now()
+	if ok, _ := a.TryAcquire(ctx); !ok {
+		t.Error("expired lock not free")
+	}
+	if ok, _ := b.Release(ctx); ok {
+		t.Error("old owner released a lock it lost")
+	}
+	// Acquire gives up with the context.
+	short, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	if err := b.Acquire(short); !errors.Is(err, context.DeadlineExceeded) {
+		if err == nil && windowtest.Late(start, ttl) {
+			return false // a's lock had expired
+		}
+		t.Errorf("Acquire past its deadline: %v", err)
+	}
+	_, _ = a.Release(ctx)
+	return true
 }

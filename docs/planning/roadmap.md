@@ -8,7 +8,7 @@
 |---|---|
 | **Status** | v0.8.0 released 2026-12-13 (v0.5.0, 2026-10-25, was the first public release): organizations, the foundations (#31); v0.9, the generators, next |
 | **Owner** | Samiul Hoque |
-| **Last updated** | 2026-12-13 |
+| **Last updated** | 2026-12-14 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
 
 ---
@@ -830,6 +830,7 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 |---|---|---|
 | GEN1a | `make:orgs`: web and api | `make:orgs` (pages or endpoints, OpenAPI, `orgs.yaml`, tests), `make:auth`'s hooks creating the personal org and removing a deleted user from their orgs (design D495–D500, D502, D503) |
 | GEN1b | Org-owned `make:crud`: web and api | `make:crud … --org` (resources with three roles each, people, invitations, limited tokens), `--parent` (children at any depth, `--nesting=shallow\|full\|inline`), `--org=open`, `--org=shared` (D501, D504–D513) |
+| CT1 | Conformance windows | The queue and cache suites' delay, lease and ttl checks tolerate a stalled machine (D514) |
 | GEN2 | Inertia stacks | The same for react, vue and svelte |
 | GEN3 | SPAs | The same for the three SPAs |
 | AD3 | Admin | Orgs, members, teams, invitations and transfers in the admin |
@@ -853,6 +854,7 @@ was the GCS driver and AD2 the admin dashboard.
 | GEN1 Design | ✅ Designed 2026-12-13 (design §15.1's generators, D495–D502; Samiul's choices: hooks in `make:auth`, three roles per resource kind, people, invitations and tokens on a resource's pages, `orgs`' own emails, children at any depth, open and shared kinds, two parts, the IDs) |
 | GEN1a `make:orgs` | ✅ Done 2026-12-13 (design D495–D503): `make:orgs [--no-personal]` after `make:auth` in the web stack (templ pages: the user's orgs, an org's overview, members, teams, invitations, settings, transfer and deletion with the password in each step's request, the invitation link's page, `@mainNav`) and the api stack (JSON under `/api/v1` with `o.InvitationRoutes` and `openapi.json`, for full tokens only); `setupOrgs`, `app/access`, the English text, tests calling every route of `routes/orgs.go` and the flows; `make:auth`'s `app/handlers/accounts.go` hooks (personal orgs, `orgs.RemoveUser`, `/orgs/enter`), written where missing in older projects; `make:admin` in either order; guide "Generate organizations". Review111's 9 findings and most nits fixed (a broken `FRONTEND_TESTS` check, projects from before v0.9, narrow tokens joining orgs through invitations, the Inertia auth test, untested controls, two existence leaks) |
 | GEN1b Org-owned `make:crud` | ✅ Done 2026-12-13 (design D501, D504–D513): `make:crud … --org[=open\|shared]` and `--parent=<Model> [--nesting=shallow\|full\|inline]` in the web and api stacks: the model, migration, `app/access/<table>.go` (permissions; a resource's three roles, its children's permissions added to them), handlers, views (a resource's people, invitation and token cards; a parent's page linking to or listing its children), routes in the org's group (in the api, the `res` group taking limited tokens), text and tests calling every route across orgs and permissions; `ownedModels`, `routes/orgs.go` and the org's nav edited; children tested to five deep; guide "Generate an org's data". The web stack keeps the token card (D509, Samiul's choice). Review112's 10 findings fixed (a guessed parent column, empty flags making plain CRUD, open and shared reads by narrow tokens, the `roles` key, reserved field names, a helper's name clash, unique fields in a child's test, view checks the tests didn't cover, parents' view, a guide's name) and most nits |
+| CT1 Conformance windows | ✅ Done 2026-12-14 (design D514): MySQL's queue Lease test failed in CI's coverage job on GEN1b's push, a stall of more than its 300 ms lease. `internal/windowtest` runs each window check of `queue/queuetest` (Delay, Lease, Release) and `cache/cachetest` (Expiry, Replace, Increment, Locks) again on fresh state with a window twice as long when the check ran after the window could have ended, four tries in all, and checks each window halfway through, so a store that ends one early fails (Samiul's choices: elapsed time, both suites). Review113's findings fixed: a lock test's release goroutine that could free a later hold, the stores' millisecond clocks (5 ms slack), testFail's `FailedAt` check after a stall, a store cutting windows to a quarter that passed the queue suite |
 
 ---
 
@@ -1061,3 +1063,6 @@ something, and we fix the API rather than add the hook.
 | 2026-12-13 | E8 (`examples/orgs`, the organizations docs, the exit check) done (design D489–D494) |
 | 2026-12-13 | R8: the agent files know organizations; v0.8.0 released; next v0.9 |
 | 2026-12-13 | v0.9 started: GEN1 designed (D495–D502); the plan's G1–G3 and AD2 renamed GEN1–GEN3 and AD3 (the IDs were taken) |
+| 2026-12-13 | GEN1a (`make:orgs`, `make:auth`'s hooks) done (design D503); GEN1b designed (D504–D508) |
+| 2026-12-13 | GEN1b (org-owned `make:crud`: web and api) done (design D509–D513) |
+| 2026-12-14 | CT1 (stall-tolerant window checks in the queue and cache conformance suites) added and done, after a flaky test in CI's coverage job (design D514) |

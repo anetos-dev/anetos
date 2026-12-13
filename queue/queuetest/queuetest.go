@@ -23,14 +23,16 @@ import (
 	"testing"
 	"time"
 
+	"anetos.dev/anetos/internal/windowtest"
 	"anetos.dev/anetos/queue"
 )
 
-// short is a delay or lease short enough for quick tests; wait is
-// comfortably longer.
+// short is the first delay or lease of the tests that check one: short
+// enough for quick tests, and longer only on a machine that stalls (see
+// windowtest.Run). A window plus slack has comfortably passed.
 const (
 	short = 300 * time.Millisecond
-	wait  = 800 * time.Millisecond
+	slack = 500 * time.Millisecond
 	long  = time.Minute
 )
 
@@ -98,6 +100,23 @@ func none(t *testing.T, ctx context.Context, s queue.Store, q string) {
 	}
 }
 
+// noneWithin checks that q has no job to reserve while a delay or lease
+// of window, begun after start, lasts. It returns false when it found
+// one too late for that to count: window had passed since start.
+func noneWithin(t *testing.T, ctx context.Context, s queue.Store, q string, start time.Time, window time.Duration) bool {
+	t.Helper()
+	if r := reserve(t, ctx, s, q, long); r != nil {
+		if windowtest.Late(start, window) {
+			return false
+		}
+		t.Fatalf("Reserve = job %s within a %s window, want none", r.ID, window)
+	}
+	return true
+}
+
+// attempt is the queue of a windowtest.Run attempt.
+func attempt(q string, i int) string { return fmt.Sprintf("%s-%d", q, i) }
+
 func testPushReserve(t *testing.T, ctx context.Context, s queue.Store, q string) {
 	none(t, ctx, s, q)
 	payloads := []string{`{"n":1}`, `{"text":"héllo, 世界 \u0000 \"quoted\""}`, `{"n":3}`}
@@ -129,26 +148,55 @@ func testPushReserve(t *testing.T, ctx context.Context, s queue.Store, q string)
 }
 
 func testDelay(t *testing.T, ctx context.Context, s queue.Store, q string) {
-	later := push(t, ctx, s, q, `{"later":true}`, short)
-	none(t, ctx, s, q)
-	now := push(t, ctx, s, q, `{"now":true}`, 0)
-	if r := reserve(t, ctx, s, q, long); r == nil || r.ID != now {
-		t.Fatalf("Reserve = %+v, want the job without a delay", r)
-	}
-	time.Sleep(wait)
-	if r := reserve(t, ctx, s, q, long); r == nil || r.ID != later {
-		t.Fatalf("after the delay, Reserve = %+v, want the delayed job", r)
-	}
+	windowtest.Run(t, short, func(i int, delay time.Duration) bool {
+		q := attempt(q, i)
+		start := time.Now()
+		later := push(t, ctx, s, q, `{"later":true}`, delay)
+		if !noneWithin(t, ctx, s, q, start, delay) {
+			return false
+		}
+		time.Sleep(delay / 2) // a delay must not end early
+		if !noneWithin(t, ctx, s, q, start, delay) {
+			return false
+		}
+		now := push(t, ctx, s, q, `{"now":true}`, 0)
+		r := reserve(t, ctx, s, q, long)
+		if r != nil && r.ID == later && windowtest.Late(start, delay) {
+			return false // the delayed job's time came first
+		}
+		if r == nil || r.ID != now {
+			t.Fatalf("Reserve = %+v, want the job without a delay", r)
+		}
+		time.Sleep(delay + slack)
+		if r := reserve(t, ctx, s, q, long); r == nil || r.ID != later {
+			t.Fatalf("after the delay, Reserve = %+v, want the delayed job", r)
+		}
+		return true
+	})
 }
 
 func testLease(t *testing.T, ctx context.Context, s queue.Store, q string) {
+	windowtest.Run(t, short, func(i int, lease time.Duration) bool {
+		return lease1(t, ctx, s, attempt(q, i), lease)
+	})
+}
+
+// lease1 is an attempt of testLease, with a lease of lease.
+func lease1(t *testing.T, ctx context.Context, s queue.Store, q string, lease time.Duration) bool {
 	jid := push(t, ctx, s, q, `{}`, 0)
-	first := reserve(t, ctx, s, q, short)
+	start := time.Now()
+	first := reserve(t, ctx, s, q, lease)
 	if first == nil {
 		t.Fatal("Reserve = nil")
 	}
-	none(t, ctx, s, q)
-	time.Sleep(wait)
+	if !noneWithin(t, ctx, s, q, start, lease) {
+		return false
+	}
+	time.Sleep(lease / 2) // a lease must not end early
+	if !noneWithin(t, ctx, s, q, start, lease) {
+		return false
+	}
+	time.Sleep(lease/2 + slack)
 	second := reserve(t, ctx, s, q, long)
 	if second == nil || second.ID != jid || second.Attempts != 2 || second.Token == first.Token {
 		t.Fatalf("after the lease, Reserve = %+v, want the job again, attempt 2, a new token", second)
@@ -172,9 +220,18 @@ func testLease(t *testing.T, ctx context.Context, s queue.Store, q string) {
 		t.Errorf("Delete twice = %v, want ErrLeaseLost", err)
 	}
 	none(t, ctx, s, q)
+	return true
 }
 
 func testRelease(t *testing.T, ctx context.Context, s queue.Store, q string) {
+	windowtest.Run(t, short, func(i int, delay time.Duration) bool {
+		return release1(t, ctx, s, attempt(q, i), delay)
+	})
+}
+
+// release1 is an attempt of testRelease, whose last Release has a delay
+// of delay.
+func release1(t *testing.T, ctx context.Context, s queue.Store, q string, delay time.Duration) bool {
 	jid := push(t, ctx, s, q, `{}`, 0)
 	r := reserve(t, ctx, s, q, long)
 	check(t, s.Release(ctx, r, 0, false))
@@ -190,13 +247,21 @@ func testRelease(t *testing.T, ctx context.Context, s queue.Store, q string) {
 	if r == nil || r.Attempts != 2 {
 		t.Fatalf("after a refund, Reserve = %+v, want attempt 2 again", r)
 	}
-	check(t, s.Release(ctx, r, short, false))
-	none(t, ctx, s, q)
-	time.Sleep(wait)
+	start := time.Now()
+	check(t, s.Release(ctx, r, delay, false))
+	if !noneWithin(t, ctx, s, q, start, delay) {
+		return false
+	}
+	time.Sleep(delay / 2) // a delay must not end early
+	if !noneWithin(t, ctx, s, q, start, delay) {
+		return false
+	}
+	time.Sleep(delay/2 + slack)
 	r = reserve(t, ctx, s, q, long)
 	if r == nil || r.Attempts != 3 {
 		t.Fatalf("after the delay, Reserve = %+v, want attempt 3", r)
 	}
+	return true
 }
 
 func testFail(t *testing.T, ctx context.Context, s queue.Store, q string) {
@@ -209,6 +274,7 @@ func testFail(t *testing.T, ctx context.Context, s queue.Store, q string) {
 	before := time.Now()
 	msg := "boom\nwith a second line"
 	check(t, s.Fail(ctx, r, msg))
+	after := time.Now()
 	none(t, ctx, s, q)
 	if err := s.Fail(ctx, &r2, "again"); !errors.Is(err, queue.ErrLeaseLost) {
 		t.Errorf("Fail with an old token = %v, want ErrLeaseLost", err)
@@ -222,9 +288,10 @@ func testFail(t *testing.T, ctx context.Context, s queue.Store, q string) {
 	if f.ID != jid || f.Queue != q || string(f.Payload) != payload || f.Error != msg || f.Attempts != 2 {
 		t.Errorf("Failed = %+v", f)
 	}
-	// The store's clock may differ a little from the test's.
-	if d := f.FailedAt.Sub(before); d < -5*time.Second || d > 5*time.Second {
-		t.Errorf("FailedAt = %s, want about %s", f.FailedAt, before)
+	// Between before and after, give or take the store's clock, which may
+	// differ a little from the test's (a stall in between is fine).
+	if f.FailedAt.Before(before.Add(-5*time.Second)) || f.FailedAt.After(after.Add(5*time.Second)) {
+		t.Errorf("FailedAt = %s, want between %s and %s", f.FailedAt, before, after)
 	}
 	if n, err := s.Size(ctx, q); err != nil || n != 0 {
 		t.Errorf("Size = %d, %v; want 0", n, err)
