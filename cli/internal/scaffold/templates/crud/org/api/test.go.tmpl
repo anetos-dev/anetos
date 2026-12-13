@@ -1,0 +1,388 @@
+package main
+[[- $o := .Org]]
+
+import (
+[[- if $o.Resource]]
+	"net/http"
+[[- end]]
+[[- if $o.Child]]
+	"strings"
+[[- end]]
+	"testing"
+
+	"anetos.dev/anetos/anetostest"
+[[- if not $o.Resource]]
+	"anetos.dev/anetos/auth"
+[[- end]]
+[[- if $o.Resource]]
+	"anetos.dev/anetos/auth/rbac"
+[[- end]]
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
+
+	"[[.Module]]/app/access"
+[[- if $o.Resource]]
+	"[[.Module]]/app/handlers"
+[[- end]]
+	"[[.Module]]/app/models"
+[[- if $o.Resource]]
+	"[[.Module]]/database/factories"
+[[- end]]
+)
+
+// The [[.PluralW]]' tests (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]), in orgs_test.go's
+// world: Ada owns Acme, Fay is an admin there, Dan a member, Eve on its
+// Design team with no role on the org, and Carl owns Globex.
+
+// [[.Helper]]Body is a valid [[.Words]].
+func [[.Helper]]Body() map[string]any {
+	return map[string]any{
+[[- range .Fields]]
+		"[[.Name]]": [[.JSONSample]],
+[[- end]]
+	}
+}
+
+// [[.Helper]]OtherBody is another valid [[.Words]], for a second row.
+func [[.Helper]]OtherBody() map[string]any {
+	return map[string]any{
+[[- range .Fields]]
+		"[[.Name]]": [[.JSONOtherSample]],
+[[- end]]
+	}
+}
+
+// last[[.Model]] is Acme's newest [[.Words]], as its owner sees it.
+func last[[.Model]](t *testing.T, app *anetostest.App, w *orgsWorld) models.[[.Model]] {
+	t.Helper()
+	row, err := db.Query[models.[[.Model]]](orgs.As(app.Context(), w.Acme, w.Ada.AuthID())).OrderBy(models.[[.Model]]Cols.ID.Desc()).First()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+[[- if $o.Resource]]
+
+// new[[.Plural]]World is the world with [[.AWords]] of Acme's, created by Fay, an
+// admin (and so its manager), who gave Dan its viewer role.
+func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.Model]]) {
+	t.Helper()
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay)
+	app.PostJSON("/api/v1/orgs/acme/[[.Path]]", [[.Helper]]Body()).AssertCreated()
+	row := last[[.Model]](t, app, w)
+	path := "/api/v1/orgs/acme/[[.Path]]/" + orgID(row.ID)
+	app.PutJSON(path+"/people/user:"+w.Dan.AuthID(), map[string]any{"role": access.[[$o.RViewer]]}).AssertNoContent()
+	return app, w, row
+}
+
+// Test[[.Plural]] checks who creates, sees and changes [[.PluralW]], their people,
+// invitations and tokens limited to one, and that deleting one takes its
+// roles with it.
+func Test[[.Plural]](t *testing.T) {
+	app, w := newOrgsWorld(t)
+	list := "/api/v1/orgs/acme/[[.Path]]"
+	// Creating one takes [[.Table]].create: the org's owners and admins hold it.
+	actAs(t, app, w.Dan).PostJSON(list, [[.Helper]]Body()).AssertForbidden()
+[[- if .Required]]
+	actAs(t, app, w.Fay).PostJSON(list, map[string]any{}).AssertValidationErrors([[.Required]])
+[[- end]]
+	var created handlers.[[.Model]]Response
+	actAs(t, app, w.Fay).PostJSON(list, [[.Helper]]Body()).AssertCreated().JSON(&created)
+	path := list + "/" + orgID(created.ID)
+	row := last[[.Model]](t, app, w)
+	acme := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
+	if grants, err := rbac.Assignments(acme, row.Scope()); err != nil || len(grants) != 1 || grants[0].UserID != w.Fay.AuthID() || grants[0].Role != access.[[$o.RManager]] {
+		t.Fatalf("its roles: %v, %v (its creator, its manager)", grants, err)
+	}
+[[- if $o.Open]]
+	// Every member sees it (an open resource); changing it takes a role.
+	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
+	app.GetJSON(path).AssertOK()
+	app.PutJSON(path, [[.Helper]]Body()).AssertForbidden()
+	// A token reads it with the ability [[.Table]].view (or "*").
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, "profile.read")).GetJSON(list).AssertForbidden()
+	app.GetJSON(path).AssertForbidden()
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, access.[[$o.PRead]])).GetJSON(path).AssertOK()
+[[- else]]
+	// Dan, a member with no role on it, doesn't see it.
+	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("total", 0)
+	app.GetJSON(path).AssertNotFound()
+[[- end]]
+	// Another org's owner finds it nowhere.
+	actAs(t, app, w.Carl).GetJSON(path).AssertNotFound()
+	app.GetJSON("/api/v1/orgs/globex/[[.Path]]/" + orgID(created.ID)).AssertNotFound()
+
+	// Fay, its manager, makes Dan an editor, and the Design team (Eve)
+	// viewers.
+	actAs(t, app, w.Fay).PutJSON(path+"/people/user:"+w.Dan.AuthID(), map[string]any{"role": access.[[$o.REditor]]}).AssertNoContent()
+	app.PutJSON(path+"/people/team:"+orgID(w.Design.ID), map[string]any{"role": access.[[$o.RViewer]]}).AssertNoContent()
+	app.GetJSON(path+"/people").AssertOK().AssertJSONPath("0.name", "Dan").AssertJSONPath("0.role", access.[[$o.REditor]]).
+		AssertJSONPath("1.name", "Fay").AssertJSONPath("2.name", "Design").AssertJSONPath("2.team", true)
+	actAs(t, app, w.Dan).GetJSON(path).AssertOK()
+	app.PutJSON(path, [[.Helper]]Body()).AssertOK()
+	app.DeleteJSON(path).AssertForbidden()
+	app.PutJSON(path+"/people/user:"+w.Eve.AuthID(), map[string]any{"role": access.[[$o.RViewer]]}).AssertForbidden()
+	actAs(t, app, w.Eve).GetJSON(path).AssertOK()
+	app.PutJSON(path, [[.Helper]]Body()).AssertForbidden()
+	// A role goes to the org's members only; taking Dan's away[[if not $o.Open]] hides it
+	// from him again[[else]] leaves him a member who sees it[[end]].
+	actAs(t, app, w.Fay).PutJSON(path+"/people/user:"+w.Carl.AuthID(), map[string]any{"role": access.[[$o.RViewer]]}).AssertValidationErrors("who")
+	app.DeleteJSON(path + "/people/user:" + w.Dan.AuthID()).AssertNoContent()
+[[- if $o.Open]]
+	actAs(t, app, w.Dan).PutJSON(path, [[.Helper]]Body()).AssertForbidden()
+[[- else]]
+	actAs(t, app, w.Dan).GetJSON(path).AssertNotFound()
+[[- end]]
+
+	// An invitation to it: the invitee joins the org with the role on it
+	// only.
+	actAs(t, app, w.Fay).PostJSON(path+"/invitations", map[string]any{"email": "guest@example.com", "role": access.[[$o.RViewer]]}).
+		AssertCreated().AssertJSONPath("scope", string(row.Scope()))
+
+	// A token limited to it (the password first) sees it alone, and
+	// manages no one.
+	app.PostJSON(path+"/tokens", map[string]any{"name": "CI"}).AssertValidationErrors("password")
+	var tok handlers.TokenCreated
+	app.PostJSON(path+"/tokens", map[string]any{"name": "CI", "password": factories.UserPassword}).AssertCreated().JSON(&tok)
+	app.PostJSON(list, [[.Helper]]OtherBody()).AssertCreated()
+	app.WithHeader("Authorization", "Bearer "+tok.Token)
+	app.GetJSON(list).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("data.0.id", created.ID)
+	app.GetJSON(path).AssertOK()
+	app.GetJSON(list + "/" + orgID(last[[.Model]](t, app, w).ID)).AssertNotFound()
+	app.GetJSON(path + "/people").AssertForbidden()
+	app.GetJSON("/api/v1/orgs/acme/members").AssertForbidden()
+	app.GetJSON("/api/v1/orgs/acme").AssertForbidden()
+	app.GetJSON("/api/v1/orgs/globex/[[.Path]]").AssertNotFound()
+
+	// Deleting it takes its roles, tokens and invitations with it.
+	actAs(t, app, w.Fay).DeleteJSON(path).AssertNoContent()
+	app.GetJSON(path).AssertNotFound()
+	if grants, err := rbac.Assignments(acme, row.Scope()); err != nil || len(grants) != 0 {
+		t.Errorf("its roles after deleting it: %v, %v", grants, err)
+	}
+	app.WithHeader("Authorization", "Bearer "+tok.Token).GetJSON(list).AssertStatus(http.StatusUnauthorized)
+}
+
+// Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Dan, a
+// viewer of the [[.Words]], gets a 403 where he lacks the permission, and Fay,
+// an admin, gets through. It fails for a route it doesn't call.
+func Test[[.Model]]Routes(t *testing.T) {
+	path := "/api/v1/orgs/{org}/[[.Path]]/{id}"
+	routes := []orgRoute{
+		{name: "api.[[.Path]].index", method: "GET", path: "/api/v1/orgs/{org}/[[.Path]]", allowed: dan, allow: 200},
+		{name: "api.[[.Path]].create", method: "POST", path: "/api/v1/orgs/{org}/[[.Path]]", body: [[.Helper]]OtherBody(), denied: dan, deny: 403, allowed: fay, allow: 201},
+		{name: "api.[[.Path]].show", method: "GET", path: path, allowed: dan, allow: 200},
+		{name: "api.[[.Path]].update", method: "PUT", path: path, body: [[.Helper]]Body(), denied: dan, deny: 403, allowed: fay, allow: 200},
+		{name: "api.[[.Path]].people", method: "GET", path: path + "/people", allowed: dan, allow: 200},
+		{name: "api.[[.Path]].people.give", method: "PUT", path: path + "/people/user:{user}", body: map[string]any{"role": access.[[$o.REditor]]}, denied: dan, deny: 403, allowed: fay, allow: 204},
+		{name: "api.[[.Path]].people.remove", method: "DELETE", path: path + "/people/user:{user}", denied: dan, deny: 403, allowed: fay, allow: 204},
+		{name: "api.[[.Path]].invite", method: "POST", path: path + "/invitations", body: map[string]any{"email": "guest@example.com", "role": access.[[$o.RViewer]]}, denied: dan, deny: 403, allowed: fay, allow: 201},
+		{name: "api.[[.Path]].tokens.create", method: "POST", path: path + "/tokens", body: map[string]any{"name": "CI", "password": factories.UserPassword}, denied: dan, deny: 403, allowed: fay, allow: 201},
+		{name: "api.[[.Path]].delete", method: "DELETE", path: path, denied: dan, deny: 403, allowed: fay, allow: 204},
+	}
+	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
+		app, w, row := new[[.Plural]]World(t)
+		return app, w, map[string]string{"{id}": orgID(row.ID)}
+	})
+}
+[[- else if $o.Child]]
+
+// [[.Helper]]ListPath is the path of parent's [[.PluralW]]' list, with {org} for
+// the org's slug.
+func [[.Helper]]ListPath(t *testing.T, app *anetostest.App, w *orgsWorld, parent models.[[$o.Parent.Model]]) string {
+	t.Helper()
+[[- if $o.TestUpLines]]
+	ctx := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
+[[- range $o.TestUpLines]]
+	[[.]]
+[[- end]]
+[[- else]]
+	_, _ = app, w
+[[- end]]
+	return "/api/v1" + [[$o.TestListPath]]
+}
+
+// [[.Helper]]Paths are the paths of row's [[$o.Parent.Words]]'s [[.PluralW]] and of row, with
+// {org}.
+func [[.Helper]]Paths(t *testing.T, app *anetostest.App, w *orgsWorld, row models.[[.Model]]) (list, own string) {
+	t.Helper()
+	parent, err := db.Find[models.[[$o.Parent.Model]]](orgs.As(app.Context(), w.Acme, w.Ada.AuthID()), row.[[$o.ParentLink]])
+	if err != nil {
+		t.Fatal(err)
+	}
+	list = [[.Helper]]ListPath(t, app, w, parent)
+[[- if $o.Full]]
+	return list, list + "/" + orgID(row.ID)
+[[- else]]
+	return list, "/api/v1/orgs/{org}/[[.Path]]/" + orgID(row.ID)
+[[- end]]
+}
+
+// new[[.Plural]]World is new[[$o.Parent.Plural]]World's, with [[.AWords]] of its [[$o.Parent.Words]], added
+// by Fay (an admin). Dan, a viewer of the [[$o.Res.Words]], sees it.
+func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.Model]]) {
+	t.Helper()
+	app, w, parent := new[[$o.Parent.Plural]]World(t)
+	list := strings.ReplaceAll([[.Helper]]ListPath(t, app, w, parent), "{org}", "acme")
+	actAs(t, app, w.Fay).PostJSON(list, [[.Helper]]Body()).AssertCreated()
+	return app, w, last[[.Model]](t, app, w)
+}
+
+// Test[[.Plural]] checks who sees and changes the [[.PluralW]]: those who see their
+// [[$o.Res.Words]], with the [[.PluralW]]' permissions on it, a token limited to it,
+// and no one in another org.
+func Test[[.Plural]](t *testing.T) {
+	app, w, row := new[[.Plural]]World(t)
+	list, own := [[.Helper]]Paths(t, app, w, row)
+	acme := func(p string) string { return strings.ReplaceAll(p, "{org}", "acme") }
+[[- if .Required]]
+	actAs(t, app, w.Fay).PostJSON(acme(list), map[string]any{}).AssertValidationErrors([[.Required]])
+[[- end]]
+	// Dan, a viewer of the [[$o.Res.Words]], sees them, and changes none.
+	actAs(t, app, w.Dan).GetJSON(acme(list)).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("data.0.id", row.ID)
+	app.GetJSON(acme(own)).AssertOK().AssertJSONPath("[[$o.ResCol]]", row.[[$o.ResGo]])
+	app.PutJSON(acme(own), [[.Helper]]Body()).AssertForbidden()
+	app.PostJSON(acme(list), [[.Helper]]OtherBody()).AssertForbidden()
+	app.DeleteJSON(acme(own)).AssertForbidden()
+[[- if not $o.Open]]
+	// Eve, with no role on the [[$o.Res.Words]], sees none of them.
+	actAs(t, app, w.Eve).GetJSON(acme(own)).AssertNotFound()
+	app.GetJSON(acme(list)).AssertNotFound()
+[[- end]]
+[[- if $o.Full]]
+	// Its URL with another [[range $i, $a := $o.TestSwaps]][[if $i]] or [[end]][[$a.Words]][[end]] in it finds nothing:
+	// each id is found in the one before it.
+	ctx := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
+[[- range $o.TestLoads]]
+	[[.]]
+[[- end]]
+	actAs(t, app, w.Fay)
+[[- range $o.TestSwaps]]
+	{
+[[- if .Prev]]
+		app.PostJSON(acme([[.Helper]]ListPath(t, app, w, [[.Prev]])), [[.Helper]]OtherBody()).AssertCreated()
+[[- else]]
+		app.PostJSON("/api/v1/orgs/acme/[[.Path]]", [[.Helper]]OtherBody()).AssertCreated()
+[[- end]]
+		sibling := last[[.Model]](t, app, w)
+		wrong := strings.Replace(own, "/[[.Path]]/"+orgID([[.Var]].ID)+"/", "/[[.Path]]/"+orgID(sibling.ID)+"/", 1)
+		app.GetJSON(acme(wrong)).AssertNotFound()
+	}
+[[- end]]
+[[- end]]
+	// Another org's owner finds them nowhere.
+	actAs(t, app, w.Carl).GetJSON(acme(own)).AssertNotFound()
+	app.GetJSON(strings.ReplaceAll(own, "{org}", "globex")).AssertNotFound()
+	// A token of Fay's limited to the [[$o.Res.Words]] sees them.
+	limited := createOrgToken(t, app, w.Fay, []string{"*"}, auth.LimitTo(w.Fay.AuthID(), string(w.Acme.Scope())+"/[[$o.RKind]]:"+orgID(row.[[$o.ResGo]])))
+	app.WithHeader("Authorization", "Bearer "+limited).GetJSON(acme(own)).AssertOK()
+	// Fay replaces and deletes it.
+	actAs(t, app, w.Fay).PutJSON(acme(own), [[.Helper]]Body()).AssertOK()
+	app.DeleteJSON(acme(own)).AssertNoContent()
+	app.GetJSON(acme(own)).AssertNotFound()
+}
+
+// Test[[.Plural]]WithoutView checks that, without [[.Table]].view, a viewer of the
+// [[$o.Res.Words]] sees none of the [[.PluralW]].
+func Test[[.Plural]]WithoutView(t *testing.T) {
+		withoutPermission(t, access.[[$o.PView]], access.[[$o.Res.Model]]Viewer[[if $o.Open]], access.Member[[end]])
+		app, w, row := new[[.Plural]]World(t)
+		list, own := [[.Helper]]Paths(t, app, w, row)
+		actAs(t, app, w.Dan).GetJSON(strings.ReplaceAll(list, "{org}", "acme")).AssertForbidden()
+		app.GetJSON(strings.ReplaceAll(own, "{org}", "acme")).AssertForbidden()
+}
+[[- if not $o.ParentIsRes]]
+
+// Test[[.Plural]]WithoutParentView checks that, without its [[$o.Parent.Words]]'s view
+// permission, a viewer of the [[$o.Res.Words]] sees none of the [[.PluralW]].
+func Test[[.Plural]]WithoutParentView(t *testing.T) {
+		withoutPermission(t, access.View[[$o.Parent.Plural]], access.[[$o.Res.Model]]Viewer[[if $o.Open]], access.Member[[end]])
+		app, w, row := new[[.Plural]]World(t)
+		list, own := [[.Helper]]Paths(t, app, w, row)
+		actAs(t, app, w.Dan).GetJSON(strings.ReplaceAll(list, "{org}", "acme")).AssertForbidden()
+		app.GetJSON(strings.ReplaceAll(own, "{org}", "acme")).AssertForbidden()
+}
+[[- end]]
+
+// Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Dan, a
+// viewer of the [[$o.Res.Words]], gets a 403 where he lacks the permission, and Fay,
+// an admin, gets through. It fails for a route it doesn't call.
+func Test[[.Model]]Routes(t *testing.T) {
+	list, own := "{list}", "{own}"
+	routes := []orgRoute{
+		{name: "api.[[.Path]].index", method: "GET", path: list, allowed: dan, allow: 200},
+		{name: "api.[[.Path]].create", method: "POST", path: list, body: [[.Helper]]OtherBody(), denied: dan, deny: 403, allowed: fay, allow: 201},
+		{name: "api.[[.Path]].show", method: "GET", path: own, allowed: dan, allow: 200},
+		{name: "api.[[.Path]].update", method: "PUT", path: own, body: [[.Helper]]Body(), denied: dan, deny: 403, allowed: fay, allow: 200},
+		{name: "api.[[.Path]].delete", method: "DELETE", path: own, denied: dan, deny: 403, allowed: fay, allow: 204},
+	}
+	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
+		app, w, row := new[[.Plural]]World(t)
+		list, own := [[.Helper]]Paths(t, app, w, row)
+		return app, w, map[string]string{"{list}": list, "{own}": own}
+	})
+}
+[[- else]]
+
+// new[[.Plural]]World is the world with [[.AWords]] of Acme's, created by Fay, an
+// admin.
+func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.Model]]) {
+	t.Helper()
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/[[.Path]]", [[.Helper]]Body()).AssertCreated()
+	return app, w, last[[.Model]](t, app, w)
+}
+
+// Test[[.Plural]] checks that every member sees the org's [[.PluralW]], that members
+// change them ([[.Table]].manage), that a token limited to a resource sees
+// none, and that another org's owner finds none.
+func Test[[.Plural]](t *testing.T) {
+	app, w, row := new[[.Plural]]World(t)
+	list := "/api/v1/orgs/acme/[[.Path]]"
+	path := list + "/" + orgID(row.ID)
+[[- if .Required]]
+	actAs(t, app, w.Dan).PostJSON(list, map[string]any{}).AssertValidationErrors([[.Required]])
+[[- end]]
+	// Eve, on a team with no role on the org, sees it and changes nothing.
+	actAs(t, app, w.Eve).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
+	app.GetJSON(path).AssertOK()
+	app.PutJSON(path, [[.Helper]]Body()).AssertForbidden()
+	app.PostJSON(list, [[.Helper]]OtherBody()).AssertForbidden()
+	app.DeleteJSON(path).AssertForbidden()
+	actAs(t, app, w.Carl).GetJSON(path).AssertNotFound()
+	app.GetJSON("/api/v1/orgs/globex/[[.Path]]/" + orgID(row.ID)).AssertNotFound()
+	limited := createOrgToken(t, app, w.Dan, []string{"*"}, auth.LimitTo(w.Dan.AuthID(), string(w.Acme.Scope())+"/thing:1"))
+	app.WithHeader("Authorization", "Bearer "+limited).GetJSON(list).AssertOK().AssertJSONPath("total", 0)
+	// A token reads them with the ability [[.Table]].view (or "*").
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, "profile.read")).GetJSON(list).AssertForbidden()
+	app.GetJSON(path).AssertForbidden()
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, access.[[$o.PRead]])).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
+	actAs(t, app, w.Dan).PostJSON(list, [[.Helper]]OtherBody()).AssertCreated()
+	app.PutJSON(path, [[.Helper]]Body()).AssertOK()
+	app.DeleteJSON(path).AssertNoContent()
+	app.GetJSON(path).AssertNotFound()
+}
+
+// Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Eve, on a
+// team with no role on the org, gets a 403 where she would change
+// something, and Dan, a member, gets through. It fails for a route it
+// doesn't call.
+func Test[[.Model]]Routes(t *testing.T) {
+	path := "/api/v1/orgs/{org}/[[.Path]]/{id}"
+	routes := []orgRoute{
+		{name: "api.[[.Path]].index", method: "GET", path: "/api/v1/orgs/{org}/[[.Path]]", allowed: eve, allow: 200},
+		{name: "api.[[.Path]].create", method: "POST", path: "/api/v1/orgs/{org}/[[.Path]]", body: [[.Helper]]OtherBody(), denied: eve, deny: 403, allowed: dan, allow: 201},
+		{name: "api.[[.Path]].show", method: "GET", path: path, allowed: eve, allow: 200},
+		{name: "api.[[.Path]].update", method: "PUT", path: path, body: [[.Helper]]Body(), denied: eve, deny: 403, allowed: dan, allow: 200},
+		{name: "api.[[.Path]].delete", method: "DELETE", path: path, denied: eve, deny: 403, allowed: dan, allow: 204},
+	}
+	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
+		app, w, row := new[[.Plural]]World(t)
+		return app, w, map[string]string{"{id}": orgID(row.ID)}
+	})
+}
+[[- end]]

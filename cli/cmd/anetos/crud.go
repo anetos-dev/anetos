@@ -48,11 +48,43 @@ example:
 
 	go tool anetos make:crud Post title:string body:text published:bool
 	go tool anetos make:crud Customer name:string email:email:unique notes:text:optional
+
+In a project with organizations (make:orgs), on the web and api stacks,
+--org makes the rows the org's (package orgs filters every query by
+the current org), routed in routes/orgs.go's org group:
+
+	--org (or --org=resource)   a resource: roles are given on each row.
+	    It gets three roles (<kind>-manager, -editor, -viewer, in
+	    app/access/<table>.go), given on a row; its page gives them to
+	    members and teams, invites by email to the one row and creates
+	    API tokens limited to it. Owners and admins create rows, and the
+	    creator becomes the row's manager.
+	--org=open                  a resource every member sees.
+	--org=shared                data of the whole org: every member sees
+	    it; changing it takes <table>.manage, which the member role holds.
+	--parent=<Model>            a child of an org-owned row (a resource or
+	    another child), at any depth: a user sees the children of the
+	    resources they see; its permissions (<table>.view, .create, .edit,
+	    .delete) are given to its resource's roles, and its rows are
+	    deleted with their parent's.
+	--nesting=shallow|full|inline   a child's pages: its list and form
+	    under its parent and its own pages at its path (shallow, the
+	    default), every page under its whole chain (full), or its list
+	    and form on its parent's page, with an edit page each (inline; in
+	    an API project, shallow).
+
+	go tool anetos make:crud Project name:string --org
+	go tool anetos make:crud Task title:string done:bool --parent=Project
+	go tool anetos make:crud Tag name:string:unique --org=shared
 `
 
 // makeCrud runs anetos make:crud.
 func makeCrud(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("anetos make:crud", flag.ContinueOnError)
+	var org orgFlag
+	fs.Var(&org, "org", "the org's rows: resource (--org alone), open or shared (needs make:orgs)")
+	parent := fs.String("parent", "", "a child of this org-owned `Model`: a resource, an open resource or a child")
+	nesting := fs.String("nesting", "", "a child's pages: shallow (the default), full or inline")
 	pos, code := parse(fs, args, stderr, makeCrudUsage)
 	if code >= 0 {
 		return code
@@ -70,6 +102,25 @@ func makeCrud(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return 1
 	}
 	root := wd
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for _, name := range []string{"org", "parent", "nesting"} {
+		if set[name] && fs.Lookup(name).Value.String() == "" {
+			fmt.Fprintf(stderr, "anetos make:crud: --%s= needs a value\n", name)
+			return 2
+		}
+	}
+	if org == "resource" {
+		for _, p := range pos[1:] {
+			if p == "open" || p == "shared" || p == "resource" {
+				fmt.Fprintf(stderr, "anetos make:crud: %q: give the kind as --org=%s\n", p, p)
+				return 2
+			}
+		}
+	}
+	if set["org"] || set["parent"] || set["nesting"] {
+		return makeOrgCrud(ctx, root, pos, scaffold.OrgCrudOptions{Kind: string(org), Parent: *parent, Nesting: *nesting}, stdout, stderr)
+	}
 	res, err := scaffold.MakeCrud(root, pos[0], pos[1:], time.Now())
 	for _, p := range res.Created {
 		fmt.Fprintln(stdout, "created", p)

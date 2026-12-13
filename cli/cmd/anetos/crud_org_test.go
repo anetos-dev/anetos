@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"anetos.dev/anetos/cli/internal/modelgen"
+	"anetos.dev/anetos/cli/internal/scaffold"
+)
+
+// orgKinds are the make:crud --org runs of the org crud tests: a resource
+// and its children at every nesting, down to a child five deep (whose
+// parent's page finds the ids above its own), org-wide data, and an open
+// resource with a child.
+var orgKinds = [][]string{
+	{"Project", "name:string", "description:text:optional", "--org"},
+	{"Task", "title:string", "done:bool", "--parent=Project"},
+	{"Subtask", "title:string", "--parent=Task", "--nesting=full"},
+	{"Comment", "body:text", "--parent=Subtask", "--nesting=full"},
+	{"Reply", "body:string", "--parent=Comment", "--nesting=full"},
+	{"Note", "body:string", "points:int", "--parent=Project", "--nesting=inline"},
+	{"Tag", "name:string:unique", "--org=shared"},
+	{"Board", "name:string", "--org=open"},
+	{"Card", "title:string", "code:string:unique", "due_on:date:optional", "--parent=Board"},
+}
+
+// orgCrudProject makes orgsProject's project of stack, and the kinds of
+// orgKinds in it: the first with make:crud (which builds the project),
+// the others with scaffold.MakeOrgCrud, then the columns, the templ code
+// and a build once, so the test spends its time on what the kinds write.
+func orgCrudProject(t *testing.T, stack, db string) string {
+	t.Helper()
+	dir := orgsProject(t, stack, db)
+	code, out, errOut := runCmd(t, append([]string{"make:crud"}, orgKinds[0]...)...)
+	if code != 0 || strings.Contains(out, "Change by hand") {
+		t.Fatalf("make:crud %s: %d\n%s\n%s", strings.Join(orgKinds[0], " "), code, out, errOut)
+	}
+	now := time.Now()
+	for i, args := range orgKinds[1:] {
+		var fields []string
+		var opts scaffold.OrgCrudOptions
+		for _, a := range args[1:] {
+			switch {
+			case strings.HasPrefix(a, "--org="):
+				opts.Kind = strings.TrimPrefix(a, "--org=")
+			case strings.HasPrefix(a, "--parent="):
+				opts.Parent = strings.TrimPrefix(a, "--parent=")
+			case strings.HasPrefix(a, "--nesting="):
+				opts.Nesting = strings.TrimPrefix(a, "--nesting=")
+			default:
+				fields = append(fields, a)
+			}
+		}
+		// A minute apart: the migrations' ids order them.
+		res, err := scaffold.MakeOrgCrud(dir, args[0], fields, opts, now.Add(time.Duration(i+1)*time.Minute))
+		if err != nil || len(res.Manual) > 0 {
+			t.Fatalf("make:crud %s: %v %v", strings.Join(args, " "), err, res.Manual)
+		}
+	}
+	changes, err := modelgen.Generate(dir, "./app/models")
+	if err == nil {
+		err = modelgen.Apply(changes)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stack == "web" {
+		goIn(t, dir, nil, "tool", "templ", "generate")
+	} else {
+		goIn(t, dir, nil, "run", ".", "openapi")
+	}
+	return dir
+}
+
+// TestMakeCrudOrg makes a web project and an API project with make:orgs
+// and every kind of make:crud --org, and runs their tests: each kind's
+// routes, crossing orgs and permissions, and who sees and changes what.
+func TestMakeCrudOrg(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates, builds and tests projects")
+	}
+	t.Run("web", func(t *testing.T) {
+		dir := orgCrudProject(t, "web", "")
+		for file, want := range map[string]string{
+			"orgs.go":                  `reg.DeclareOpenResource("board", orgs.Kind)`,
+			"routes/orgs.go":           "Projects(in, a) // anetos make:crud --org",
+			"views/org.templ":          `@orgLink("projects.index", "projects.*", i18n.T(ctx, "projects.title"))`,
+			"views/projects.templ":     "@ProjectNotes(row)",
+			"views/tasks.templ":        "@TaskSubtasks(row)",
+			"app/access/access.go":     "Permissions: []rbac.Permission{ManageTags, ViewCards}",
+			"app/access/projects.go":   "ViewReplies, CreateReplies, EditReplies, DeleteReplies,",
+			"routes/replies.go":        `"/projects/{project}/tasks/{task}/subtasks/{subtask}/comments/{comment}/replies/{id}"`,
+			"routes/tasks.go":          `"/projects/{project}/tasks/new"`,
+			"views/replies.templ":      "db.Find[models.Subtask](ctx, parent.SubtaskID)",
+			"locales/en/projects.yaml": `"project-manager": "Project manager"`,
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		goIn(t, dir, nil, "vet", "./...")
+		goIn(t, dir, nil, "test", "-count=1", "./...")
+
+		// What make:crud refuses.
+		for _, c := range []struct {
+			args []string
+			want string
+		}{
+			{[]string{"Item", "name:string", "--org", "--parent=Project"}, "don't go together"},
+			{[]string{"Item", "name:string", "--org=private"}, "give resource, open or shared"},
+			{[]string{"Item", "name:string", "--nesting=full"}, "--nesting is for a child"},
+			{[]string{"Item", "name:string", "--parent=Project", "--nesting=deep"}, "give shallow, full or inline"},
+			{[]string{"Item", "name:string", "--parent=Note"}, "has no page of its own"},
+			{[]string{"Item", "name:string", "--parent=Subtask"}, "with --nesting=full"},
+			{[]string{"Item", "name:string", "--parent=Tag"}, "org-wide data"},
+			{[]string{"Item", "name:string", "--parent=User"}, "isn't org-owned"},
+			{[]string{"Item", "name:string", "--parent=Ghost"}, "declares no Ghost struct"},
+			{[]string{"Item", "project_id:int", "--parent=Project"}, "its resource's column"},
+			{[]string{"Item", "org_id:int", "--org"}, "package orgs' column"},
+			{[]string{"Project", "name:string", "--org"}, "exists"},
+			{[]string{"Item", "board_id:int", "--parent=Project"}, "column naming a Board"},
+			{[]string{"Item", "scope:string", "--org"}, "its Scope method"},
+			{[]string{"Item", "owned:bool", "--org=shared"}, "orgs.Owned"},
+			{[]string{"Role", "name:string", "--org"}, "under the key roles:"},
+			{[]string{"Item", "name:string", "--org="}, "--org= needs a value"},
+			{[]string{"Item", "name:string", "--org", "open"}, "give the kind as --org=open"},
+		} {
+			code, _, errOut := runCmd(t, append([]string{"make:crud"}, c.args...)...)
+			if code == 0 || !strings.Contains(errOut, c.want) {
+				t.Errorf("make:crud %s: %d %q, want %q", strings.Join(c.args, " "), code, errOut, c.want)
+			}
+		}
+		if _, err := os.Stat(filepath.Join(dir, "app/models/item.go")); err == nil {
+			t.Error("a refused make:crud wrote the model")
+		}
+
+		// The app's own nav: make:crud says what to add.
+		org := filepath.Join(dir, "views/org.templ")
+		src := strings.Replace(read(t, org), `@orgLink("members.index"`, `@ui.NavLink(web.MustURL(ctx, "members.index")`, 1)
+		src = strings.Replace(src, `"members.*", i18n.T(ctx, "orgs.nav.members"))`, `i18n.T(ctx, "orgs.nav.members"), false)`, 1)
+		if err := os.WriteFile(org, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errOut := runCmd(t, "make:crud", "Label", "name:string", "--org=shared")
+		if code != 0 || !strings.Contains(out, "Change by hand") || !strings.Contains(out, `link to the labels: @orgLink("labels.index"`) {
+			t.Errorf("make:crud with the nav changed: %d\n%s\n%s", code, out, errOut)
+		}
+	})
+	t.Run("api", func(t *testing.T) {
+		dir := orgCrudProject(t, "api", "")
+		for file, want := range map[string]string{
+			"routes/orgs.go":  `res := o.Group(api.Group("", a.Require))`,
+			"openapi.json":    "/api/v1/orgs/{org}/projects/{id}/tokens",
+			"routes/notes.go": `res.Get("/notes/{id}"`, // inline is shallow: no pages
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		goIn(t, dir, nil, "vet", "./...")
+		goIn(t, dir, nil, "test", "-count=1", "./...")
+	})
+	t.Run("inertia", func(t *testing.T) {
+		repo, err := filepath.Abs("../../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(t.TempDir(), "front")
+		if code, out, errOut := runCmd(t, "new", dir, "--stack=react", "--skip-install", "--replace", repo); code != 0 {
+			t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
+		}
+		t.Chdir(dir)
+		if code, _, errOut := runCmd(t, "make:crud", "Project", "name:string", "--org"); code != 1 || !strings.Contains(errOut, "GEN2") {
+			t.Errorf("make:crud --org on an Inertia stack: %d %s", code, errOut)
+		}
+	})
+}
+
+// TestMakeCrudOrgServerDatabases runs TestMakeCrudOrg's projects' tests
+// on PostgreSQL and MySQL, when ANETOS_TEST_STACK_POSTGRES_URL and
+// ANETOS_TEST_STACK_MYSQL_URL name databases of their own (emptied
+// first): the composite foreign keys, the cascades, the filters' SQL.
+func TestMakeCrudOrgServerDatabases(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates, builds and tests projects")
+	}
+	for _, d := range []struct{ name, env string }{{"postgres", "ANETOS_TEST_STACK_POSTGRES_URL"}, {"mysql", "ANETOS_TEST_STACK_MYSQL_URL"}} {
+		for _, stack := range []string{"web", "api"} {
+			t.Run(d.name+"/"+stack, func(t *testing.T) {
+				url := os.Getenv(d.env)
+				if url == "" {
+					t.Skip("set " + d.env + " to a database of its own, which the test empties")
+				}
+				dir := orgCrudProject(t, stack, d.name)
+				goIn(t, dir, []string{"DB_URL=" + url}, "run", ".", "migrate:fresh")
+				goIn(t, dir, []string{"DB_URL=" + url}, "test", "-count=1", "./...")
+			})
+		}
+	}
+}

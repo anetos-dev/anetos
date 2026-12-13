@@ -1,0 +1,147 @@
+package handlers
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+
+	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/validate"
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/models"
+)
+
+// The helpers of the org resources' endpoints (anetos make:crud --org):
+// who has a role on a resource, giving and taking those roles, and API
+// tokens limited to one. make:crud --org writes this file with the first
+// resource kind; every kind's handlers use it.
+
+// tokenTTLResource is how long an API token limited to a resource lasts.
+const tokenTTLResource = 90 * 24 * time.Hour
+
+// RoleHolderResponse is a member or a team with a role on a resource. Who is
+// "user:<id>" or "team:<id>", as the people endpoints take it.
+type RoleHolderResponse struct {
+	Who  string `json:"who"`
+	Name string `json:"name"`
+	Role string `json:"role"`
+	Team bool   `json:"team"`
+}
+
+// TokenCreated is a new API token limited to a resource: Token is for the
+// Authorization header, and isn't shown again.
+type TokenCreated struct {
+	Token     string    `json:"token"`
+	Name      string    `json:"name"`
+	Scope     string    `json:"scope"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// resourcePeople answers who has a role in scope, a resource's chain.
+func resourcePeople(c *web.Ctx, scope rbac.Scope) ([]RoleHolderResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := rbac.Assignments(c, scope)
+	if err != nil {
+		return nil, err
+	}
+	teamGrants, err := rbac.GroupAssignments(c, scope)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(grants))
+	for _, g := range grants {
+		ids = append(ids, g.UserID)
+	}
+	users, err := orgUsers(c, ids)
+	if err != nil {
+		return nil, err
+	}
+	teams, err := orgs.Teams(c, org)
+	if err != nil {
+		return nil, err
+	}
+	out := []RoleHolderResponse{}
+	for _, g := range grants {
+		out = append(out, RoleHolderResponse{Who: "user:" + g.UserID, Name: users[g.UserID].Name, Role: g.Role})
+	}
+	for _, g := range teamGrants {
+		for _, t := range teams {
+			if t.ID == g.GroupID {
+				out = append(out, RoleHolderResponse{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Role: g.Role, Team: true})
+			}
+		}
+	}
+	return out, nil
+}
+
+// setResourceRole makes role ("": none) the only role in scope, a
+// resource's chain, of who: "user:<id>", one of the org's members, or
+// "team:<id>", one of its teams, which takes managing them.
+func setResourceRole(c *web.Ctx, org *orgs.Org, scope rbac.Scope, who, role string) error {
+	var roles []string
+	if role != "" {
+		roles = []string{role}
+	}
+	kind, id, _ := strings.Cut(who, ":")
+	switch kind {
+	case "user":
+		if ok, err := orgs.IsMember(c, org, id); err != nil {
+			return err
+		} else if !ok {
+			return validate.Fail("who", i18n.T(c, "orgs.errors.not_member"))
+		}
+		if err := rbac.AuthorizeRolesOf(c, scope, id); err != nil {
+			return err
+		}
+		return orgs.Sync(c, org, id, scope, roles...)
+	case "team":
+		teamID, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return db.ErrNotFound
+		}
+		if _, err := manageTeam(c, teamID); err != nil { // the org's, and the user holds what it has
+			return err
+		}
+		return orgs.SyncTeam(c, org, teamID, scope, roles...)
+	}
+	return validate.Fail("who", i18n.T(c, "orgs.errors.not_member"))
+}
+
+// resourceToken issues the user an API token named name, limited to scope
+// (a resource's chain, orgs.LimitTo): it works only in the org's routes,
+// and sees that resource and its children there, with at most the user's
+// own permissions on it. LimitTo locks the user's seat in the
+// transaction, so removing them from the org waits for the token, and
+// deletes it.
+func resourceToken(c *web.Ctx, a *auth.Auth[*models.User], org *orgs.Org, scope rbac.Scope, name string) (TokenCreated, error) {
+	u, err := auth.Current[*models.User](c)
+	if err != nil {
+		return TokenCreated{}, err
+	}
+	var out TokenCreated
+	err = db.Tx(c, func(ctx context.Context) error {
+		limit, err := orgs.LimitTo(ctx, org, u.AuthID(), scope) // checks the resource and the user
+		if err != nil {
+			return err
+		}
+		plain, tok, err := a.CreateToken(ctx, u, name, []string{"*"}, tokenTTLResource, limit)
+		if err != nil {
+			return err
+		}
+		out = TokenCreated{Token: plain, Name: tok.Name, Scope: string(scope)}
+		if tok.ExpiresAt != nil {
+			out.ExpiresAt = *tok.ExpiresAt
+		}
+		return nil
+	})
+	return out, err
+}

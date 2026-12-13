@@ -1,0 +1,61 @@
+package routes
+[[- $o := .Org]]
+
+import (
+	"net/http"
+[[if $o.Resource]]
+	"anetos.dev/anetos/auth"
+[[- end]]
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/handlers"
+[[- if $o.Resource]]
+	"[[.Module]]/app/models"
+[[- end]]
+)
+[[if $o.Resource]]
+// [[.Plural]] adds the [[.PluralW]] API (anetos make:crud --org[[if $o.Open]]=open[[end]]) to res, the org's
+// group of routes/orgs.go that takes tokens limited to a resource:
+// /api/v1/orgs/{org}/[[.Path]]/…. Who has a role on [[.AWords]], invitations and
+// tokens take a token with every ability that isn't limited to a resource
+// (fullTokens), or the SPA's session.
+func [[.Plural]](res *web.Router, a *auth.Auth[*models.User]) {
+	h := handlers.[[.Plural]]{Auth: a}
+	res.Get("/[[.Path]]", web.H(h.Index)).Name("[[.Path]].index")
+	res.Post("/[[.Path]]", web.H(h.Create)).Name("[[.Path]].create").Status(http.StatusCreated)
+	res.Get("/[[.Path]]/{id}", web.H(h.Show)).Name("[[.Path]].show")
+	res.Put("/[[.Path]]/{id}", web.H(h.Update)).Name("[[.Path]].update")
+	res.Delete("/[[.Path]]/{id}", web.H(h.Delete)).Name("[[.Path]].delete")
+	full := res.With(fullTokens)
+	full.Get("/[[.Path]]/{id}/people", web.H(h.People)).Name("[[.Path]].people")
+	full.Put("/[[.Path]]/{id}/people/{who}", web.H(h.Give)).Name("[[.Path]].people.give")
+	full.Delete("/[[.Path]]/{id}/people/{who}", web.H(h.TakeAway)).Name("[[.Path]].people.remove")
+	full.Post("/[[.Path]]/{id}/invitations", web.H(h.Invite)).Name("[[.Path]].invite").Status(http.StatusCreated)
+	full.Post("/[[.Path]]/{id}/tokens", web.H(h.CreateToken)).Name("[[.Path]].tokens.create").Status(http.StatusCreated)
+}
+[[- else if $o.Child]]
+// [[.Plural]] adds the [[.PluralW]] API (anetos make:crud --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[end]]) to res,
+// the org's group of routes/orgs.go that takes tokens limited to a
+// resource: [[if $o.Full]]every endpoint under their chain[[else]]listed and added under their [[$o.Parent.Words]], each at its
+// own path[[end]].
+func [[.Plural]](res *web.Router) {
+	var h handlers.[[.Plural]]
+	res.Get("[[$o.ListPath]]", web.H(h.Index)).Name("[[.Path]].index")
+	res.Post("[[$o.ListPath]]", web.H(h.Create)).Name("[[.Path]].create").Status(http.StatusCreated)
+	res.Get("[[$o.OwnPath]]/{id}", web.H(h.Show)).Name("[[.Path]].show")
+	res.Put("[[$o.OwnPath]]/{id}", web.H(h.Update)).Name("[[.Path]].update")
+	res.Delete("[[$o.OwnPath]]/{id}", web.H(h.Delete)).Name("[[.Path]].delete")
+}
+[[- else]]
+// [[.Plural]] adds the [[.PluralW]] API (anetos make:crud --org=shared) to res, the
+// org's group of routes/orgs.go: /api/v1/orgs/{org}/[[.Path]]/…. A token
+// limited to a resource sees none of them.
+func [[.Plural]](res *web.Router) {
+	var h handlers.[[.Plural]]
+	res.Get("/[[.Path]]", web.H(h.Index)).Name("[[.Path]].index")
+	res.Post("/[[.Path]]", web.H(h.Create)).Name("[[.Path]].create").Status(http.StatusCreated)
+	res.Get("/[[.Path]]/{id}", web.H(h.Show)).Name("[[.Path]].show")
+	res.Put("/[[.Path]]/{id}", web.H(h.Update)).Name("[[.Path]].update")
+	res.Delete("/[[.Path]]/{id}", web.H(h.Delete)).Name("[[.Path]].delete")
+}
+[[- end]]

@@ -1,0 +1,29 @@
+# The English text of the org resources' pages (anetos make:crud --org),
+# which make:crud --org writes with the first resource kind: yours to
+# change. Each kind's own text, and its roles' names, are in its file.
+org_resources:
+  people:
+    title: "People"
+    empty: "No one has a role here yet."
+    give: "Give the role"
+    remove: "Remove"
+  invite:
+    title: "Invite by email"
+    send: "Send the invitation"
+  token:
+    title: "API token"
+    text: "A token for a program using the organization's API: it sees only this, with your roles on it, never more, and works for 90 days."
+    shown_once: "Your new token (copy it now, it won't be shown again):"
+    create: "Create the token"
+  status:
+    given: "Role given."
+    removed: "Role taken away."
+  fields:
+    who: "Member or team"
+    role: "Role"
+    token: "Token name"
+  # The fields' names in validation messages: the inputs' label tags.
+  labels:
+    who: "member or team"
+    role: "role"
+    token: "token name"

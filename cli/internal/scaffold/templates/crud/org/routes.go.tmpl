@@ -1,0 +1,65 @@
+package routes
+[[- $o := .Org]]
+
+import (
+[[- if $o.Resource]]
+	"anetos.dev/anetos/auth"
+[[- end]]
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/handlers"
+[[- if $o.Resource]]
+	"[[.Module]]/app/models"
+[[- end]]
+)
+[[if $o.Resource]]
+// [[.Plural]] adds the [[.PluralW]] pages (anetos make:crud --org[[if $o.Open]]=open[[end]]) to in, the org's group
+// (routes/orgs.go's o.Group): /orgs/{org}/[[.Path]]/…. Creating an API token
+// limited to [[.AWords]] asks for the password first (a.RequireConfirmed).
+func [[.Plural]](in *web.Router, a *auth.Auth[*models.User]) {
+	h := handlers.[[.Plural]]{Auth: a}
+	in.Get("/[[.Path]]", web.H(h.Index)).Name("[[.Path]].index")
+	in.Get("/[[.Path]]/new", h.New).Name("[[.Path]].new")
+	in.Post("/[[.Path]]", web.H(h.Create)).Name("[[.Path]].create")
+	in.Get("/[[.Path]]/{id}", web.H(h.Show)).Name("[[.Path]].show")
+	in.Get("/[[.Path]]/{id}/edit", web.H(h.Edit)).Name("[[.Path]].edit")
+	in.Put("/[[.Path]]/{id}", web.H(h.Update)).Name("[[.Path]].update")
+	in.Delete("/[[.Path]]/{id}", web.H(h.Delete)).Name("[[.Path]].delete")
+	in.Post("/[[.Path]]/{id}/people", web.H(h.Give)).Name("[[.Path]].people.give")
+	in.Post("/[[.Path]]/{id}/people/remove", web.H(h.TakeAway)).Name("[[.Path]].people.remove")
+	in.Post("/[[.Path]]/{id}/invitations", web.H(h.Invite)).Name("[[.Path]].invite")
+	in.With(a.RequireConfirmed).Post("/[[.Path]]/{id}/tokens", web.H(h.CreateToken)).Name("[[.Path]].tokens.create")
+}
+[[- else if $o.Child]]
+// [[.Plural]] adds the [[.PluralW]] pages (anetos make:crud --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[else if $o.Inline]] --nesting=inline[[end]]) to in,
+// the org's group (routes/orgs.go's o.Group): [[if $o.Inline]]added under their [[$o.Parent.Words]], listed
+// on its page, and each with its edit page[[else if $o.Full]]every page under their chain[[else]]listed and added under their
+// [[$o.Parent.Words]], each with its own pages[[end]].
+func [[.Plural]](in *web.Router) {
+	var h handlers.[[.Plural]]
+[[- if not $o.Inline]]
+	in.Get("[[$o.ListPath]]", web.H(h.Index)).Name("[[.Path]].index")
+	in.Get("[[$o.ListPath]]/new", web.H(h.New)).Name("[[.Path]].new")
+[[- end]]
+	in.Post("[[$o.ListPath]]", web.H(h.Create)).Name("[[.Path]].create")
+[[- if not $o.Inline]]
+	in.Get("[[$o.OwnPath]]/{id}", web.H(h.Show)).Name("[[.Path]].show")
+[[- end]]
+	in.Get("[[$o.OwnPath]]/{id}/edit", web.H(h.Edit)).Name("[[.Path]].edit")
+	in.Put("[[$o.OwnPath]]/{id}", web.H(h.Update)).Name("[[.Path]].update")
+	in.Delete("[[$o.OwnPath]]/{id}", web.H(h.Delete)).Name("[[.Path]].delete")
+}
+[[- else]]
+// [[.Plural]] adds the [[.PluralW]] pages (anetos make:crud --org=shared) to in, the
+// org's group (routes/orgs.go's o.Group): /orgs/{org}/[[.Path]]/….
+func [[.Plural]](in *web.Router) {
+	var h handlers.[[.Plural]]
+	in.Get("/[[.Path]]", web.H(h.Index)).Name("[[.Path]].index")
+	in.Get("/[[.Path]]/new", h.New).Name("[[.Path]].new")
+	in.Post("/[[.Path]]", web.H(h.Create)).Name("[[.Path]].create")
+	in.Get("/[[.Path]]/{id}", web.H(h.Show)).Name("[[.Path]].show")
+	in.Get("/[[.Path]]/{id}/edit", web.H(h.Edit)).Name("[[.Path]].edit")
+	in.Put("/[[.Path]]/{id}", web.H(h.Update)).Name("[[.Path]].update")
+	in.Delete("/[[.Path]]/{id}", web.H(h.Delete)).Name("[[.Path]].delete")
+}
+[[- end]]

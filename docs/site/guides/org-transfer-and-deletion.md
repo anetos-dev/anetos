@@ -2,7 +2,7 @@
 title: Transfer and delete orgs
 since: v0.8.0
 group: "Organizations"
-weight: 352
+weight: 353
 ---
 
 # Transfer and delete orgs

@@ -2,7 +2,7 @@
 title: Invite people to an org
 since: v0.8.0
 group: "Organizations"
-weight: 351
+weight: 352
 ---
 
 # Invite people to an org

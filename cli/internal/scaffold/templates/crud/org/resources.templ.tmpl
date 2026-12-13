@@ -1,0 +1,124 @@
+package views
+
+import (
+	"context"
+
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/view"
+
+	"[[.Module]]/views/ui"
+)
+
+// The cards of an org resource's page (anetos make:crud --org), which
+// make:crud --org writes with the first resource kind: who has a role on
+// it, the invitation to it, and API tokens limited to it. Each takes its
+// routes' URLs, and the permission that shows its form. Their text is in
+// locales/en/org_resources.yaml.
+
+// teamLabel is a team as the people lists name it.
+func teamLabel(ctx context.Context, name string) string {
+	return i18n.T(ctx, "orgs.members.team", "team", name)
+}
+
+// resourcePeopleCard lists who has a role in scope and, to those with
+// manage, the forms to give and take roles (taking a team's takes
+// managing the org's teams).
+templ resourcePeopleCard(scope rbac.Scope, manage rbac.Permission, people ResourcePeople, roles []string, giveURL, removeURL string) {
+	@ui.Card(i18n.T(ctx, "org_resources.people.title")) {
+		if len(people.Grants) == 0 {
+			@ui.Empty(i18n.T(ctx, "org_resources.people.empty"))
+		} else {
+			@ui.Table() {
+				<tbody>
+					for _, g := range people.Grants {
+						<tr>
+							<td>
+								if g.Team {
+									{ teamLabel(ctx, g.Name) }
+								} else {
+									{ g.Name }
+								}
+							</td>
+							<td>{ roleName(ctx, g.Role) }</td>
+							@ui.ActionsCell() {
+								if can(ctx, scope, manage) && (!g.Team || can(ctx, currentOrg(ctx).Scope(), orgs.ManageTeams)) {
+									@ui.InlineForm(removeURL, "POST", nil) {
+										<input type="hidden" name="who" value={ g.Who }/>
+										@ui.Button(ui.Danger, nil, ui.Small) {
+											{ i18n.T(ctx, "org_resources.people.remove") }
+										}
+									}
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		if can(ctx, scope, manage) {
+			@ui.Form(giveURL, "POST", nil) {
+				@ui.Field("who", i18n.T(ctx, "org_resources.fields.who"), "") {
+					@ui.Select("who", choiceOptions(ctx, people.Choices), "", nil)
+				}
+				@ui.Field("role", i18n.T(ctx, "org_resources.fields.role"), "") {
+					@ui.Select("role", roleOptions(ctx, roles), roles[len(roles)-1], nil)
+				}
+				@ui.Actions() {
+					@ui.Button(ui.Primary, nil) {
+						{ i18n.T(ctx, "org_resources.people.give") }
+					}
+				}
+			}
+		}
+	}
+}
+
+// resourceInviteCard invites someone by email with a role in scope, for
+// those who may invite there (orgs.InviteMembers).
+templ resourceInviteCard(scope rbac.Scope, roles []string, inviteURL string) {
+	if can(ctx, scope, orgs.InviteMembers) {
+		@ui.Card(i18n.T(ctx, "org_resources.invite.title")) {
+			@ui.Form(inviteURL, "POST", nil) {
+				@ui.Field("email", i18n.T(ctx, "orgs.fields.email"), "") {
+					@ui.Input("email", "email", view.Old(ctx, "email", ""), nil)
+				}
+				@ui.Field("role", i18n.T(ctx, "org_resources.fields.role"), "") {
+					@ui.Select("role", roleOptions(ctx, roles), roles[len(roles)-1], nil)
+				}
+				@ui.Actions() {
+					@ui.Button(ui.Primary, nil) {
+						{ i18n.T(ctx, "org_resources.invite.send") }
+					}
+				}
+			}
+		}
+	}
+}
+
+// resourceTokenCard creates an API token limited to the resource, for
+// those with perm in scope, and shows a new one once.
+templ resourceTokenCard(scope rbac.Scope, perm rbac.Permission, tokenURL string) {
+	if can(ctx, scope, perm) {
+		@ui.Card(i18n.T(ctx, "org_resources.token.title")) {
+			if token := view.Flash(ctx, "token"); token != "" {
+				@ui.Note() {
+					{ i18n.T(ctx, "org_resources.token.shown_once") }
+					<code>{ token }</code>
+				}
+			}
+			<p>{ i18n.T(ctx, "org_resources.token.text") }</p>
+			@ui.Form(tokenURL, "POST", nil) {
+				@ui.Field("name", i18n.T(ctx, "org_resources.fields.token"), "") {
+					@ui.Input("name", "", "", nil)
+				}
+				@ui.Actions() {
+					@ui.Button(ui.Secondary, nil) {
+						{ i18n.T(ctx, "org_resources.token.create") }
+					}
+				}
+			}
+		}
+	}
+}

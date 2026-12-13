@@ -1,0 +1,43 @@
+package views
+
+import (
+	"context"
+
+	"[[.Module]]/views/ui"
+)
+
+// The types and helpers of the org resources' pages, which anetos
+// make:crud --org writes with the first resource kind.
+
+// ResourcePeople are who has a role on a resource, and to whom its page
+// may give one.
+type ResourcePeople struct {
+	Grants  []Grant
+	Choices []PersonChoice
+}
+
+// Grant is a role a member or a team has on a resource. Who is
+// "user:<id>" or "team:<id>", as the forms send it.
+type Grant struct {
+	Who, Name, Role string
+	Team            bool
+}
+
+// PersonChoice is a member or a team a resource's role may be given to.
+type PersonChoice struct {
+	Who, Name string
+	Team      bool
+}
+
+// choiceOptions are the choices of the select of whom to give a role.
+func choiceOptions(ctx context.Context, choices []PersonChoice) []ui.Option {
+	opts := make([]ui.Option, 0, len(choices))
+	for _, c := range choices {
+		label := c.Name
+		if c.Team {
+			label = teamLabel(ctx, c.Name)
+		}
+		opts = append(opts, ui.Option{Value: c.Who, Label: label})
+	}
+	return opts
+}

@@ -119,9 +119,18 @@ with the invited address) or `decline`.
 ### 5. Add the org's data
 
 `make:orgs` gives orgs, people and roles; the data that lives in an org
-is yours. Make a model org-owned as [Add organizations](add-organizations.md#3-make-the-models-org-owned)
-shows: embed `orgs.Owned`, then list it in `ownedModels` in `orgs.go`,
-which `setupOrgs` calls.
+is yours. `make:crud --org` writes it, with roles of its own on each
+row, children at any depth, and the org's shared data ([Generate an
+org's data](org-data-generated.md)):
+
+```bash
+go tool anetos make:crud Project name:string --org
+go tool anetos make:crud Task title:string done:bool --parent=Project
+```
+
+By hand, embed `orgs.Owned` in a model and list it in `ownedModels` in
+`orgs.go`, as [Add organizations](add-organizations.md#3-make-the-models-org-owned)
+shows.
 
 ## Complete example
 
@@ -185,6 +194,8 @@ DB_DRIVER=postgres DB_URL="postgres://localhost/myapp_test?sslmode=disable" go t
 
 ## Next steps
 
+- [Generate an org's data](org-data-generated.md): projects, their
+  tasks, the org's tags.
 - [Invite people to an org](org-invitations.md) and [Transfer and delete
   orgs](org-transfer-and-deletion.md): how those flows work.
 - [Roles and permissions](roles-and-permissions.md): roles of your own

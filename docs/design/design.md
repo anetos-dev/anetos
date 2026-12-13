@@ -3579,7 +3579,7 @@ change, err = orgs.StartDeletion(c, org, in.Slug)         // nil change: deleted
   key to `orgs` (warning); the upgrade guide shows the three migrations
   that make an existing table org-owned (reader 2) (D494).
 
-**The generators** (v0.9; GEN1, designed 2026-12-13, D495–D503;
+**The generators** (v0.9; GEN1, designed 2026-12-13, D495–D513;
 Samiul's choices unless marked):
 
 - v0.9's work packages are GEN1 (the web and api stacks, in two parts:
@@ -3651,6 +3651,72 @@ Samiul's choices unless marked):
   registry, and `setupOrgs` runs after `setupAdmin`; after `make:orgs`,
   `make:admin` sets up no roles (as with any app calling `rbac.New`) and
   calls `setupAdmin` after `setupOrgs` (Claude's call) (D503).
+- GEN1b's details (designed 2026-12-13): a child's pages follow
+  `--nesting=shallow|full|inline` on each `make:crud` run, shallow by
+  default (the list and its form under the parent, `/projects/7/tasks`;
+  the child's own pages at its path, `/tasks/12`); `full` puts every
+  page under the whole chain (`/projects/7/tasks/12/edit`); `inline`
+  lists and adds children on the parent's page, with an edit page each;
+  no project-wide setting (Samiul's choices) (D504).
+- A child kind gets its own permissions (`tasks.view`, `.create`,
+  `.edit`, `.delete`), checked on its resource's chain and added to that
+  resource's three roles (manager all, editor all, viewer view), for the
+  app to tune; a child is still visible only with its resource (the
+  filter), and its permissions narrow that further (Samiul's choice)
+  (D505).
+- `--org=shared` data is read by every member and changed with an org
+  permission `<table>.manage`, which the `member` role holds by default
+  (owners and admins hold every permission) (Samiul's choice) (D506).
+- Creating a resource takes `<kind>.create`, which no app role holds by
+  default: owners and admins create them, and an app gives members the
+  permission in `app/access`; the creator becomes the resource's
+  manager (Samiul's choice) (D507).
+- Claude's calls: `--parent` needs an org-owned parent (resource,
+  open resource or child), nesting without orgs being out of scope;
+  children are deleted with their parent by their foreign key
+  (`CascadeOnDelete`), and a deleted resource's grants and limited
+  tokens by `orgs.RemoveResource`; the resource's routes file is called
+  from `routes/orgs.go`'s `o.Group`; in the api stack, `inline` is
+  `shallow` (no pages), and a resource's routes take tokens limited to
+  it (not `fullTokens`); the Inertia stacks refuse `--org` and
+  `--parent` until GEN2 (D508).
+- In the web stack a resource's page keeps its card creating API tokens
+  limited to it, though `make:crud` makes no JSON routes there: the
+  token works in the org's API routes the app adds (the guide says so),
+  as in `examples/orgs` (Samiul's choice, at GEN1b's build) (D509).
+- Built (Claude's calls): each kind's permissions and roles are in
+  `app/access/<table>.go`, whose `init` appends them to
+  `access.Permissions` and `access.Roles`; a child's permissions are
+  added to its resource's role literals there (an open resource's
+  children's view permission to the `member` role too, as every member
+  sees an open resource); an open kind declares no view permission; the
+  helpers every kind shares are written with the first one
+  (`org_routes_test.go`; a resource's `org_resources` handlers, view
+  types, cards and text) (D510).
+- Built (Claude's calls): `shallow` puts a child's list under its
+  parent's own path whatever the parent's nesting
+  (`/tasks/12/subtasks`); an `inline` child has no page, so it can't be
+  a parent; a child of a `full` child is `full`; `full` pages find each
+  id of the URL in the one before it (a URL mixing two chains is a 404);
+  a parent's page shows its children through a component of the child's
+  views (`@ProjectTasks(row)`, added above the page's marker line), which
+  for `inline` loads them itself, so the parent's handler stays as it
+  was; a child's test starts from its parent's world
+  (`new<Parents>World`), which `make:crud` requires (D511).
+- Built (Claude's calls): in the api stack the kinds are routed in
+  `routes/orgs.go`'s `res` group, `o.Group(api.Group("", a.Require))`,
+  added with the first kind; a resource's people, invitations and
+  tokens take `fullTokens`, and creating a token takes the password (and
+  code) in its body; abilities aren't checked on the routes, as rbac
+  caps a token's permissions by its abilities (D512).
+- After review112 (Claude's calls): reading an open resource or shared
+  data through the API takes the token ability `<table>.view`
+  (`Read<Models>`), as those reads check no permission; loading a
+  child's URL checks each parent that is a child for its own view
+  permission, so taking a child's view off a role hides its descendants
+  too; a child's parent column is the one marked `// its parent` (a
+  field naming another model's id is refused, as are `owned`, `scope`,
+  `scope_kind` and a table whose catalog key exists) (D513).
 
 ---
 
@@ -4726,6 +4792,16 @@ unless new information arrives), **Open**, **Superseded**.
 | D501 | `make:crud --org` makes a resource kind with three roles of its own (`<kind>-manager`, `-editor`, `-viewer`); its pages give its roles to members and teams, invite to it and create tokens limited to it; `--parent=<Model>` a child at any depth; `--org=open`, `--org=shared` | Accepted (Samiul's choices: three roles per kind, people, invitations and tokens, any depth, both other kinds) | Roles per kind stand alone and read plainly ("Project editor"); the kinds `orgs` supports (resource, open, child, owned data) all generated |
 | D502 | The cli tests generate web and api projects through `make:auth`, `make:orgs` (and GEN1b's `make:crud --org`) and run their tests on SQLite, and on PostgreSQL and MySQL when set; `examples/bookmarks` gets the hooks file; `examples/orgs` stays by hand | Accepted | The generated tests prove the generated app; a checked-in copy of the output would duplicate the templates |
 | D503 | `make:orgs` after `make:admin` adds `app/access`'s permissions and roles to `admin.go`'s `rbac.New` and calls `setupOrgs` after `setupAdmin`; `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs` | Accepted | rbac.New may run once per app; both generators keep the `*auth.Auth`; either order gives a project that builds and passes its tests |
+| D504 | A child's pages follow `make:crud --nesting=shallow\|full\|inline`, shallow by default (list and form under the parent, its own pages at its path); `full` under the whole chain; `inline` on the parent's page with an edit page each; flag only, no project setting | Accepted (Samiul's choices: configurable by the developer, shallow by default, flag only) | Apps differ in how deep their URLs may go; shallow keeps them short at any depth, and the filter needs no parent in the path to keep rows in their resource |
+| D505 | A child kind has its own permissions (`<table>.view`, `.create`, `.edit`, `.delete`), checked on its resource's chain, given by default to its resource's roles (manager and editor all, viewer view) | Accepted (Samiul's choice: permissions per child kind) | The app can tune who changes tasks apart from who edits the project; visibility stays the resource's (the filter), narrowed by `.view` |
+| D506 | `--org=shared` rows are read by every member and changed with an org permission `<table>.manage`, held by the `member` role by default | Accepted (Samiul's choice) | Shared data (tags, settings) is usually every member's to change, and an app restricting it edits one line of `app/access` |
+| D507 | Creating a resource takes `<kind>.create`, held by no app role by default (owners and admins hold every permission); its creator becomes its manager | Accepted (Samiul's choice: owners and admins only) | Fail closed: an app opens creation to members in `app/access` |
+| D508 | `--parent` needs an org-owned parent; children deleted by their foreign key's cascade, a resource's grants and limited tokens by `orgs.RemoveResource`; the routes called from `routes/orgs.go`'s `o.Group`; api: `inline` is `shallow`, resource routes accept tokens limited to them; Inertia stacks refuse until GEN2 | Accepted | The database removes what the filter would hide anyway; one place lists an org's routes |
+| D509 | In the web stack a resource's page keeps the card creating API tokens limited to it; the token works in the org's API routes the app adds | Accepted (Samiul's choice: card anyway) | As `examples/orgs`; generating JSON routes in a web project would double the code, and leaving the card out would hide the feature |
+| D510 | Each kind's permissions and roles in `app/access/<table>.go`, appended in its `init`; a child's permissions added to its resource's role literals (an open resource's children's view to `member`); an open kind declares no view permission; the shared helpers written with the first kind | Accepted | One file per kind reads plainly and survives the app's edits to `access.go`; the role literals show every permission a role holds |
+| D511 | `shallow` lists a child under its parent's own path; an `inline` child can't be a parent; a child of a `full` child is `full`; `full` pages check each id in the one before it; a parent's page shows its children through a component of the child's views; a child's test starts from `new<Parents>World` | Accepted | One parent id in a shallow URL at any depth; the parent's handler and test needn't change |
+| D512 | api: the kinds in `routes/orgs.go`'s `res` group, which takes limited tokens; people, invitations and tokens take `fullTokens`; a token's creation takes the password in its body; no ability check on the routes (rbac caps permissions by abilities) | Accepted | A limited token reaches its resource's data and nothing that manages access |
+| D513 | API reads of open and shared kinds take the token ability `<table>.view`; a child's URL checks each parent child's own view permission; the parent column is the one marked `// its parent`; fields naming a model's id, `owned`, `scope`, `scope_kind`, and tables whose catalog key exists are refused | Accepted (review112) | Reads that check no permission escaped rbac's cap on abilities; a guessed parent column could bind rows to the wrong resource |
 
 ---
 
@@ -4880,3 +4956,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-12 | SC1 (checks for organizations) designed and built: D483–D488 (Samiul's choices: refuse SQL on owned tables at run time too, doctor checks seats, grants and schema, escape hatches as notes) |
 | 2026-12-13 | E8 (v0.8's example, docs and exit check) designed and built: §15.1's examples and docs, D489–D494 (Samiul's choices: a web example, three guides, two readers and an audit) |
 | 2026-12-13 | v0.9's generators designed (GEN1): §15.1's generators, D495–D502 (Samiul's choices: hooks in `make:auth`, three roles per resource kind, people, invitations and tokens on a resource's pages, orgs' own emails, children at any depth, open and shared kinds, GEN1 in two parts, the IDs GEN1–GEN3 and AD3) |
+| 2026-12-13 | GEN1a (`make:orgs`, `make:auth`'s hooks) built (D503 added); GEN1b designed: D504–D508 (Samiul's choices: configurable child nesting, shallow by default, flag only; permissions per child kind; shared data by an org permission; resources created by owners and admins only) |
+| 2026-12-13 | GEN1b (`make:crud --org`, `--parent`, `--nesting`) built: D509 (Samiul's choice: the web stack keeps the token card), D510–D512; review112's findings fixed, D513 |

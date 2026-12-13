@@ -2,7 +2,7 @@
 title: Add organizations
 since: v0.8.0
 group: "Organizations"
-weight: 350
+weight: 351
 ---
 
 # Add organizations

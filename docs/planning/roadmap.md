@@ -829,7 +829,7 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 | WP | Work package | Notes |
 |---|---|---|
 | GEN1a | `make:orgs`: web and api | `make:orgs` (pages or endpoints, OpenAPI, `orgs.yaml`, tests), `make:auth`'s hooks creating the personal org and removing a deleted user from their orgs (design D495–D500, D502, D503) |
-| GEN1b | Org-owned `make:crud`: web and api | `make:crud … --org` (resources with three roles each, people, invitations, limited tokens), `--parent` (children at any depth), `--org=open`, `--org=shared` (D501) |
+| GEN1b | Org-owned `make:crud`: web and api | `make:crud … --org` (resources with three roles each, people, invitations, limited tokens), `--parent` (children at any depth, `--nesting=shallow\|full\|inline`), `--org=open`, `--org=shared` (D501, D504–D513) |
 | GEN2 | Inertia stacks | The same for react, vue and svelte |
 | GEN3 | SPAs | The same for the three SPAs |
 | AD3 | Admin | Orgs, members, teams, invitations and transfers in the admin |
@@ -852,7 +852,7 @@ was the GCS driver and AD2 the admin dashboard.
 |---|---|
 | GEN1 Design | ✅ Designed 2026-12-13 (design §15.1's generators, D495–D502; Samiul's choices: hooks in `make:auth`, three roles per resource kind, people, invitations and tokens on a resource's pages, `orgs`' own emails, children at any depth, open and shared kinds, two parts, the IDs) |
 | GEN1a `make:orgs` | ✅ Done 2026-12-13 (design D495–D503): `make:orgs [--no-personal]` after `make:auth` in the web stack (templ pages: the user's orgs, an org's overview, members, teams, invitations, settings, transfer and deletion with the password in each step's request, the invitation link's page, `@mainNav`) and the api stack (JSON under `/api/v1` with `o.InvitationRoutes` and `openapi.json`, for full tokens only); `setupOrgs`, `app/access`, the English text, tests calling every route of `routes/orgs.go` and the flows; `make:auth`'s `app/handlers/accounts.go` hooks (personal orgs, `orgs.RemoveUser`, `/orgs/enter`), written where missing in older projects; `make:admin` in either order; guide "Generate organizations". Review111's 9 findings and most nits fixed (a broken `FRONTEND_TESTS` check, projects from before v0.9, narrow tokens joining orgs through invitations, the Inertia auth test, untested controls, two existence leaks) |
-| GEN1b Org-owned `make:crud` | Next |
+| GEN1b Org-owned `make:crud` | ✅ Done 2026-12-13 (design D501, D504–D513): `make:crud … --org[=open\|shared]` and `--parent=<Model> [--nesting=shallow\|full\|inline]` in the web and api stacks: the model, migration, `app/access/<table>.go` (permissions; a resource's three roles, its children's permissions added to them), handlers, views (a resource's people, invitation and token cards; a parent's page linking to or listing its children), routes in the org's group (in the api, the `res` group taking limited tokens), text and tests calling every route across orgs and permissions; `ownedModels`, `routes/orgs.go` and the org's nav edited; children tested to five deep; guide "Generate an org's data". The web stack keeps the token card (D509, Samiul's choice). Review112's 10 findings fixed (a guessed parent column, empty flags making plain CRUD, open and shared reads by narrow tokens, the `roles` key, reserved field names, a helper's name clash, unique fields in a child's test, view checks the tests didn't cover, parents' view, a guide's name) and most nits |
 
 ---
 

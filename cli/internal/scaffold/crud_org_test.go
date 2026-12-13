@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package scaffold
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAddRolePermissions(t *testing.T) {
+	src := `package access
+
+var Roles = []rbac.Role{
+	{Name: Member, Title: "Member", Permissions: []rbac.Permission{}, In: []string{orgs.Kind}},
+	{Name: Lead, Permissions: []rbac.Permission{ViewProjects}},
+	{Name: Editor, Permissions: []rbac.Permission{
+		ViewProjects, EditProjects,
+	}},
+}
+`
+	for _, c := range []struct {
+		role  string
+		perms []string
+		want  string
+	}{
+		{"Member", []string{"ManageTags"}, "Permissions: []rbac.Permission{ManageTags}"},
+		{"Lead", []string{"ViewTasks", "EditTasks"}, "Permissions: []rbac.Permission{ViewProjects, ViewTasks, EditTasks}"},
+		{"Editor", []string{"ViewTasks"}, "\t\tViewProjects, EditProjects,\n\t\tViewTasks,\n\t}},"},
+		{"Lead", []string{"ViewProjects"}, "Permissions: []rbac.Permission{ViewProjects}}"}, // has it
+	} {
+		out, ok := addRolePermissions([]byte(src), c.role, c.perms)
+		if !ok || !strings.Contains(string(out), c.want) {
+			t.Errorf("%s += %v: %v\n%s", c.role, c.perms, ok, out)
+		}
+	}
+	if _, ok := addRolePermissions([]byte(src), "Viewer", []string{"X"}); ok {
+		t.Error("found a role that isn't there")
+	}
+	if _, ok := addRolePermissions(nil, "Member", []string{"X"}); ok {
+		t.Error("found a role in no file")
+	}
+}
+
+func TestAddOwnedModel(t *testing.T) {
+	src := `package main
+
+import (
+	"example.com/team/app/models"
+)
+
+func ownedModels(reg *rbac.Registry, o *orgs.Orgs) error {
+	return nil
+}
+`
+	out, ok := addOwnedModel([]byte(src), "example.com/team", "Project", `reg.DeclareResource("project", orgs.Kind, access.ViewProjects)`)
+	if !ok {
+		t.Fatal("not added")
+	}
+	for _, want := range []string{"\t\"example.com/team/app/access\"\n\t\"example.com/team/app/models\"", "if err := reg.DeclareResource(\"project\", orgs.Kind, access.ViewProjects); err != nil {\n\t\treturn err\n\t}\n\treturn o.Own(models.Project{})\n}"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("lacks %q:\n%s", want, out)
+		}
+	}
+	out, ok = addOwnedModel(out, "example.com/team", "Task", "")
+	if !ok || !strings.Contains(string(out), "return o.Own(models.Project{}, models.Task{})") {
+		t.Errorf("a child: %v\n%s", ok, out)
+	}
+	again, ok := addOwnedModel(out, "example.com/team", "Task", "")
+	if !ok || string(again) != string(out) {
+		t.Errorf("twice: %v\n%s", ok, again)
+	}
+	edited := strings.Replace(string(out), "return o.Own(models.Project{}, models.Task{})", "return errors.Join(o.Own(models.Project{}), o.Own(models.Task{}))", 1)
+	if _, ok := addOwnedModel([]byte(edited), "example.com/team", "Tag", ""); ok {
+		t.Error("changed an ownedModels the app wrote its own way")
+	}
+}
+
+func TestAddOrgRoutesCall(t *testing.T) {
+	web := `package routes
+
+func Orgs(r *web.Router, sessions *session.Manager, a *auth.Auth[*models.User], o *orgs.Orgs) {
+	in := o.Group(loggedIn)
+	in.Get("/overview", home.Overview).Name("orgs.home")
+}
+`
+	out, ok := addOrgRoutesCall([]byte(web), "Projects(in, a)", false)
+	if !ok || !strings.Contains(string(out), "\n\t// The org's own data (anetos make:crud --org).\n\tProjects(in, a) // anetos make:crud --org\n}") {
+		t.Fatalf("web: %v\n%s", ok, out)
+	}
+	out, ok = addOrgRoutesCall(out, "Tasks(in)", false)
+	if !ok || !strings.Contains(string(out), "Projects(in, a) // anetos make:crud --org\n\tTasks(in)       // anetos make:crud --org\n}") {
+		t.Errorf("web, second: %v\n%s", ok, out)
+	}
+	if again, ok := addOrgRoutesCall(out, "Tasks(in)", false); !ok || string(again) != string(out) {
+		t.Errorf("twice: %v\n%s", ok, again)
+	}
+	api := `package routes
+
+func Orgs(r *web.Router, a *auth.Auth[*models.User], sessions *session.Manager, o *orgs.Orgs) {
+	api := r.Group("/api/v1", spa, a.TokenMiddleware).As("api.")
+	in := o.Group(account)
+}
+`
+	out, ok = addOrgRoutesCall([]byte(api), "Projects(res, a)", true)
+	if !ok || !strings.Contains(string(out), "\tres := o.Group(api.Group(\"\", a.Require))\n\tProjects(res, a) // anetos make:crud --org\n}") {
+		t.Errorf("api: %v\n%s", ok, out)
+	}
+	if _, ok := addOrgRoutesCall([]byte(strings.Replace(web, "in := o.Group(loggedIn)", "org := o.Group(loggedIn)", 1)), "Tasks(in)", false); ok {
+		t.Error("called with a group Orgs doesn't have")
+	}
+}
+
+func TestAddOrgNavLinkAndChildUse(t *testing.T) {
+	nav := "templ orgNav() {\n\t@orgLink(\"members.index\", \"members.*\", i18n.T(ctx, \"orgs.nav.members\"))\n}\n"
+	link := `@orgLink("tags.index", "tags.*", i18n.T(ctx, "tags.title"))`
+	out, ok := addOrgNavLink([]byte(nav), link)
+	if !ok || !strings.Contains(string(out), "\t"+link+"\n\t@orgLink(\"members.index\"") {
+		t.Errorf("nav: %v\n%s", ok, out)
+	}
+	page := "templ ProjectPage(row models.Project) {\n\t@Layout(row.Name) {\n\t\t" + childMarker + "\n\t}\n}\n\ntempl ProjectForm(row models.Project) {\n\t" + childMarker + "\n}\n"
+	out, ok = addChildUse([]byte(page), "ProjectPage", "@ProjectTasks(row)")
+	if !ok || !strings.Contains(string(out), "\t\t@ProjectTasks(row)\n\t\t"+childMarker+"\n\t}\n}\n\ntempl ProjectForm") {
+		t.Errorf("page: %v\n%s", ok, out)
+	}
+	if _, ok := addChildUse([]byte(strings.Replace(page, "\t\t"+childMarker, "", 1)), "ProjectPage", "@ProjectTasks(row)"); ok {
+		t.Error("used in a page without the marker (the next component's doesn't count)")
+	}
+}
+
+// TestMakeOrgCrudOptions checks the options make:crud refuses before it
+// reads the project, and that it needs make:orgs.
+func TestMakeOrgCrudOptions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/app\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		opts OrgCrudOptions
+		want string
+	}{
+		{OrgCrudOptions{Kind: "resource", Parent: "Project"}, "don't go together"},
+		{OrgCrudOptions{}, "give --org"},
+		{OrgCrudOptions{Kind: "secret"}, "give resource, open or shared"},
+		{OrgCrudOptions{Kind: "resource", Nesting: "full"}, "--nesting is for a child"},
+		{OrgCrudOptions{Parent: "Project", Nesting: "deep"}, "give shallow, full or inline"},
+		{OrgCrudOptions{Kind: "resource"}, "make:orgs"},
+	} {
+		if _, err := MakeOrgCrud(dir, "Item", []string{"name:string"}, c.opts, time.Now()); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%+v: %v, want %q", c.opts, err, c.want)
+		}
+	}
+}

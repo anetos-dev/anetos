@@ -1,0 +1,557 @@
+[[- define "headCells"]]
+[[- if not .TitleF]]
+						<th>#</th>
+[[- end]]
+[[- range .ListFields]]
+						<th>{ i18n.T(ctx, "[[$.Key]].fields.[[.Name]]") }</th>
+[[- end]]
+						<th>
+							@ui.SROnly(i18n.T(ctx, "[[.Key]].actions"))
+						</th>
+[[- end]]
+[[- define "rowCells"]]
+[[- if and (not .TitleF) .Org.Inline]]
+							<td>{ strconv.FormatInt(row.ID, 10) }</td>
+[[- else if not .TitleF]]
+							<td><a href={ web.URL(ctx, "[[.Path]].show", [[.Org.OwnPre]]row.ID) }>{ strconv.FormatInt(row.ID, 10) }</a></td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+[[- if $.Org.Inline]]
+							<td>{ row.[[.Go]] }</td>
+[[- else]]
+							<td><a href={ web.URL(ctx, "[[$.Path]].show", [[$.Org.OwnPre]]row.ID) }>{ row.[[.Go]] }</a></td>
+[[- end]]
+[[- else if eq .Kind "bool"]]
+							<td>
+								@[[$.Helper]]YesNo(row.[[.Go]])
+							</td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+							<td>{ i18n.Number(ctx, row.[[.Go]]) }</td>
+[[- else if eq .Kind "date"]]
+							<td>{ i18n.Date(ctx, row.[[.Go]]) }</td>
+[[- else]]
+							<td>{ row.[[.Go]] }</td>
+[[- end]]
+[[- end]]
+[[- end]]
+[[- define "details"]]
+		@ui.Card("") {
+			@ui.Details() {
+[[- range .Fields]]
+				@ui.Detail(i18n.T(ctx, "[[$.Key]].fields.[[.Name]]")) {
+[[- if eq .Kind "text"]]
+					@ui.Multiline(row.[[.Go]])
+[[- else if eq .Kind "email"]]
+					<a href={ templ.SafeURL("mailto:" + row.[[.Go]]) }>{ row.[[.Go]] }</a>
+[[- else if eq .Kind "bool"]]
+					@[[$.Helper]]YesNo(row.[[.Go]])
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+					{ i18n.Number(ctx, row.[[.Go]]) }
+[[- else if eq .Kind "date"]]
+					{ i18n.Date(ctx, row.[[.Go]]) }
+[[- else]]
+					{ row.[[.Go]] }
+[[- end]]
+				}
+[[- end]]
+				@ui.Detail(i18n.T(ctx, "[[.Key]].created_at")) {
+					{ i18n.DateTime(ctx, row.CreatedAt) }
+				}
+			}
+		}
+[[- end]]
+[[- define "inputs"]]
+[[- range .Fields]]
+[[- if eq .Kind "bool"]]
+	@ui.Field("[[.Name]]", "", "") {
+		@ui.Checkbox("[[.Name]]", i18n.T(ctx, "[[$.Key]].fields.[[.Name]]"), view.OldChecked(ctx, "[[.Name]]", row.[[.Go]]), nil)
+	}
+[[- else]]
+	@ui.Field("[[.Name]]", i18n.T(ctx, "[[$.Key]].fields.[[.Name]]"), "") {
+[[- if eq .Kind "text"]]
+		@ui.Textarea("[[.Name]]", view.Old(ctx, "[[.Name]]", row.[[.Go]]), templ.Attributes{"rows": "6"})
+[[- else if eq .Kind "email"]]
+		@ui.Input("[[.Name]]", "email", view.Old(ctx, "[[.Name]]", row.[[.Go]]), nil)
+[[- else if eq .Kind "int"]]
+		@ui.Input("[[.Name]]", "number", view.Old(ctx, "[[.Name]]", strconv.FormatInt(row.[[.Go]], 10)), templ.Attributes{"step": "1"})
+[[- else if eq .Kind "float"]]
+		@ui.Input("[[.Name]]", "number", view.Old(ctx, "[[.Name]]", strconv.FormatFloat(row.[[.Go]], 'f', -1, 64)), templ.Attributes{"step": "any"})
+[[- else if eq .Kind "date"]]
+		@ui.Input("[[.Name]]", "date", view.Old(ctx, "[[.Name]]", row.[[.Go]].String()), nil)
+[[- else if eq .Kind "string"]]
+		@ui.Input("[[.Name]]", "", view.Old(ctx, "[[.Name]]", row.[[.Go]]), nil)
+[[- end]]
+	}
+[[- end]]
+[[- end]]
+[[- end]]
+[[- $o := .Org -]]
+package views
+
+import (
+[[- if and $o.Child (or $o.Inline $o.UpLines)]]
+	"context"
+	"io"
+[[- end]]
+[[- if or .HasNum (not .TitleF)]]
+	"strconv"
+[[- end]]
+
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/view"
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+	"[[.Module]]/views/ui"
+)
+[[- if $o.Resource]]
+
+// The [[.PluralW]] pages (anetos make:crud --org[[if $o.Open]]=open[[end]]): yours to change. Their text is
+// in locales/en/[[.Key]].yaml; the people, invitation and token cards are
+// org_resources.templ's.
+
+// [[.Plural]]Page lists a page of the [[.PluralW]] the user [[if $o.Open]]sees[[else]]may view[[end]].
+templ [[.Plural]]Page(page db.Page[models.[[.Model]]]) {
+	@Layout(i18n.T(ctx, "[[.Key]].title")) {
+		@ui.PageHeader(i18n.T(ctx, "[[.Key]].title"), currentOrg(ctx).Name) {
+			if can(ctx, currentOrg(ctx).Scope(), access.[[$o.PCreate]]) {
+				@ui.LinkButton(web.MustURL(ctx, "[[.Path]].new"), ui.Primary) {
+					{ i18n.T(ctx, "[[.Key]].new") }
+				}
+			}
+		}
+		if page.Total == 0 {
+			@ui.Empty(i18n.T(ctx, "[[.Key]].empty"))
+		} else {
+			@ui.Table() {
+				<thead>
+					<tr>
+[[- template "headCells" .]]
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range page.Data {
+						<tr>
+[[- template "rowCells" .]]
+							@ui.ActionsCell() {
+								if can(ctx, row.Scope(), access.[[$o.PEdit]]) {
+									@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", row.ID), ui.Secondary, ui.Small) {
+										{ i18n.T(ctx, "[[.Key]].edit") }
+									}
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			}
+			if page.LastPage > 1 {
+				@ui.Pagination(ui.PagesOf(ctx, page, i18n.T(ctx, "[[.Key]].pages"), i18n.T(ctx, "[[.Key]].page", "page", page.CurrentPage, "pages", page.LastPage), i18n.T(ctx, "[[.Key]].previous"), i18n.T(ctx, "[[.Key]].next")))
+			}
+		}
+	}
+}
+
+// [[.Model]]Page shows [[.AWords]], who has a role on it, and the forms the
+// user's roles allow.
+templ [[.Model]]Page(row models.[[.Model]], people ResourcePeople) {
+[[- if .TitleF]]
+	@Layout(row.[[.TitleF.Go]]) {
+		@ui.PageHeader(row.[[.TitleF.Go]], "") {
+[[- else]]
+	@Layout(i18n.T(ctx, "[[.Key]].one", "id", row.ID)) {
+		@ui.PageHeader(i18n.T(ctx, "[[.Key]].one", "id", row.ID), "") {
+[[- end]]
+			@ui.Cluster() {
+				if can(ctx, row.Scope(), access.[[$o.PEdit]]) {
+					@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", row.ID), ui.Secondary) {
+						{ i18n.T(ctx, "[[.Key]].edit") }
+					}
+				}
+				if can(ctx, row.Scope(), access.[[$o.PDelete]]) {
+					@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", ui.Danger) {
+						{ i18n.T(ctx, "[[.Key]].delete") }
+					}
+				}
+			}
+		}
+[[- template "details" .]]
+		[[$o.Marker]]
+		@resourcePeopleCard(row.Scope(), access.[[$o.PPeople]], people, access.[[$o.Roles]], web.MustURL(ctx, "[[.Path]].people.give", row.ID), web.MustURL(ctx, "[[.Path]].people.remove", row.ID))
+		@resourceInviteCard(row.Scope(), access.[[$o.Roles]], web.MustURL(ctx, "[[.Path]].invite", row.ID))
+		@resourceTokenCard(row.Scope(), access.[[$o.PEdit]], web.MustURL(ctx, "[[.Path]].tokens.create", row.ID))
+		<p><a href={ web.URL(ctx, "[[.Path]].index") }>{ i18n.T(ctx, "[[.Key]].back") }</a></p>
+	}
+}
+[[- else if $o.Child]]
+
+// The [[.PluralW]] pages (anetos make:crud --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[else if $o.Inline]] --nesting=inline[[end]]): yours to
+// change. Their text is in locales/en/[[.Key]].yaml.
+
+// [[$o.Parents]] are the [[if $o.Full]]chain of [[.AWords]]'s URL, from its [[$o.Res.Words]][[else]][[$o.Parent.Words]] of [[.AWords]][[end]], which its pages
+// link to.
+type [[$o.Parents]] struct {
+[[- range $o.Chain]]
+	[[.Model]] models.[[.Model]]
+[[- end]]
+}
+[[- if $o.Inline]]
+
+// [[$o.Parent.Model]][[.Plural]] is the [[$o.Parent.Words]]'s [[.PluralW]] on its page ([[$o.Parent.Model]]Page): the
+// list, and the form to add one, to those whose roles allow. It loads them
+// itself, so the [[$o.Parent.Words]]'s handler needn't; the first 100, oldest first.
+func [[$o.Parent.Model]][[.Plural]](parent models.[[$o.Parent.Model]]) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		if !can(ctx, parent.Scope(), access.[[$o.PView]]) {
+			return nil
+		}
+		rows, err := db.Query[models.[[.Model]]](ctx).Where(models.[[.Model]]Cols.[[$o.ParentLink]].Eq(parent.ID)).
+			OrderBy(models.[[.Model]]Cols.ID.Asc()).Limit(100).Get()
+		if err != nil {
+			return err
+		}
+		return [[.Helper]]Card(parent, rows).Render(ctx, w)
+	})
+}
+
+// [[.Helper]]Card is the card of [[$o.Parent.Model]][[.Plural]].
+templ [[.Helper]]Card(parent models.[[$o.Parent.Model]], rows []models.[[.Model]]) {
+	@ui.Card(i18n.T(ctx, "[[.Key]].title")) {
+		if len(rows) == 0 {
+			@ui.Empty(i18n.T(ctx, "[[.Key]].empty"))
+		} else {
+			@ui.Table() {
+				<thead>
+					<tr>
+[[- template "headCells" .]]
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range rows {
+						<tr>
+[[- template "rowCells" .]]
+							@ui.ActionsCell() {
+								if can(ctx, row.Scope(), access.[[$o.PEdit]]) {
+									@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", row.ID), ui.Secondary, ui.Small) {
+										{ i18n.T(ctx, "[[.Key]].edit") }
+									}
+								}
+								if can(ctx, row.Scope(), access.[[$o.PDelete]]) {
+									@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", ui.Danger, ui.Small) {
+										{ i18n.T(ctx, "[[.Key]].delete") }
+									}
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		if can(ctx, parent.Scope(), access.[[$o.PCreate]]) {
+			@ui.Form(web.MustURL(ctx, "[[.Path]].create", parent.ID), "POST", nil) {
+				@[[.Helper]]Inputs(models.[[.Model]]{})
+				@ui.Actions() {
+					@ui.Button(ui.Primary, nil) {
+						{ i18n.T(ctx, "[[.Key]].add") }
+					}
+				}
+			}
+		}
+	}
+}
+[[- else]]
+[[- if $o.UpLines]]
+
+// [[$o.Parent.Model]][[.Plural]] links the [[$o.Parent.Words]]'s page ([[$o.Parent.Model]]Page) to its [[.PluralW]], for
+// those who may view them. It finds the ids of their list's URL above the
+// [[$o.Parent.Words]]'s own.
+func [[$o.Parent.Model]][[.Plural]](parent models.[[$o.Parent.Model]]) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		if !can(ctx, parent.Scope(), access.[[$o.PView]]) {
+			return nil
+		}
+[[- range $o.UpLines]]
+		[[.]]
+[[- end]]
+		return [[.Helper]]Card(web.MustURL(ctx, "[[.Path]].index", [[$o.UpArgs]])).Render(ctx, w)
+	})
+}
+
+// [[.Helper]]Card is the card of [[$o.Parent.Model]][[.Plural]], linking to url.
+templ [[.Helper]]Card(url string) {
+	@ui.Card(i18n.T(ctx, "[[.Key]].title")) {
+		<p><a href={ templ.SafeURL(url) }>{ i18n.T(ctx, "[[.Key]].all") }</a></p>
+	}
+}
+[[- else]]
+
+// [[$o.Parent.Model]][[.Plural]] links the [[$o.Parent.Words]]'s page ([[$o.Parent.Model]]Page) to its [[.PluralW]], for
+// those who may view them.
+templ [[$o.Parent.Model]][[.Plural]](parent models.[[$o.Parent.Model]]) {
+	if can(ctx, parent.Scope(), access.[[$o.PView]]) {
+		@ui.Card(i18n.T(ctx, "[[.Key]].title")) {
+			<p><a href={ web.URL(ctx, "[[.Path]].index", [[$o.UpArgs]]) }>{ i18n.T(ctx, "[[.Key]].all") }</a></p>
+		}
+	}
+}
+[[- end]]
+
+// [[.Plural]]Page lists a page of the [[$o.Parent.Words]]'s [[.PluralW]].
+templ [[.Plural]]Page(p [[$o.Parents]], page db.Page[models.[[.Model]]]) {
+	@Layout(i18n.T(ctx, "[[.Key]].title")) {
+		@ui.PageHeader(i18n.T(ctx, "[[.Key]].title"), "") {
+			if can(ctx, p.[[$o.Parent.Model]].Scope(), access.[[$o.PCreate]]) {
+				@ui.LinkButton(web.MustURL(ctx, "[[.Path]].new", [[$o.ListArgs]]), ui.Primary) {
+					{ i18n.T(ctx, "[[.Key]].new") }
+				}
+			}
+		}
+		if page.Total == 0 {
+			@ui.Empty(i18n.T(ctx, "[[.Key]].empty"))
+		} else {
+			@ui.Table() {
+				<thead>
+					<tr>
+[[- template "headCells" .]]
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range page.Data {
+						<tr>
+[[- template "rowCells" .]]
+							@ui.ActionsCell() {
+								if can(ctx, row.Scope(), access.[[$o.PEdit]]) {
+									@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", [[$o.OwnPre]]row.ID), ui.Secondary, ui.Small) {
+										{ i18n.T(ctx, "[[.Key]].edit") }
+									}
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			}
+			if page.LastPage > 1 {
+				@ui.Pagination(ui.PagesOf(ctx, page, i18n.T(ctx, "[[.Key]].pages"), i18n.T(ctx, "[[.Key]].page", "page", page.CurrentPage, "pages", page.LastPage), i18n.T(ctx, "[[.Key]].previous"), i18n.T(ctx, "[[.Key]].next")))
+			}
+		}
+		<p><a href={ web.URL(ctx, "[[$o.Parent.Path]].show", [[$o.ParentArgs]]) }>{ i18n.T(ctx, "[[.Key]].back_parent") }</a></p>
+	}
+}
+
+// [[.Model]]Page shows [[.AWords]], with the buttons the user's roles allow.
+templ [[.Model]]Page(p [[$o.Parents]], row models.[[.Model]]) {
+[[- if .TitleF]]
+	@Layout(row.[[.TitleF.Go]]) {
+		@ui.PageHeader(row.[[.TitleF.Go]], "") {
+[[- else]]
+	@Layout(i18n.T(ctx, "[[.Key]].one", "id", row.ID)) {
+		@ui.PageHeader(i18n.T(ctx, "[[.Key]].one", "id", row.ID), "") {
+[[- end]]
+			@ui.Cluster() {
+				if can(ctx, row.Scope(), access.[[$o.PEdit]]) {
+					@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", [[$o.OwnPre]]row.ID), ui.Secondary) {
+						{ i18n.T(ctx, "[[.Key]].edit") }
+					}
+				}
+				if can(ctx, row.Scope(), access.[[$o.PDelete]]) {
+					@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", [[$o.OwnPre]]row.ID), "DELETE", ui.Danger) {
+						{ i18n.T(ctx, "[[.Key]].delete") }
+					}
+				}
+			}
+		}
+[[- template "details" .]]
+		[[$o.Marker]]
+		<p><a href={ web.URL(ctx, "[[.Path]].index", [[$o.ListArgs]]) }>{ i18n.T(ctx, "[[.Key]].back") }</a></p>
+	}
+}
+[[- end]]
+
+// [[.Model]]Form [[if not $o.Inline]]creates [[.AWords]], or [[end]]edits one[[if not $o.Inline]] when its ID is set[[end]]. After a
+// failed post, view.Old refills the fields and view.Errors has the
+// messages.
+templ [[.Model]]Form(p [[$o.Parents]], row models.[[.Model]]) {
+[[- if not $o.Inline]]
+	if row.ID == 0 {
+		@Layout(i18n.T(ctx, "[[.Key]].new")) {
+			@ui.Narrow() {
+				<h1>{ i18n.T(ctx, "[[.Key]].new") }</h1>
+				@ui.Card("") {
+					@ui.Form(web.MustURL(ctx, "[[.Path]].create", [[$o.ListArgs]]), "POST", nil) {
+						@[[.Helper]]Inputs(row)
+						@ui.Actions() {
+							@ui.Button(ui.Primary, nil) {
+								{ i18n.T(ctx, "[[.Key]].save") }
+							}
+							<a href={ web.URL(ctx, "[[.Path]].index", [[$o.ListArgs]]) }>{ i18n.T(ctx, "[[.Key]].cancel") }</a>
+						}
+					}
+				}
+			}
+		}
+	} else {
+[[- end]]
+		@Layout(i18n.T(ctx, "[[.Key]].editing")) {
+			@ui.Narrow() {
+				<h1>{ i18n.T(ctx, "[[.Key]].editing") }</h1>
+				@ui.Card("") {
+					@ui.Form(web.MustURL(ctx, "[[.Path]].update", [[$o.OwnPre]]row.ID), "PUT", nil) {
+						@[[.Helper]]Inputs(row)
+						@ui.Actions() {
+							@ui.Button(ui.Primary, nil) {
+								{ i18n.T(ctx, "[[.Key]].save") }
+							}
+[[- if $o.Inline]]
+							<a href={ web.URL(ctx, "[[$o.Parent.Path]].show", [[$o.ParentArgs]]) }>{ i18n.T(ctx, "[[.Key]].cancel") }</a>
+[[- else]]
+							<a href={ web.URL(ctx, "[[.Path]].show", [[$o.OwnPre]]row.ID) }>{ i18n.T(ctx, "[[.Key]].cancel") }</a>
+[[- end]]
+						}
+					}
+				}
+			}
+		}
+[[- if not $o.Inline]]
+	}
+[[- end]]
+}
+
+// [[.Helper]]Inputs are the form's fields.
+templ [[.Helper]]Inputs(row models.[[.Model]]) {
+[[- template "inputs" .]]
+}
+[[- else]]
+
+// The [[.PluralW]] pages (anetos make:crud --org=shared): yours to change. Their
+// text is in locales/en/[[.Key]].yaml.
+
+// [[.Plural]]Page lists a page of the org's [[.PluralW]].
+templ [[.Plural]]Page(page db.Page[models.[[.Model]]]) {
+	@Layout(i18n.T(ctx, "[[.Key]].title")) {
+		@ui.PageHeader(i18n.T(ctx, "[[.Key]].title"), currentOrg(ctx).Name) {
+			if can(ctx, currentOrg(ctx).Scope(), access.[[$o.PManage]]) {
+				@ui.LinkButton(web.MustURL(ctx, "[[.Path]].new"), ui.Primary) {
+					{ i18n.T(ctx, "[[.Key]].new") }
+				}
+			}
+		}
+		if page.Total == 0 {
+			@ui.Empty(i18n.T(ctx, "[[.Key]].empty"))
+		} else {
+			@ui.Table() {
+				<thead>
+					<tr>
+[[- template "headCells" .]]
+					</tr>
+				</thead>
+				<tbody>
+					for _, row := range page.Data {
+						<tr>
+[[- template "rowCells" .]]
+							@ui.ActionsCell() {
+								if can(ctx, currentOrg(ctx).Scope(), access.[[$o.PManage]]) {
+									@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", row.ID), ui.Secondary, ui.Small) {
+										{ i18n.T(ctx, "[[.Key]].edit") }
+									}
+								}
+							}
+						</tr>
+					}
+				</tbody>
+			}
+			if page.LastPage > 1 {
+				@ui.Pagination(ui.PagesOf(ctx, page, i18n.T(ctx, "[[.Key]].pages"), i18n.T(ctx, "[[.Key]].page", "page", page.CurrentPage, "pages", page.LastPage), i18n.T(ctx, "[[.Key]].previous"), i18n.T(ctx, "[[.Key]].next")))
+			}
+		}
+	}
+}
+
+// [[.Model]]Page shows [[.AWords]], with the buttons to edit and delete it to
+// those who may.
+templ [[.Model]]Page(row models.[[.Model]]) {
+[[- if .TitleF]]
+	@Layout(row.[[.TitleF.Go]]) {
+		@ui.PageHeader(row.[[.TitleF.Go]], "") {
+[[- else]]
+	@Layout(i18n.T(ctx, "[[.Key]].one", "id", row.ID)) {
+		@ui.PageHeader(i18n.T(ctx, "[[.Key]].one", "id", row.ID), "") {
+[[- end]]
+			if can(ctx, currentOrg(ctx).Scope(), access.[[$o.PManage]]) {
+				@ui.Cluster() {
+					@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", row.ID), ui.Secondary) {
+						{ i18n.T(ctx, "[[.Key]].edit") }
+					}
+					@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", ui.Danger) {
+						{ i18n.T(ctx, "[[.Key]].delete") }
+					}
+				}
+			}
+		}
+[[- template "details" .]]
+		<p><a href={ web.URL(ctx, "[[.Path]].index") }>{ i18n.T(ctx, "[[.Key]].back") }</a></p>
+	}
+}
+[[- end]]
+[[- if not $o.Child]]
+
+// [[.Model]]Form creates [[.AWords]], or edits one when its ID is set. After a
+// failed post, view.Old refills the fields and view.Errors has the
+// messages.
+templ [[.Model]]Form(row models.[[.Model]]) {
+	if row.ID == 0 {
+		@Layout(i18n.T(ctx, "[[.Key]].new")) {
+			@ui.Narrow() {
+				<h1>{ i18n.T(ctx, "[[.Key]].new") }</h1>
+				@ui.Card("") {
+					@ui.Form(web.MustURL(ctx, "[[.Path]].create"), "POST", nil) {
+						@[[.Helper]]Fields(row)
+					}
+				}
+			}
+		}
+	} else {
+		@Layout(i18n.T(ctx, "[[.Key]].editing")) {
+			@ui.Narrow() {
+				<h1>{ i18n.T(ctx, "[[.Key]].editing") }</h1>
+				@ui.Card("") {
+					@ui.Form(web.MustURL(ctx, "[[.Path]].update", row.ID), "PUT", nil) {
+						@[[.Helper]]Fields(row)
+					}
+				}
+			}
+		}
+	}
+}
+
+// [[.Helper]]Fields are the form's fields and buttons.
+templ [[.Helper]]Fields(row models.[[.Model]]) {
+[[- template "inputs" .]]
+	@ui.Actions() {
+		@ui.Button(ui.Primary, nil) {
+			{ i18n.T(ctx, "[[.Key]].save") }
+		}
+		if row.ID == 0 {
+			<a href={ web.URL(ctx, "[[.Path]].index") }>{ i18n.T(ctx, "[[.Key]].cancel") }</a>
+		} else {
+			<a href={ web.URL(ctx, "[[.Path]].show", row.ID) }>{ i18n.T(ctx, "[[.Key]].cancel") }</a>
+		}
+	}
+}
+[[- end]]
+[[- if .HasBool]]
+
+// [[.Helper]]YesNo shows a yes-or-no field.
+templ [[.Helper]]YesNo(yes bool) {
+	if yes {
+		@ui.Badge(ui.Success) {
+			{ i18n.T(ctx, "[[.Key]].answer_yes") }
+		}
+	} else {
+		@ui.Badge(ui.Neutral) {
+			{ i18n.T(ctx, "[[.Key]].answer_no") }
+		}
+	}
+}
+[[- end]]

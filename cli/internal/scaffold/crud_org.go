@@ -1,0 +1,1313 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package scaffold
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"anetos.dev/anetos/internal/naming"
+)
+
+// OrgCrudKinds are the values of make:crud's --org: a resource (roles are
+// given on each row; "" and "resource"), an open resource (every member
+// sees its rows) and org-wide data (every member sees it, changing it
+// takes an org permission).
+var OrgCrudKinds = []string{"resource", "open", "shared"}
+
+// OrgCrudNestings are the values of make:crud's --nesting, for a child
+// (--parent): its list and form under its parent and its own pages at its
+// path (shallow), every page under the whole chain from its resource
+// (full), or its list and form on its parent's page (inline).
+var OrgCrudNestings = []string{"shallow", "full", "inline"}
+
+// OrgCrudOptions say what [MakeOrgCrud] makes. Since v0.9.
+type OrgCrudOptions struct {
+	// Kind is one of [OrgCrudKinds], "" for a child (Parent set).
+	Kind string
+	// Parent is the model of a child's parent: an org-owned resource, open
+	// resource or child.
+	Parent string
+	// Nesting is one of [OrgCrudNestings], "" for shallow; children only.
+	Nesting string
+}
+
+// OrgCrudResult is what [MakeOrgCrud] did. Since v0.9.
+type OrgCrudResult struct {
+	// Created are the files written, relative to the project.
+	Created []string
+	// Edited are the files changed, each with what changed.
+	Edited [][2]string
+	// Manual says what to add by hand where the app's own edits moved
+	// what make:crud looks for.
+	Manual []string
+	// Plural is the name of the handler type and of the routes function.
+	Plural string
+	// Path is the list's URL path in the org ("" for an inline child),
+	// with {org} and its parents' wildcards.
+	Path string
+	// API says the project is an API project.
+	API bool
+	// SPA is the API project's single-page app ([SPAFramework]), whose
+	// pages come with v0.9's GEN3: none are written.
+	SPA string
+	// Kind is the kind made: resource, open, shared or child.
+	Kind string
+}
+
+// orgAncestor is a model of a child's chain, from its resource down to its
+// parent.
+type orgAncestor struct {
+	Model                  string // Project
+	Param                  string // project: its wildcard in a child's URLs, {project}
+	Table                  string // projects
+	Path                   string // projects: its URL path
+	Words, AWords, PluralW string // project, a project, projects: in sentences
+	Var                    string // projectID: its id's variable
+	Plural                 string // Projects: its handlers' and routes' name
+	Helper                 string // project: its tests' helpers' prefix
+	Prev                   string // the model before it in a child's URL chain
+	RowVar, PrevRow        string // projectRow: its row's variable, and the one before it's
+	LastRow                string // the chain's last row's variable
+	// Link is its column naming the ancestor before it in the chain
+	// (ProjectID), "" for the resource.
+	Link string
+	// ResGo is a child's column naming its resource ("" for the resource).
+	ResGo string
+}
+
+// orgCrud is what the make:crud --org templates see beyond crudData.
+type orgCrud struct {
+	Kind     string // resource, open, shared, child
+	Resource bool   // a resource or an open resource
+	Open     bool   // the kind (or a child's resource) is open
+	Shared   bool
+	Child    bool
+	Full     bool // a child's pages under its whole chain
+	Inline   bool // a child's list and form on its parent's page
+	RKind    string
+	// A child's resource and parent (the same when the parent is the
+	// resource), the chain its list URL names ([Parent], or every
+	// ancestor when Full) and the arguments of its parent's page's URL,
+	// from its views' parents (p).
+	Res, Parent orgAncestor
+	ParentIsRes bool
+	Chain       []orgAncestor
+	ParentArgs  string
+	// A child's columns: its resource's (ResGo, ResCol, ResTag), its
+	// parent's when that isn't the resource (ParGo, ParCol), and the one
+	// naming its parent (ParentLink).
+	ResGo, ResCol, ResTag, ResTable string
+	ParGo, ParCol, ParTable         string
+	ParentLink                      string
+	ListPath, OwnPath               string // a child's list's and own pages' paths in the org
+	ListArgs, OwnPre                string // their URLs' arguments from its parents (p)
+	// UpLines find, from its parent's row (parent), the ids its list's URL
+	// needs (UpArgs), for the parent's page.
+	UpLines []string
+	UpArgs  string
+	// TestUpLines and TestListPath are the same in the test, which builds
+	// the list's path with {org} in it.
+	TestUpLines  []string
+	TestListPath string
+	// TestLoads find a full child's ancestors from its row (anc<i>, the
+	// resource anc0), and TestSwaps are the ancestors whose id its tests
+	// swap for a sibling's: its URL then finds nothing.
+	TestLoads []string
+	TestSwaps []orgTestSwap
+	// The kind's permissions, roles and their names.
+	PView, PCreate, PEdit, PDelete, PPeople, PManage string
+	PRead                                            string // the API token ability reading an open or shared kind
+	RManager, REditor, RViewer                       string
+	NManager, NEditor, NViewer                       string
+	TManager, TEditor, TViewer                       string
+	Roles                                            string // ProjectRoles
+	// Parents is a child's views' type of its parents; ParentsOf finds
+	// them, from LoaderParams.
+	Parents, ParentsOf, LoaderParams string
+	// Marker is the line of a show page before which a child's link or
+	// list goes (childMarker).
+	Marker string
+}
+
+// orgTestSwap is an ancestor in a full child's URL, for its tests.
+type orgTestSwap struct {
+	orgAncestor
+	Var  string // anc2: its row
+	Prev string // anc1: its parent's row, "" for the resource
+}
+
+// HasLoaderPath reports whether a child's own pages' URLs carry its
+// parents (full nesting).
+func (o orgCrud) HasLoaderPath() bool { return o.Full }
+
+// childMarker is the line of an org show page before which make:crud
+// --parent adds its children's link or list.
+const childMarker = "// make:crud --parent adds the children's links and lists here."
+
+// orgModel is a model of app/models as make:crud --parent reads it.
+type orgModel struct {
+	Name   string
+	Owned  bool              // embeds orgs.Owned
+	Kind   string            // ScopeKind's: a resource
+	ResCol string            // a child's orgs:"resource" column
+	ResGo  string            // its Go field
+	ResKnd string            // the resource's kind it names
+	IDCols map[string]string // its int64 *_id columns → Go fields
+	ParCol string            // a child's column naming its parent, below its resource: marked "// its parent"
+	ParGo  string            // its Go field
+	Table  string            // its TableName, if it has one
+}
+
+// MakeOrgCrud is make:crud --org (or --parent): what [MakeCrud] writes,
+// for org-owned rows (package orgs), in a project with make:orgs. A
+// resource kind (opts.Kind "resource" or "open") gets three roles of its
+// own (<kind>-manager, -editor, -viewer), given on each row, and pages or
+// endpoints to give them to members and teams, invite to one row and
+// create API tokens limited to it; a child (opts.Parent) lives under its
+// parent at any depth, with its own permissions given to its resource's
+// roles; org-wide data (opts.Kind "shared") is every member's to see,
+// changed with an org permission the member role holds. It writes
+// app/access/<table>.go, the routes, called from routes/orgs.go's org
+// group, and the model's lines in orgs.go's ownedModels. Design D501,
+// D504–D508.
+func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time.Time) (OrgCrudResult, error) {
+	res := OrgCrudResult{API: IsAPI(root)}
+	if fw := InertiaFramework(root); fw != "" {
+		return res, fmt.Errorf("make:crud --org and --parent write the web and api stacks' code; the %s stack's comes with v0.9's GEN2", fw)
+	}
+	if opts.Parent != "" && opts.Kind != "" {
+		return res, errors.New("--org and --parent don't go together: a child's kind is its parent's (--parent alone makes one)")
+	}
+	if opts.Nesting != "" && opts.Parent == "" {
+		return res, errors.New("--nesting is for a child: give --parent=<Model> too")
+	}
+	if opts.Parent == "" && opts.Kind == "" {
+		return res, errors.New("give --org (resource, open or shared) or --parent=<Model>")
+	}
+	if opts.Kind != "" && !slices.Contains(OrgCrudKinds, opts.Kind) {
+		return res, fmt.Errorf("--org=%s: give resource, open or shared", opts.Kind)
+	}
+	if opts.Nesting == "" {
+		opts.Nesting = "shallow"
+	}
+	if !slices.Contains(OrgCrudNestings, opts.Nesting) {
+		return res, fmt.Errorf("--nesting=%s: give shallow, full or inline", opts.Nesting)
+	}
+	for _, f := range []string{"app/access/access.go", "orgs.go", "routes/orgs.go"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f))); err != nil {
+			return res, fmt.Errorf("no %s: make:crud --org adds to a project with organizations (go tool anetos make:orgs)", f)
+		}
+	}
+	orgsGo, err := os.ReadFile(filepath.Join(root, "orgs.go"))
+	if err != nil {
+		return res, err
+	}
+	if !bytes.Contains(orgsGo, []byte("func ownedModels(")) {
+		return res, errors.New("orgs.go has no ownedModels, as make:orgs writes it: make:crud --org lists its model there")
+	}
+	d, snake, err := prepareCrud(root, name, args, now, res.API)
+	if err != nil {
+		return res, err
+	}
+	if spa := SPAFramework(root); res.API && spa != "" {
+		res.SPA = spa
+	}
+	o := orgCrud{Kind: opts.Kind, Marker: childMarker}
+	if opts.Parent != "" {
+		o.Kind = "child"
+	}
+	o.Resource = o.Kind == "resource" || o.Kind == "open"
+	o.Shared, o.Child = o.Kind == "shared", o.Kind == "child"
+	o.Full, o.Inline = o.Child && opts.Nesting == "full", o.Child && opts.Nesting == "inline"
+	if res.API && o.Inline {
+		o.Inline = false // an API has no pages: inline is shallow (D508)
+	}
+	if o.Resource {
+		o.RKind, o.Open = snake, o.Kind == "open"
+		if len(snake) > 32 {
+			return res, fmt.Errorf("%s's rbac kind, %s, is longer than 32 characters: choose a shorter name", d.Model, snake)
+		}
+	}
+	reserved := map[string]string{
+		"org_id":     "package orgs' column (orgs.Owned)",
+		"owned":      "orgs.Owned, embedded",
+		"scope":      "its Scope method",
+		"scope_kind": "a resource's ScopeKind method",
+	}
+	models, err := readOrgModels(filepath.Join(root, "app", "models"))
+	if err != nil {
+		return res, err
+	}
+	if !res.API {
+		keys, err := localeKeys(filepath.Join(root, "locales", "en"))
+		if err != nil {
+			return res, err
+		}
+		if keys[d.Key] || d.Key == "roles" || d.Key == "org_resources" {
+			return res, fmt.Errorf("the %s table's text would go under the key %s:, which locales/en has already (or make:crud --org needs): choose another name", d.Table, d.Key)
+		}
+	}
+	if o.Child {
+		if err := o.chain(root, d, opts.Parent, orgsGo, res.API); err != nil {
+			return res, err
+		}
+		taken, err := declared(root)
+		if err != nil {
+			return res, err
+		}
+		if world := "new" + o.Parent.Plural + "World"; !taken[world] {
+			return res, fmt.Errorf("--parent=%s: the tests of %s have no %s, which the child's tests start from (make:crud --org writes it): add one returning the app, orgs_test.go's world and %s %s", o.Parent.Model, o.Parent.PluralW, world, o.Parent.AWords, "row")
+		}
+		if o.Full {
+			for i, a := range o.Chain {
+				need := []string{a.Helper + "OtherForm", "last" + a.Model}
+				if res.API {
+					need[0] = a.Helper + "OtherBody"
+				}
+				if i > 0 {
+					need = append(need, a.Helper+"ListPath")
+				}
+				for _, n := range need {
+					if !taken[n] {
+						return res, fmt.Errorf("--parent=%s --nesting=full: the tests of %s have no %s, which the child's tests use (make:crud --org writes it)", o.Parent.Model, a.PluralW, n)
+					}
+				}
+			}
+		}
+		reserved[o.ResCol] = "its resource's column"
+		if o.ParCol != "" {
+			reserved[o.ParCol] = "its parent's column"
+		}
+	}
+	for _, f := range d.Fields {
+		if why, ok := reserved[f.Name]; ok {
+			return res, fmt.Errorf("%q: the model has it already (%s)", f.Name, why)
+		}
+		if x, ok := strings.CutSuffix(f.Name, "_id"); ok && models[goName(x)] != nil {
+			return res, fmt.Errorf("%q: it would read as a column naming a %s; make:crud --org links rows to their parent itself (--parent), so name the field otherwise", f.Name, goName(x))
+		}
+		for _, a := range o.Chain {
+			if f.Go == a.Model+"ID" {
+				return res, fmt.Errorf("%q: its Go name, %s, holds the id of its URL's %s", f.Name, f.Go, a.Words)
+			}
+		}
+	}
+	o.names(d)
+	d.Org = &o
+	res.Plural, res.Kind = d.Plural, o.Kind
+	switch {
+	case o.Inline:
+		res.Path = "" // on its parent's page
+	case o.Child:
+		res.Path = "/orgs/{org}" + o.ListPath
+	default:
+		res.Path = "/orgs/{org}/" + d.Path
+	}
+	if res.API && res.Path != "" {
+		res.Path = "/api/v1" + res.Path
+	}
+
+	tmpl := "templates/crud/org/"
+	files := [][2]string{
+		{"model.go.tmpl", "app/models/" + snake + ".go"},
+		{"migration.go.tmpl", "database/migrations/" + d.ID + ".go"},
+		{"access.go.tmpl", "app/access/" + d.Table + ".go"},
+	}
+	if res.API {
+		files = append(files,
+			[2]string{"api/handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
+			[2]string{"api/routes.go.tmpl", "routes/" + d.Table + ".go"},
+			[2]string{"api/test.go.tmpl", d.Table + "_test.go"})
+	} else {
+		files = append(files,
+			[2]string{"handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
+			[2]string{"views.templ.tmpl", "views/" + d.Table + ".templ"},
+			[2]string{"routes.go.tmpl", "routes/" + d.Table + ".go"},
+			[2]string{"test.go.tmpl", d.Table + "_test.go"},
+			[2]string{"locale.yaml.tmpl", "locales/en/" + d.Table + ".yaml"})
+	}
+	// The helpers every kind's tests share, and those every resource
+	// kind's pages share: written with the first one.
+	shared := [][2]string{{"routes_test.go.tmpl", "org_routes_test.go"}}
+	if res.API {
+		shared = [][2]string{{"api/routes_test.go.tmpl", "org_routes_test.go"}}
+	}
+	if o.Resource {
+		if res.API {
+			shared = append(shared, [2]string{"api/resources.go.tmpl", "app/handlers/org_resources.go"})
+		} else {
+			shared = append(shared,
+				[2]string{"resources.go.tmpl", "app/handlers/org_resources.go"},
+				[2]string{"resources_views.go.tmpl", "views/org_resources.go"},
+				[2]string{"resources.templ.tmpl", "views/org_resources.templ"},
+				[2]string{"resources.yaml.tmpl", "locales/en/org_resources.yaml"})
+		}
+	}
+	{
+		for _, f := range shared {
+			b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f[1])))
+			switch {
+			case errors.Is(err, os.ErrNotExist):
+				files = append(files, f)
+			case err != nil:
+				return res, err
+			case !bytes.Contains(b, []byte("make:crud --org")):
+				return res, fmt.Errorf("%s exists and isn't make:crud --org's: it writes the resources' helpers there", f[1])
+			}
+		}
+	}
+	for _, f := range files {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(f[1]))); err == nil {
+			return res, fmt.Errorf("%s exists: make:crud writes nothing over the app's files", f[1])
+		}
+	}
+	if err := o.checkNames(root, d, res.API, files); err != nil {
+		return res, err
+	}
+	out := make([][]byte, len(files))
+	for i, f := range files {
+		if out[i], err = render(tmpl+f[0], "", d); err != nil {
+			return res, err
+		}
+	}
+	// The edits, checked before anything is written.
+	edits, manual, err := o.edits(root, d, res.API)
+	if err != nil {
+		return res, err
+	}
+	for i, f := range files {
+		if err := writeNew(filepath.Join(root, filepath.FromSlash(f[1])), out[i], 0o644); err != nil {
+			for _, c := range res.Created {
+				_ = os.Remove(filepath.Join(root, filepath.FromSlash(c)))
+			}
+			return OrgCrudResult{}, fmt.Errorf("%w (the files written were removed)", err)
+		}
+		res.Created = append(res.Created, f[1])
+	}
+	for _, e := range edits {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(e.file)), e.src, 0o644); err != nil {
+			return res, err
+		}
+		res.Edited = append(res.Edited, [2]string{e.file, e.what})
+	}
+	res.Manual = manual
+	return res, nil
+}
+
+// names sets the kind's permissions' and roles' names.
+func (o *orgCrud) names(d crudData) {
+	switch {
+	case o.Shared:
+		o.PManage, o.PRead = "Manage"+d.Plural, "Read"+d.Plural
+	default:
+		o.PView, o.PCreate, o.PEdit, o.PDelete = "View"+d.Plural, "Create"+d.Plural, "Edit"+d.Plural, "Delete"+d.Plural
+	}
+	if o.Resource {
+		o.PPeople = d.Model + "People"
+		if o.Open {
+			o.PView = "" // every member sees an open resource
+			o.PRead = "Read" + d.Plural
+		}
+		o.RManager, o.REditor, o.RViewer = d.Model+"Manager", d.Model+"Editor", d.Model+"Viewer"
+		o.NManager, o.NEditor, o.NViewer = o.RKind+"-manager", o.RKind+"-editor", o.RKind+"-viewer"
+		o.TManager, o.TEditor, o.TViewer = d.OneW+" manager", d.OneW+" editor", d.OneW+" viewer"
+		o.Roles = d.Model + "Roles"
+	}
+	if o.Child {
+		o.Parents, o.ParentsOf = d.Model+"Parents", d.Helper+"ParentsOf"
+		var params []string
+		for _, a := range o.Chain {
+			params = append(params, a.Var)
+		}
+		o.LoaderParams = strings.Join(params, ", ") + " int64"
+	}
+}
+
+// chain reads the child's parent, and its ancestors up to its resource,
+// from app/models, and sets what the templates need of them.
+func (o *orgCrud) chain(root string, d crudData, parent string, orgsGo []byte, api bool) error {
+	pm, err := typeName(parent)
+	if err != nil {
+		return fmt.Errorf("--parent: %w", err)
+	}
+	models, err := readOrgModels(filepath.Join(root, "app", "models"))
+	if err != nil {
+		return err
+	}
+	m := models[pm]
+	if m == nil {
+		return fmt.Errorf("--parent=%s: app/models declares no %s struct", pm, pm)
+	}
+	if !m.Owned {
+		return fmt.Errorf("--parent=%s: %s isn't org-owned (it doesn't embed orgs.Owned): a child's parent is a resource, an open resource or a child", pm, pm)
+	}
+	if m.Kind == "" && m.ResCol == "" {
+		return fmt.Errorf("--parent=%s: %s is org-wide data, not a resource or a child: its rows have no roles for a child's to follow", pm, pm)
+	}
+	// Up from the parent to the resource.
+	var up []*orgModel
+	for cur := m; ; {
+		up = append(up, cur)
+		if cur.Kind != "" {
+			break
+		}
+		if len(up) > 20 {
+			return fmt.Errorf("--parent=%s: its chain doesn't reach a resource", pm)
+		}
+		next, err := parentOf(cur, models)
+		if err != nil {
+			return err
+		}
+		cur = next
+	}
+	slices.Reverse(up)
+	resM := up[0]
+	o.RKind = resM.Kind
+	o.Open = bytes.Contains(orgsGo, []byte("DeclareOpenResource(\""+resM.Kind+"\""))
+	chain := make([]orgAncestor, len(up))
+	for i, a := range up {
+		s := naming.Snake(a.Name)
+		table := a.Table
+		if table == "" {
+			table = naming.Plural(s)
+		}
+		chain[i] = orgAncestor{Model: a.Name, Param: s, Table: table, Path: strings.ReplaceAll(table, "_", "-"), ResGo: a.ResGo,
+			Words: words(s), AWords: article(words(s)) + " " + words(s), PluralW: words(table), Plural: goName(table), Helper: lowerCamel(s)}
+		if i > 0 {
+			link := a.ResGo // its parent is the resource
+			if i > 1 {
+				link = a.ParGo
+			}
+			chain[i].Link = link
+		}
+	}
+	o.Res, o.Parent = chain[0], chain[len(chain)-1]
+	o.ParentIsRes = len(chain) == 1
+	o.ResTable = o.Res.Table
+	o.ResCol = o.Res.Param + "_id"
+	o.ResGo = goName(o.ResCol)
+	if o.RKind != o.Res.Param {
+		o.ResTag = "resource=" + o.RKind
+	} else {
+		o.ResTag = "resource"
+	}
+	o.ParentLink = o.ResGo
+	if !o.ParentIsRes {
+		o.ParCol = o.Parent.Param + "_id"
+		o.ParGo, o.ParTable = goName(o.ParCol), o.Parent.Table
+		o.ParentLink = o.ParGo
+	}
+	if o.ParGo == o.ResGo && o.ParGo != "" {
+		return fmt.Errorf("--parent=%s: its column would be its resource's", pm)
+	}
+	// The parent's own page: its show route, in routes/<table>.go.
+	pattern, err := showPattern(filepath.Join(root, "routes", o.Parent.Table+".go"), o.Parent.Path+".show")
+	if err != nil {
+		return err
+	}
+	if pattern == "" {
+		if api {
+			return fmt.Errorf("--parent=%s: routes/%s.go names no %s.show route, as make:crud writes it", pm, o.Parent.Table, o.Parent.Path)
+		}
+		return fmt.Errorf("--parent=%s: %s has no page of its own (routes/%s.go names no %s.show route; an inline child has none), and a child's list goes on its parent's page: choose a parent with pages (a resource, or a shallow or full child)", pm, pm, o.Parent.Table, o.Parent.Path)
+	}
+	wild := wildcards(pattern)
+	if o.Full {
+		o.Chain = chain
+	} else {
+		if !slices.Equal(wild, []string{"id"}) {
+			return fmt.Errorf("--parent=%s: %s's pages are under its chain (%s): its children's are too, with --nesting=full", pm, pm, pattern)
+		}
+		o.Chain = []orgAncestor{o.Parent}
+	}
+	var args []string
+	for _, w := range wild {
+		switch w {
+		case "id":
+			args = append(args, "p."+o.Parent.Model+".ID")
+		default:
+			found := false
+			for _, a := range o.Chain {
+				if a.Param == w {
+					args = append(args, "p."+a.Model+".ID")
+					found = true
+				}
+			}
+			if !found {
+				return fmt.Errorf("--parent=%s: its page's URL (%s) has {%s}, which isn't one of its chain's", pm, pattern, w)
+			}
+		}
+	}
+	o.ParentArgs = strings.Join(args, ", ")
+	var path, list []string
+	for _, a := range o.Chain {
+		path = append(path, "/"+a.Path+"/{"+a.Param+"}")
+		list = append(list, "p."+a.Model+".ID")
+	}
+	for i := range o.Chain {
+		o.Chain[i].Var = lowerCamel(o.Chain[i].Param) + "ID"
+		o.Chain[i].RowVar = lowerCamel(o.Chain[i].Param) + "Row"
+		if i > 0 {
+			o.Chain[i].Prev, o.Chain[i].PrevRow = o.Chain[i-1].Model, o.Chain[i-1].RowVar
+		}
+	}
+	for i := range o.Chain {
+		o.Chain[i].LastRow = o.Chain[len(o.Chain)-1].RowVar
+	}
+	o.ListPath = strings.Join(path, "") + "/" + d.Path
+	o.ListArgs = strings.Join(list, ", ")
+	o.OwnPath = "/" + d.Path
+	if o.Full {
+		o.OwnPath, o.OwnPre = o.ListPath, o.ListArgs+", "
+	}
+	o.upLines(d)
+	return nil
+}
+
+// upLines sets, for the parent's page (UpLines, UpArgs) and the test
+// (TestUpLines, TestListPath), the statements that find the ids of the
+// child's list URL from the parent's row (parent): the parent's own, the
+// columns naming its resource and parent, and above those the columns of
+// the ancestors they find.
+func (o *orgCrud) upLines(d crudData) {
+	k := len(o.Chain) - 1
+	ids := make([]string, len(o.Chain))
+	ids[k] = "parent.ID"
+	if k >= 1 {
+		ids[k-1] = "parent." + o.Chain[k].Link
+	}
+	for i := k - 2; i >= 0; i-- {
+		if i == 0 {
+			ids[0] = "parent." + o.Chain[k].ResGo
+			continue
+		}
+		v := "up" + strconv.Itoa(i+1)
+		find := fmt.Sprintf("%s, err := db.Find[models.%s](ctx, %s)", v, o.Chain[i+1].Model, ids[i+1])
+		o.UpLines = append(o.UpLines, find, "if err != nil {", "\treturn err", "}")
+		o.TestUpLines = append(o.TestUpLines, find, "if err != nil {", "\tt.Fatal(err)", "}")
+		ids[i] = v + "." + o.Chain[i+1].Link
+	}
+	o.UpArgs = strings.Join(ids, ", ")
+	if o.Full {
+		prev := "row." + o.ParentLink
+		for i := k; i >= 0; i-- {
+			v := "anc" + strconv.Itoa(i)
+			o.TestLoads = append(o.TestLoads, fmt.Sprintf("%s, err := db.Find[models.%s](ctx, %s)", v, o.Chain[i].Model, prev),
+				"if err != nil {", "\tt.Fatal(err)", "}")
+			prev = v + "." + o.Chain[i].Link
+		}
+		for i, a := range o.Chain {
+			sw := orgTestSwap{orgAncestor: a, Var: "anc" + strconv.Itoa(i)}
+			if i > 0 {
+				sw.Prev = "anc" + strconv.Itoa(i-1)
+			}
+			o.TestSwaps = append(o.TestSwaps, sw)
+		}
+	}
+	var path strings.Builder
+	path.WriteString(`"/orgs/{org}`)
+	for i, a := range o.Chain {
+		path.WriteString("/" + a.Path + `/" + orgID(` + ids[i] + `) + "`)
+	}
+	o.TestListPath = path.String() + "/" + d.Path + `"`
+}
+
+// parentOf is a child's parent: the model its column marked "// its
+// parent" names (as make:crud --parent writes a child below its
+// resource's children), else its resource. No other column counts: a
+// field naming another model's id is just a field.
+func parentOf(m *orgModel, models map[string]*orgModel) (*orgModel, error) {
+	if m.ParCol != "" {
+		p := models[goName(strings.TrimSuffix(m.ParCol, "_id"))]
+		if p == nil || !p.Owned || (p.Kind == "" && p.ResCol == "") {
+			return nil, fmt.Errorf("%s's parent column, %s, names no org-owned resource or child of app/models", m.Name, m.ParCol)
+		}
+		return p, nil
+	}
+	for _, r := range models {
+		if r.Kind == m.ResKnd && r.Kind != "" {
+			return r, nil
+		}
+	}
+	return nil, fmt.Errorf("%s's resource, of kind %q, isn't a model of app/models", m.Name, m.ResKnd)
+}
+
+// readOrgModels reads the structs of the Go files of dir.
+func readOrgModels(dir string) (map[string]*orgModel, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	models := map[string]*orgModel{}
+	get := func(name string) *orgModel {
+		if models[name] == nil {
+			models[name] = &orgModel{Name: name, IDCols: map[string]string{}}
+		}
+		return models[name]
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ParseComments|parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range f.Decls {
+			switch decl := decl.(type) {
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					ts, ok := spec.(*ast.TypeSpec)
+					if !ok {
+						continue
+					}
+					st, ok := ts.Type.(*ast.StructType)
+					if !ok {
+						continue
+					}
+					m := get(ts.Name.Name)
+					for _, field := range st.Fields.List {
+						if sel, ok := field.Type.(*ast.SelectorExpr); ok && len(field.Names) == 0 {
+							if x, ok := sel.X.(*ast.Ident); ok && x.Name == "orgs" && sel.Sel.Name == "Owned" {
+								m.Owned = true
+							}
+							continue
+						}
+						if field.Tag == nil || len(field.Names) != 1 {
+							continue
+						}
+						tag, err := strconv.Unquote(field.Tag.Value)
+						if err != nil {
+							continue
+						}
+						col := structTag(tag, "db")
+						if id, ok := field.Type.(*ast.Ident); ok && id.Name == "int64" && strings.HasSuffix(col, "_id") {
+							m.IDCols[col] = field.Names[0].Name
+							if field.Comment != nil && strings.Contains(field.Comment.Text(), "its parent") {
+								m.ParCol, m.ParGo = col, field.Names[0].Name
+							}
+						}
+						if ot, ok := strings.CutPrefix(structTag(tag, "orgs"), "resource"); ok {
+							m.ResCol, m.ResGo = col, field.Names[0].Name
+							m.ResKnd = strings.TrimPrefix(ot, "=")
+							if m.ResKnd == "" {
+								m.ResKnd = strings.TrimSuffix(col, "_id")
+							}
+						}
+					}
+				}
+			case *ast.FuncDecl:
+				if decl.Recv == nil || len(decl.Recv.List) != 1 || decl.Body == nil {
+					continue
+				}
+				recv := decl.Recv.List[0].Type
+				if star, ok := recv.(*ast.StarExpr); ok {
+					recv = star.X
+				}
+				id, ok := recv.(*ast.Ident)
+				if !ok || (decl.Name.Name != "ScopeKind" && decl.Name.Name != "TableName") || len(decl.Body.List) != 1 {
+					continue
+				}
+				ret, ok := decl.Body.List[0].(*ast.ReturnStmt)
+				if !ok || len(ret.Results) != 1 {
+					continue
+				}
+				lit, ok := ret.Results[0].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					continue
+				}
+				v, _ := strconv.Unquote(lit.Value)
+				if decl.Name.Name == "ScopeKind" {
+					get(id.Name).Kind = v
+				} else {
+					get(id.Name).Table = v
+				}
+			}
+		}
+	}
+	return models, nil
+}
+
+// structTag is reflect.StructTag.Get, without the package.
+func structTag(tag, key string) string {
+	v, _ := reflectTag(tag, key)
+	return v
+}
+
+// reflectTag looks key up in a struct tag, as reflect.StructTag.Lookup.
+func reflectTag(tag, key string) (string, bool) {
+	for tag != "" {
+		i := 0
+		for i < len(tag) && tag[i] == ' ' {
+			i++
+		}
+		tag = tag[i:]
+		if tag == "" {
+			break
+		}
+		i = 0
+		for i < len(tag) && tag[i] > ' ' && tag[i] != ':' && tag[i] != '"' && tag[i] != 0x7f {
+			i++
+		}
+		if i == 0 || i+1 >= len(tag) || tag[i] != ':' || tag[i+1] != '"' {
+			break
+		}
+		name := tag[:i]
+		tag = tag[i+1:]
+		i = 1
+		for i < len(tag) && tag[i] != '"' {
+			if tag[i] == '\\' {
+				i++
+			}
+			i++
+		}
+		if i >= len(tag) {
+			break
+		}
+		qvalue := tag[:i+1]
+		tag = tag[i+1:]
+		if key == name {
+			value, err := strconv.Unquote(qvalue)
+			if err != nil {
+				break
+			}
+			return value, true
+		}
+	}
+	return "", false
+}
+
+var showRoute = regexp.MustCompile(`\.Get\(\s*"([^"]*)",[^"]*?\.Name\(\s*"([^"]+)"\)`)
+
+// showPattern is the pattern of the route named name in file, "" if it
+// has none.
+func showPattern(file, name string) (string, error) {
+	src, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, m := range showRoute.FindAllStringSubmatch(string(src), -1) {
+		if m[2] == name {
+			return m[1], nil
+		}
+	}
+	return "", nil
+}
+
+var wildcardRe = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)(?:\.\.\.)?\}`)
+
+// wildcards are a route pattern's wildcards, but {org}.
+func wildcards(pattern string) []string {
+	var out []string
+	for _, m := range wildcardRe.FindAllStringSubmatch(pattern, -1) {
+		if m[1] != "org" {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// checkNames checks that the names the files declare are free.
+func (o *orgCrud) checkNames(root string, d crudData, api bool, files [][2]string) error {
+	model, plural := d.Model, d.Plural
+	names := map[string][]string{
+		"app/models":   {model, model + "Cols", model + "Rels"},
+		"app/handlers": {plural, model + "List", model + "ID", model + "Input"},
+		"app/access":   {o.PView, o.PCreate, o.PEdit, o.PDelete, o.PPeople, o.PManage, o.PRead, o.RManager, o.REditor, o.RViewer, o.Roles, d.Helper + "Roles"},
+		"routes":       {plural},
+		"":             {"Test" + plural, "Test" + model + "Routes", "Test" + plural + "WithoutView", "Test" + plural + "WithoutParentView", "new" + plural + "World", d.Helper + "Form", d.Helper + "OtherForm", d.Helper + "Body", d.Helper + "OtherBody", "last" + model, d.Helper + "Paths", d.Helper + "ListPath"},
+	}
+	if !api {
+		names["views"] = []string{plural + "Page", model + "Page", model + "Form", d.Helper + "Fields", d.Helper + "YesNo"}
+		if o.Child {
+			names["views"] = append(names["views"], o.Parents, o.Parent.Model+plural, d.Helper+"Card", d.Helper+"Inputs")
+		}
+	}
+	if o.Resource {
+		names["app/handlers"] = append(names["app/handlers"], model+"Give", model+"Who", model+"Invite", model+"Token", d.Helper+"For")
+	}
+	if o.Child {
+		names["app/handlers"] = append(names["app/handlers"], model+"Path", o.ParentsOf, d.Helper+"For")
+		if api {
+			names["app/handlers"] = append(names["app/handlers"], model+"Response", d.Helper+"Response", d.Helper+"Sorts")
+		}
+	} else if api {
+		names["app/handlers"] = append(names["app/handlers"], model+"Response", d.Helper+"Response", d.Helper+"Sorts")
+	}
+	writes := map[string]bool{}
+	for _, f := range files {
+		writes[f[1]] = true
+	}
+	if writes["org_routes_test.go"] {
+		names[""] = append(names[""], "checkOrgRoutes")
+	}
+	if writes["app/handlers/org_resources.go"] {
+		names["app/handlers"] = append(names["app/handlers"], "resourcePeople", "setResourceRole", "resourceToken", "RoleHolderResponse", "TokenCreated", "tokenTTLResource")
+	}
+	if writes["views/org_resources.go"] {
+		names["views"] = append(names["views"], "ResourcePeople", "Grant", "PersonChoice", "choiceOptions", "teamLabel", "resourcePeopleCard", "resourceInviteCard", "resourceTokenCard")
+	}
+	for dir, ns := range names {
+		seen := map[string]bool{}
+		for _, n := range ns {
+			if n != "" && seen[n] {
+				return fmt.Errorf("make:crud would declare %s twice in %s (the %s's own and the org resources' helpers'): choose another model name", n, dirLabel(dir), d.Words)
+			}
+			seen[n] = true
+		}
+		taken, err := declared(filepath.Join(root, filepath.FromSlash(dir)))
+		if err != nil {
+			return err
+		}
+		for _, n := range ns {
+			if n != "" && taken[n] {
+				return fmt.Errorf("%s already declares %s, which make:crud would add: choose another model name", dirLabel(dir), n)
+			}
+		}
+	}
+	return nil
+}
+
+// orgEdit is a file make:crud --org changes, with its new content.
+type orgEdit struct {
+	file, what string
+	src        []byte
+}
+
+// edits works out the changes to the project's files: the roles'
+// permissions (app/access), orgs.go's ownedModels, routes/orgs.go's call,
+// the org's nav and the parent's page. A file it can't change goes to
+// manual, with what to add.
+func (o *orgCrud) edits(root string, d crudData, api bool) ([]orgEdit, []string, error) {
+	var edits []orgEdit
+	var manual []string
+	read := func(f string) ([]byte, error) {
+		for _, e := range edits {
+			if e.file == f {
+				return e.src, nil
+			}
+		}
+		return os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
+	}
+	put := func(f, what string, src []byte) {
+		for i, e := range edits {
+			if e.file == f {
+				edits[i].src, edits[i].what = src, e.what+"; "+what
+				return
+			}
+		}
+		edits = append(edits, orgEdit{f, what, src})
+	}
+
+	// The roles' permissions.
+	type grant struct {
+		file, role string
+		perms      []string
+	}
+	var grants []grant
+	switch {
+	case o.Shared:
+		grants = append(grants, grant{"app/access/access.go", "Member", []string{o.PManage}})
+	case o.Child:
+		resFile := "app/access/" + o.Res.Table + ".go"
+		all := []string{o.PView, o.PCreate, o.PEdit, o.PDelete}
+		grants = append(grants,
+			grant{resFile, o.Res.Model + "Manager", all},
+			grant{resFile, o.Res.Model + "Editor", all},
+			grant{resFile, o.Res.Model + "Viewer", []string{o.PView}})
+		if o.Open {
+			grants = append(grants, grant{"app/access/access.go", "Member", []string{o.PView}})
+		}
+	}
+	for _, g := range grants {
+		src, err := read(g.file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, err
+		}
+		out, ok := addRolePermissions(src, g.role, g.perms)
+		if !ok {
+			manual = append(manual, fmt.Sprintf("In %s, give the %s role the permissions %s.", g.file, g.role, strings.Join(g.perms, ", ")))
+			continue
+		}
+		put(g.file, g.role+" holds "+strings.Join(g.perms, ", "), out)
+	}
+
+	// orgs.go: the kind's declaration, and the model in o.Own.
+	src, err := read("orgs.go")
+	if err != nil {
+		return nil, nil, err
+	}
+	var declare string
+	switch {
+	case o.Resource && o.Open:
+		declare = fmt.Sprintf("reg.DeclareOpenResource(%q, orgs.Kind)", o.RKind)
+	case o.Resource:
+		declare = fmt.Sprintf("reg.DeclareResource(%q, orgs.Kind, access.%s)", o.RKind, o.PView)
+	}
+	if out, ok := addOwnedModel(src, d.Module, d.Model, declare); ok {
+		what := "ownedModels owns models." + d.Model
+		if declare != "" {
+			what = "ownedModels declares the " + o.RKind + " kind and owns models." + d.Model
+		}
+		put("orgs.go", what, out)
+	} else {
+		m := fmt.Sprintf("In orgs.go's ownedModels, add models.%s{} to o.Own", d.Model)
+		if declare != "" {
+			m += fmt.Sprintf(", after declaring its kind: %s", declare)
+		}
+		manual = append(manual, m+".")
+	}
+
+	// routes/orgs.go: the routes' call, in the org's group.
+	call := d.Plural + "(in)"
+	if o.Resource {
+		call = d.Plural + "(in, a)"
+	}
+	if api {
+		call = strings.Replace(call, "(in", "(res", 1)
+	}
+	if src, err = read("routes/orgs.go"); err != nil {
+		return nil, nil, err
+	}
+	if out, ok := addOrgRoutesCall(src, call, api); ok {
+		put("routes/orgs.go", "Orgs calls "+call, out)
+	} else {
+		m := fmt.Sprintf("In routes/orgs.go's Orgs, call %s with the org's group (o.Group).", call)
+		if api {
+			m = fmt.Sprintf("In routes/orgs.go's Orgs, call %s with res, the org's group that takes tokens limited to a resource: res := o.Group(api.Group(\"\", a.Require)).", call)
+		}
+		manual = append(manual, m)
+	}
+	if api {
+		return edits, manual, nil
+	}
+
+	// The org's nav links to a kind's list; a parent's page to its
+	// children.
+	if !o.Child {
+		link := fmt.Sprintf("@orgLink(%q, %q, i18n.T(ctx, %q))", d.Path+".index", d.Path+".*", d.Key+".title")
+		src, err := read("views/org.templ")
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, err
+		}
+		if out, ok := addOrgNavLink(src, link); ok {
+			put("views/org.templ", "the org's nav links to the "+d.PluralW, out)
+		} else {
+			manual = append(manual, fmt.Sprintf("In views/org.templ's orgNav, link to the %s: %s", d.PluralW, link))
+		}
+		return edits, manual, nil
+	}
+	file := "views/" + o.Parent.Table + ".templ"
+	use := fmt.Sprintf("@%s%s(row)", o.Parent.Model, d.Plural)
+	if src, err = read(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, nil, err
+	}
+	if out, ok := addChildUse(src, o.Parent.Model+"Page", use); ok {
+		put(file, o.Parent.Model+"Page shows its "+d.PluralW, out)
+	} else {
+		manual = append(manual, fmt.Sprintf("In %s's %sPage, show its %s: %s", file, o.Parent.Model, d.PluralW, use))
+	}
+	return edits, manual, nil
+}
+
+// addRolePermissions adds perms to the Permissions of the rbac.Role whose
+// Name is the identifier role, in a Go file, and reports whether it
+// found that role.
+func addRolePermissions(src []byte, role string, perms []string) ([]byte, bool) {
+	if src == nil {
+		return nil, false
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", src, parser.ParseComments|parser.SkipObjectResolution)
+	if err != nil {
+		return nil, false
+	}
+	var target *ast.CompositeLit
+	ast.Inspect(f, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		var name string
+		var list *ast.CompositeLit
+		for _, el := range lit.Elts {
+			kv, ok := el.(*ast.KeyValueExpr)
+			if !ok {
+				continue
+			}
+			key, _ := kv.Key.(*ast.Ident)
+			if key == nil {
+				continue
+			}
+			switch key.Name {
+			case "Name":
+				if id, ok := kv.Value.(*ast.Ident); ok {
+					name = id.Name
+				}
+			case "Permissions":
+				list, _ = kv.Value.(*ast.CompositeLit)
+			}
+		}
+		if name == role && list != nil {
+			target = list
+		}
+		return true
+	})
+	if target == nil {
+		return nil, false
+	}
+	var add []string
+	for _, p := range perms {
+		have := false
+		for _, el := range target.Elts {
+			if id, ok := el.(*ast.Ident); ok && id.Name == p {
+				have = true
+			}
+		}
+		if !have {
+			add = append(add, p)
+		}
+	}
+	if len(add) == 0 {
+		return src, true
+	}
+	at := fset.Position(target.Rbrace).Offset
+	var ins string
+	lineStart := bytes.LastIndexByte(src[:at], '\n') + 1
+	switch {
+	case len(target.Elts) > 0 && strings.TrimSpace(string(src[lineStart:at])) == "":
+		// Multi-line: a line before the closing brace's.
+		ins = "\t" + strings.Join(add, ", ") + ",\n"
+		at = lineStart
+	case len(target.Elts) > 0 && bytes.HasSuffix(bytes.TrimRight(src[:at], " \t"), []byte(",")):
+		ins = " " + strings.Join(add, ", ") + ","
+	case len(target.Elts) > 0:
+		ins = ", " + strings.Join(add, ", ")
+	default:
+		ins = strings.Join(add, ", ")
+	}
+	out := append(append(append([]byte(nil), src[:at]...), ins...), src[at:]...)
+	if formatted, err := format.Source(out); err == nil {
+		return formatted, true
+	}
+	return nil, false
+}
+
+var (
+	ownedFunc   = regexp.MustCompile(`(?s)func ownedModels\(reg \*rbac\.Registry, o \*orgs\.Orgs\) error \{\n(.*?)\n\}\n`)
+	ownedReturn = regexp.MustCompile(`(?m)^\treturn o\.Own\(([^\n]*)\)$`)
+)
+
+// addOwnedModel adds models.<model>{} to orgs.go's ownedModels (its o.Own
+// call, or one instead of its return nil), after declare (a resource
+// kind's declaration, "" for none), and the access import declare needs.
+func addOwnedModel(src []byte, mod, model, declare string) ([]byte, bool) {
+	s := strings.ReplaceAll(string(src), "\r\n", "\n")
+	loc := ownedFunc.FindStringSubmatchIndex(s)
+	if loc == nil {
+		return nil, false
+	}
+	body := s[loc[2]:loc[3]]
+	if strings.Contains(body, "models."+model+"{}") {
+		return src, true
+	}
+	var decl string
+	if declare != "" {
+		decl = "\tif err := " + declare + "; err != nil {\n\t\treturn err\n\t}\n"
+	}
+	switch {
+	case strings.TrimSpace(body) == "return nil":
+		body = decl + "\treturn o.Own(models." + model + "{})"
+	case ownedReturn.MatchString(body):
+		m := ownedReturn.FindStringSubmatchIndex(body)
+		args := body[m[2]:m[3]]
+		body = body[:m[0]] + decl + "\treturn o.Own(" + args + ", models." + model + "{})" + body[m[1]:]
+	default:
+		return nil, false
+	}
+	s = s[:loc[2]] + body + s[loc[3]:]
+	if declare != "" && strings.Contains(declare, "access.") {
+		imp := "\t\"" + mod + "/app/access\"\n"
+		if !strings.Contains(s, imp) {
+			models := "\t\"" + mod + "/app/models\"\n"
+			if !strings.Contains(s, models) {
+				return nil, false
+			}
+			s = strings.Replace(s, models, imp+models, 1)
+		}
+	}
+	out, err := format.Source([]byte(s))
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+// addOrgRoutesCall adds call (Projects(in, a)) at the end of
+// routes/orgs.go's Orgs, after its last make:crud call; in an API project
+// it first adds res, the org group taking tokens limited to a resource.
+func addOrgRoutesCall(src []byte, call string, api bool) ([]byte, bool) {
+	s := strings.ReplaceAll(string(src), "\r\n", "\n")
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "", s, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, false
+	}
+	var fn *ast.FuncDecl
+	for _, decl := range f.Decls {
+		if d, ok := decl.(*ast.FuncDecl); ok && d.Recv == nil && d.Name.Name == "Orgs" && d.Body != nil {
+			fn = d
+		}
+	}
+	if fn == nil {
+		return nil, false
+	}
+	name := call[:strings.IndexByte(call, '(')]
+	group := "in"
+	if api {
+		group = "res"
+	}
+	hasGroup, called, hasA := false, false, false
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if n.Tok == token.DEFINE {
+				for _, l := range n.Lhs {
+					if id, ok := l.(*ast.Ident); ok && id.Name == group {
+						hasGroup = true
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if id, ok := n.Fun.(*ast.Ident); ok && id.Name == name {
+				called = true
+			}
+		}
+		return true
+	})
+	for _, p := range fn.Type.Params.List {
+		for _, n := range p.Names {
+			hasA = hasA || n.Name == "a"
+		}
+	}
+	if called {
+		return src, true
+	}
+	if strings.Contains(call, ", a)") && !hasA {
+		return nil, false
+	}
+	var ins string
+	if !hasGroup {
+		if !api {
+			return nil, false
+		}
+		if !strings.Contains(s, "\tapi := r.Group(\"/api/v1\"") {
+			return nil, false
+		}
+		ins = `
+	// The org's resources and their data (anetos make:crud --org): a token
+	// limited to a resource (orgs.LimitTo) works here, and sees only it.
+	res := o.Group(api.Group("", a.Require))
+`
+	}
+	if !api && !strings.Contains(s, "// anetos make:crud --org\n") {
+		ins = "\n\t// The org's own data (anetos make:crud --org).\n"
+	}
+	ins += "\t" + call + " // anetos make:crud --org\n"
+	at := fset.Position(fn.Body.Rbrace).Offset
+	line := strings.LastIndexByte(s[:at], '\n') + 1
+	if strings.TrimSpace(s[line:at]) != "" {
+		return nil, false
+	}
+	s = s[:line] + ins + s[line:]
+	out, err := format.Source([]byte(s))
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+var orgNavMembers = regexp.MustCompile(`(?m)^([ \t]*)@orgLink\("members\.index"`)
+
+// addOrgNavLink adds link to views/org.templ's orgNav, before the members'
+// link.
+func addOrgNavLink(src []byte, link string) ([]byte, bool) {
+	if src == nil {
+		return nil, false
+	}
+	if bytes.Contains(src, []byte(link)) {
+		return src, true
+	}
+	m := orgNavMembers.FindSubmatchIndex(src)
+	if m == nil {
+		return nil, false
+	}
+	indent := src[m[2]:m[3]]
+	ins := append(append(append([]byte(nil), indent...), link...), newline(src)...)
+	return append(append(append([]byte(nil), src[:m[0]]...), ins...), src[m[0]:]...), true
+}
+
+// addChildUse adds use (@ProjectTasks(row)) to the templ component page
+// of src, before its childMarker line.
+func addChildUse(src []byte, page, use string) ([]byte, bool) {
+	if src == nil {
+		return nil, false
+	}
+	if bytes.Contains(src, []byte(use)) {
+		return src, true
+	}
+	start := regexp.MustCompile(`(?m)^templ ` + regexp.QuoteMeta(page) + `\(`).FindIndex(src)
+	if start == nil {
+		return nil, false
+	}
+	rest := src[start[1]:]
+	if next := templDecl.FindIndex(rest); next != nil {
+		rest = rest[:next[0]]
+	}
+	i := bytes.Index(rest, []byte(childMarker))
+	if i < 0 {
+		return nil, false
+	}
+	at := start[1] + i
+	line := bytes.LastIndexByte(src[:at], '\n') + 1
+	indent := src[line:at]
+	ins := append(append(append([]byte(nil), indent...), use...), newline(src)...)
+	return append(append(append([]byte(nil), src[:line]...), ins...), src[line:]...), true
+}
+
+var localeKey = regexp.MustCompile(`(?m)^"?([A-Za-z0-9_.-]+)"?:`)
+
+// localeKeys are the top-level keys of the YAML files of dir.
+func localeKeys(dir string) (map[string]bool, error) {
+	keys := map[string]bool{}
+	files, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range localeKey.FindAllSubmatch(b, -1) {
+			keys[string(m[1])] = true
+		}
+	}
+	return keys, nil
+}

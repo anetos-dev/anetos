@@ -1,0 +1,36 @@
+package migrations
+
+import (
+	"anetos.dev/anetos/db/migrate"
+	"anetos.dev/anetos/orgs"
+)
+[[- $o := .Org]]
+
+func init() {
+	All.AddFunc("[[.ID]]",
+		func(s *migrate.Schema) error {
+			return s.Create("[[.Table]]", func(t *migrate.Table) {
+				t.ID()
+				orgs.OwnedColumns(t) // org_id, its foreign key, and a unique (org_id, id)
+[[- if $o.Child]]
+				// (org_id, [[$o.ResCol]]) to the [[$o.Res.Words]]'s (org_id, id): the
+				// database refuses [[.AWords]] of another org's [[$o.Res.Words]], and deletes
+				// a [[$o.Res.Words]]'s [[.PluralW]] with it.
+				t.ForeignID("[[$o.ResCol]]")
+				orgs.References(t, "[[$o.ResCol]]", "[[$o.ResTable]]").CascadeOnDelete()
+[[- if not $o.ParentIsRes]]
+				t.ForeignID("[[$o.ParCol]]")
+				orgs.References(t, "[[$o.ParCol]]", "[[$o.ParTable]]").CascadeOnDelete()
+[[- end]]
+[[- end]]
+[[- range .Fields]]
+				[[.OrgColumn]]
+[[- end]]
+				t.Timestamps()
+			})
+		},
+		func(s *migrate.Schema) error {
+			return s.DropIfExists("[[.Table]]")
+		},
+	)
+}

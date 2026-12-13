@@ -1,0 +1,95 @@
+package access
+
+import (
+	"anetos.dev/anetos/auth/rbac"
+[[- if .Org.Resource]]
+	"anetos.dev/anetos/orgs"
+[[- end]]
+)
+[[- $o := .Org]]
+[[if $o.Resource]]
+// The [[.PluralW]]' permissions (anetos make:crud --org[[if $o.Open]]=open[[end]]), checked on [[.AWords]]'s
+// chain ([[.Model]].Scope)[[if $o.Open]]. Every member sees an open resource; its roles say
+// who changes it[[else]]. A user sees the [[.PluralW]] they may view, and their children[[end]].
+const (
+[[- if $o.PView]]
+	[[$o.PView]] rbac.Permission = "[[.Table]].view" // see [[.AWords]]
+[[- end]]
+	[[$o.PCreate]] rbac.Permission = "[[.Table]].create" // create [[.PluralW]] in the org
+	[[$o.PEdit]] rbac.Permission = "[[.Table]].edit" // change [[.AWords]], and create API tokens limited to it
+	[[$o.PDelete]] rbac.Permission = "[[.Table]].delete" // delete [[.AWords]]
+	[[$o.PPeople]] rbac.Permission = "[[.Table]].people" // give and take [[.AWords]]'s roles
+)
+
+// The [[.Words]] roles, given on [[.AWords]]: its creator becomes its manager.
+// No app role holds [[$o.PCreate]]: the org's owners and admins (who hold
+// every permission) create [[.PluralW]]; give it to the Member role to let
+// every member.
+const (
+	[[$o.RManager]] = "[[$o.NManager]]"
+	[[$o.REditor]] = "[[$o.NEditor]]"
+	[[$o.RViewer]] = "[[$o.NViewer]]"
+)
+
+// [[$o.Roles]] are the roles [[.AWords]]'s page gives, from most to least.
+var [[$o.Roles]] = []string{[[$o.RManager]], [[$o.REditor]], [[$o.RViewer]]}
+
+// [[.Helper]]Roles are the [[.Words]] roles and their permissions on [[.AWords]] and
+// its children (make:crud --parent adds theirs). The manager also
+// invites people to it (orgs.InviteMembers).
+var [[.Helper]]Roles = []rbac.Role{
+	{Name: [[$o.RManager]], Title: "[[$o.TManager]]", In: []string{"[[$o.RKind]]"}, Permissions: []rbac.Permission{
+		[[with $o.PView]][[.]], [[end]][[$o.PEdit]], [[$o.PDelete]], [[$o.PPeople]], orgs.InviteMembers,
+	}},
+	{Name: [[$o.REditor]], Title: "[[$o.TEditor]]", In: []string{"[[$o.RKind]]"}, Permissions: []rbac.Permission{
+		[[with $o.PView]][[.]], [[end]][[$o.PEdit]],
+	}},
+	{Name: [[$o.RViewer]], Title: "[[$o.TViewer]]", In: []string{"[[$o.RKind]]"}, Permissions: []rbac.Permission{
+[[- with $o.PView]]
+		[[.]],
+[[- end]]
+	}},
+}
+
+func init() {
+	Permissions = append(Permissions, [[with $o.PView]][[.]], [[end]][[$o.PCreate]], [[$o.PEdit]], [[$o.PDelete]], [[$o.PPeople]])
+	Roles = append(Roles, [[.Helper]]Roles...)
+}
+[[- if $o.Open]]
+
+// [[$o.PRead]] is the API token ability that reads the [[.PluralW]] ("[[.Table]].view"),
+// which every member sees: a token needs it, or every ability ("*").
+const [[$o.PRead]] = "[[.Table]].view"
+[[- end]]
+[[- else if $o.Child]]
+// The [[.PluralW]]' permissions (anetos make:crud --parent=[[$o.Parent.Model]]), checked on their
+// [[$o.Res.Words]]'s chain ([[.Model]].Scope): the [[$o.Res.Words]] roles hold them
+// (access/[[$o.Res.Table]].go: the manager and the editor all, the viewer
+// [[$o.PView]])[[if $o.Open]], and so does the Member role, as every member sees an open [[$o.Res.Words]][[end]]. A user sees the [[.PluralW]] of the [[$o.Res.PluralW]] they see,
+// with [[$o.PView]] there.
+const (
+	[[$o.PView]] rbac.Permission = "[[.Table]].view" // see the [[$o.Res.Words]]'s [[.PluralW]]
+	[[$o.PCreate]] rbac.Permission = "[[.Table]].create" // add [[.PluralW]]
+	[[$o.PEdit]] rbac.Permission = "[[.Table]].edit" // change them
+	[[$o.PDelete]] rbac.Permission = "[[.Table]].delete" // delete them
+)
+
+func init() {
+	Permissions = append(Permissions, [[$o.PView]], [[$o.PCreate]], [[$o.PEdit]], [[$o.PDelete]])
+}
+[[- else]]
+// [[$o.PManage]] lets a member create, change and delete the org's [[.PluralW]]
+// (anetos make:crud --org=shared), which every member sees. The Member
+// role holds it (access.go): take it away there to leave them to the
+// org's owners and admins.
+const [[$o.PManage]] rbac.Permission = "[[.Table]].manage"
+
+// [[$o.PRead]] is the API token ability that reads the org's [[.PluralW]]
+// ("[[.Table]].view"), which every member sees: a token needs it, or every
+// ability ("*").
+const [[$o.PRead]] = "[[.Table]].view"
+
+func init() {
+	Permissions = append(Permissions, [[$o.PManage]])
+}
+[[- end]]

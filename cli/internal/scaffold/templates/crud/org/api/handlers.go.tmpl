@@ -1,0 +1,599 @@
+package handlers
+[[- $o := .Org]]
+
+import (
+	"cmp"
+[[- if $o.Resource]]
+	"context"
+[[- else if $o.Child]]
+	"context"
+[[- end]]
+	"strings"
+	"time"
+[[if .HasDate]]
+	"anetos.dev/anetos"
+[[- end]]
+[[- if or $o.Resource $o.Shared]]
+	"anetos.dev/anetos/auth"
+[[- end]]
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+[[- if $o.Resource]]
+	"anetos.dev/anetos/orgs"
+[[- end]]
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+)
+[[if $o.Resource]]
+// [[.Plural]] serves an org's [[.PluralW]] (anetos make:crud --org[[if $o.Open]]=open[[end]]) in the API: the
+// list, [[.A]] [[.Words]], creating, replacing and deleting one, who has a role on it,
+// giving and taking its roles, inviting to it and creating API tokens
+// limited to it. Package orgs filters every query: a user finds only the
+// org's [[.PluralW]][[if not $o.Open]] they may view; any other is a 404[[else]], every one of them (an open resource); changing one takes a role on it[[end]]. Yours to
+// change; routes/[[.Table]].go routes them, from routes/orgs.go's org group.
+type [[.Plural]] struct {
+	Auth *auth.Auth[*models.User]
+}
+[[- else if $o.Child]]
+// [[.Plural]] serves the [[.PluralW]] of [[$o.Parent.AWords]] in the API (anetos make:crud
+// --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[end]]): [[if $o.Full]]every endpoint is under the [[.Words]]'s chain
+// ([[$o.OwnPath]])[[else]]listed and added under their [[$o.Parent.Words]] ([[$o.ListPath]]),
+// each at its own path ([[$o.OwnPath]]/{id})[[end]]. Package orgs filters every query:
+// a user finds the [[.PluralW]] of the [[$o.Res.PluralW]] they see, and the [[.PluralW]]'
+// permissions (app/access/[[.Table]].go), checked on their [[$o.Res.Words]], narrow that.
+// Yours to change; routes/[[.Table]].go routes them.
+type [[.Plural]] struct{}
+[[- else]]
+// [[.Plural]] serves an org's [[.PluralW]] in the API (anetos make:crud --org=shared):
+// data of the whole org, which every member sees; creating, replacing and
+// deleting one takes access.[[$o.PManage]]. Package orgs filters every query by
+// the org. Yours to change; routes/[[.Table]].go routes them.
+type [[.Plural]] struct{}
+[[- end]]
+
+// [[.Model]]Response is how the API shows [[.AWords]]: the fields chosen
+// here, so a new column of the [[.Table]] table never shows by accident.
+type [[.Model]]Response struct {
+	ID int64 `json:"id"`
+[[- if $o.Child]]
+	[[$o.ResGo]] int64 `json:"[[$o.ResCol]]"`
+[[- if not $o.ParentIsRes]]
+	[[$o.ParGo]] int64 `json:"[[$o.ParCol]]"`
+[[- end]]
+[[- end]]
+[[- range .Fields]]
+	[[.Go]] [[.ResponseType]] `json:"[[.Name]]"`
+[[- end]]
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// [[.Helper]]Response is row as the API shows it.
+func [[.Helper]]Response(row models.[[.Model]]) [[.Model]]Response {
+	res := [[.Model]]Response{
+		ID: row.ID,
+[[- if $o.Child]]
+		[[$o.ResGo]]: row.[[$o.ResGo]],
+[[- if not $o.ParentIsRes]]
+		[[$o.ParGo]]: row.[[$o.ParGo]],
+[[- end]]
+[[- end]]
+[[- range .Fields]][[if not .OptionalDate]]
+		[[.Go]]: row.[[.Go]],
+[[- end]][[end]]
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
+	}
+[[- range .Fields]][[if .OptionalDate]]
+	if !row.[[.Go]].IsZero() {
+		res.[[.Go]] = &row.[[.Go]] // null when empty
+	}
+[[- end]][[end]]
+	return res
+}
+
+// [[.Model]]List is the list's query: ?page=, ?per_page= (20 by default,
+// at most 100), ?sort= (a column, - first for descending; -id, the newest
+// first, by default)[[with .FilterExample]], and exact filters by field
+// (?[[.]]; an empty value doesn't filter)[[end]].
+type [[.Model]]List struct {
+[[- range $o.Chain]]
+	[[.Model]]ID int64 `path:"[[.Param]]"`
+[[- end]]
+	Page    int    `query:"page"`                              // 1 if absent or below
+	PerPage int    `query:"per_page" validate:"min:0|max:100"` // 20 if absent
+	Sort    string `query:"sort" validate:"in:[[.SortValues]]"`
+[[- range .Fields]][[if .Filterable]]
+	[[.Go]] *[[.GoType]] `query:"[[.Name]]"`
+[[- end]][[end]]
+}
+
+// [[.Helper]]Sorts are the orders ?sort= may name: ascending, then
+// descending.
+var [[.Helper]]Sorts = map[string][2]db.Order{
+	"id":         {models.[[.Model]]Cols.ID.Asc(), models.[[.Model]]Cols.ID.Desc()},
+	"created_at": {models.[[.Model]]Cols.CreatedAt.Asc(), models.[[.Model]]Cols.CreatedAt.Desc()},
+	"updated_at": {models.[[.Model]]Cols.UpdatedAt.Asc(), models.[[.Model]]Cols.UpdatedAt.Desc()},
+[[- range .Fields]][[if .Sortable]]
+	"[[.Name]]": {models.[[$.Model]]Cols.[[.Go]].Asc(), models.[[$.Model]]Cols.[[.Go]].Desc()},
+[[- end]][[end]]
+}
+
+// list[[.Plural]] answers a page of q's [[.PluralW]], filtered and sorted by in.
+func list[[.Plural]](q *db.Q[models.[[.Model]]], in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+[[- range .Fields]][[if .Filterable]]
+	if in.[[.Go]] != nil[[if or (eq .Kind "string") (eq .Kind "email")]] && *in.[[.Go]] != ""[[end]] {
+		q = q.Where(models.[[$.Model]]Cols.[[.Go]].Eq(*in.[[.Go]]))
+	}
+[[- end]][[end]]
+	key := strings.TrimPrefix(in.Sort, "-")
+	order, ok := [[.Helper]]Sorts[key]
+	if !ok {
+		key, order, in.Sort = "id", [[.Helper]]Sorts["id"], "-id"
+	}
+	desc := 0
+	if strings.HasPrefix(in.Sort, "-") {
+		desc = 1
+	}
+	q = q.OrderBy(order[desc])
+	if key != "id" {
+		q = q.OrderBy(models.[[.Model]]Cols.ID.Desc()) // then the ID: a stable order across pages
+	}
+	page, err := q.Paginate(in.Page, cmp.Or(in.PerPage, 20))
+	if err != nil {
+		return db.Page[ [[.Model]]Response]{}, err
+	}
+	return db.MapPage(page, [[.Helper]]Response), nil
+}
+[[- if $o.Child]]
+
+// [[.Model]]Path is [[.AWords]]'s URL: [[if $o.Full]]its parents and [[end]]its {id}.
+type [[.Model]]Path struct {
+[[- if $o.Full]]
+[[- range $o.Chain]]
+	[[.Model]]ID int64 `path:"[[.Param]]"`
+[[- end]]
+[[- end]]
+	ID int64 `path:"id"`
+}
+[[- else]]
+
+// [[.Model]]ID reads {id} from the path.
+type [[.Model]]ID struct {
+	ID int64 `path:"id"`
+}
+[[- end]]
+
+// [[.Model]]Input is [[.AWords]] sent to the API, as JSON. Its validate
+// tags are checked before the handler runs: an invalid one is a 422 with
+// the fields' errors.
+type [[.Model]]Input struct {
+[[- range $o.Chain]]
+	[[.Model]]ID int64 `path:"[[.Param]]"`[[if not $o.Full]] // when creating[[end]]
+[[- end]]
+	ID int64 `path:"id"` // when replacing
+[[- range .Fields]]
+	[[.Go]] [[.GoType]] `json:"[[.Name]]"[[with .Rules $.Table]] validate:"[[.]]"[[end]]`
+[[- end]]
+}
+
+// fill copies the input to the row.
+func (in [[.Model]]Input) fill(row *models.[[.Model]]) {
+[[- range .Fields]]
+	row.[[.Go]] = in.[[.Go]]
+[[- end]]
+}
+[[- if $o.Resource]]
+
+// [[.Helper]]For returns the org's [[.Words]] with the id[[if not $o.Open]], if the user may view it,[[end]] and checks that
+// they may do perm on it: found first (another org's[[if not $o.Open]], or one they can't
+// see,[[end]] is a 404), then checked (403).
+func [[.Helper]]For(c *web.Ctx, id int64, perm rbac.Permission) (models.[[.Model]], error) {
+	row, err := db.Find[models.[[.Model]]](c, id)
+	if err != nil {
+		return row, err
+	}
+	return row, rbac.AuthorizeIn(c, row.Scope(), perm)
+}
+
+// Index lists the [[.PluralW]] the user [[if $o.Open]]sees (every one: an open resource)[[else]]may view[[end]], a page at a
+// time: the query names no org and no grant, package orgs adds both.[[if $o.Open]] An
+// API token needs the ability access.[[$o.PRead]] (or "*").[[end]]
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+[[- if $o.Open]]
+	if !auth.TokenCan(c, access.[[$o.PRead]]) {
+		return db.Page[ [[.Model]]Response]{}, auth.ErrForbidden
+	}
+[[- end]]
+	return list[[.Plural]](db.Query[models.[[.Model]]](c), in)
+}
+
+// Create saves a new [[.Words]] in the org and makes its creator its manager,
+// in one transaction (201: the route's Status), with its address in the
+// Location header. It takes access.[[$o.PCreate]] on the org.
+func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PCreate]]); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	me, err := auth.CurrentID(c)
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	var row models.[[.Model]]
+	in.fill(&row)
+	err = db.Tx(c, func(ctx context.Context) error {
+		if err := db.Create(ctx, &row); err != nil {
+			return err
+		}
+		return orgs.Assign(ctx, org, me, row.Scope(), access.[[$o.RManager]])
+	})
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if loc, err := c.URL("api.[[.Path]].show", row.ID); err == nil {
+		c.SetHeader("Location", loc)
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Show answers [[.AWords]]; [[if $o.Open]]another org's[[else]]one of another org, or that the user may not
+// view,[[end]] is a 404.
+func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) ([[.Model]]Response, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+[[- if $o.Open]]
+	if !auth.TokenCan(c, access.[[$o.PRead]]) {
+		return [[.Model]]Response{}, auth.ErrForbidden
+	}
+[[- end]]
+	return [[.Helper]]Response(row), nil
+}
+
+// Update replaces [[.AWords]] with the input: every field.
+func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, error) {
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PEdit]])
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	in.fill(&row)
+	if err := db.Update(c, &row); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Delete deletes [[.AWords]] (204), its children (their foreign keys
+// cascade), and every role given on it, the API tokens limited to it and
+// the invitations to it (orgs.RemoveResource), in one transaction.
+func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]ID) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PDelete]])
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, db.Tx(c, func(ctx context.Context) error {
+		if err := db.Delete(ctx, &row); err != nil {
+			return err
+		}
+		return orgs.RemoveResource(ctx, org, row.Scope())
+	})
+}
+
+// People answers who has a role on [[.AWords]]: members and teams.
+func ([[.Plural]]) People(c *web.Ctx, in [[.Model]]ID) ([]RoleHolderResponse, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return resourcePeople(c, row.Scope())
+}
+
+// [[.Model]]Give gives the member or team of the path ("user:<id>" or
+// "team:<id>") a role on [[.AWords]].
+type [[.Model]]Give struct {
+	ID   int64  `path:"id"`
+	Who  string `path:"who"`
+	Role string `json:"role" validate:"required|in:[[$o.NManager]],[[$o.NEditor]],[[$o.NViewer]]"`
+}
+
+// Give gives a member, or a team, a role on [[.AWords]], replacing the one
+// they had there (204). Its managers give members roles; giving a team
+// one takes managing the org's teams too. No one gives a role they
+// couldn't have (rbac.AuthorizeRole).
+func ([[.Plural]]) Give(c *web.Ctx, in [[.Model]]Give) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PPeople]])
+	if err != nil {
+		return web.Empty{}, err
+	}
+	if err := rbac.AuthorizeRole(c, row.Scope(), in.Role); err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, setResourceRole(c, org, row.Scope(), in.Who, in.Role)
+}
+
+// [[.Model]]Who is a member or a team of [[.AWords]]'s people, in the path.
+type [[.Model]]Who struct {
+	ID  int64  `path:"id"`
+	Who string `path:"who"`
+}
+
+// TakeAway takes the role of a member or a team on [[.AWords]] away (204).
+func ([[.Plural]]) TakeAway(c *web.Ctx, in [[.Model]]Who) (web.Empty, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PPeople]])
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, setResourceRole(c, org, row.Scope(), in.Who, "")
+}
+
+// [[.Model]]Invite invites someone to [[.AWords]] with a role.
+type [[.Model]]Invite struct {
+	ID    int64  `path:"id"`
+	Email string `json:"email" label:"orgs.labels.email" validate:"required|email|max:255"`
+	Role  string `json:"role" validate:"required|in:[[$o.NManager]],[[$o.NEditor]],[[$o.NViewer]]"`
+}
+
+// Invite invites someone to [[.AWords]] (201): they join the org with the
+// role on it only. orgs.Invite checks that the user may invite there (the
+// manager holds orgs.InviteMembers on it) and give the role, and emails
+// the link, queued.
+func ([[.Plural]]) Invite(c *web.Ctx, in [[.Model]]Invite) (InvitationResponse, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return InvitationResponse{}, err
+	}
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return InvitationResponse{}, err
+	}
+	inv, err := orgs.Invite(c, org, in.Email, orgs.Target{Scope: row.Scope(), Roles: []string{in.Role}})
+	if err != nil {
+		return InvitationResponse{}, orgFormError(c, err)
+	}
+	return invitationResponse(inv), nil
+}
+
+// [[.Model]]Token is a new API token limited to [[.AWords]]: its name, and the
+// password (and two-factor code), which creating one takes.
+type [[.Model]]Token struct {
+	ID   int64  `path:"id"`
+	Name string `json:"name" validate:"required|max:100"`
+	OrgProof
+}
+
+// CreateToken issues the user an API token limited to [[.AWords]] (201): it
+// works only in the org's routes, and sees this [[.Words]] and its children
+// there, with the user's roles on it, never more. Its secret is in the
+// answer only.
+func (h [[.Plural]]) CreateToken(c *web.Ctx, in [[.Model]]Token) (TokenCreated, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return TokenCreated{}, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PEdit]])
+	if err != nil {
+		return TokenCreated{}, err
+	}
+	if err := (OrgsAPI{Auth: h.Auth}).prove(c, in.OrgProof); err != nil {
+		return TokenCreated{}, err
+	}
+	return resourceToken(c, h.Auth, org, row.Scope(), in.Name)
+}
+[[- else if $o.Child]]
+
+// [[$o.ParentsOf]] finds the [[$o.Parent.Words]] of [[.AWords]]'s URL[[if $o.Full]], on the chain of its
+// URL, each in the one before it[[end]], among those the user sees: any other is not
+// found (404). A parent that is a child takes its own view permission too
+// (403 without).
+func [[$o.ParentsOf]](ctx context.Context, [[$o.LoaderParams]]) (models.[[$o.Parent.Model]], error) {
+[[- range $i, $a := $o.Chain]]
+[[- if eq $i 0]]
+	[[$a.RowVar]], err := db.Find[models.[[$a.Model]]](ctx, [[$a.Var]])
+	if err != nil {
+		return models.[[$o.Parent.Model]]{}, err
+	}
+[[- else]]
+	[[$a.RowVar]], err := db.Query[models.[[$a.Model]]](ctx).Where(models.[[$a.Model]]Cols.ID.Eq([[$a.Var]]), models.[[$a.Model]]Cols.[[$a.Link]].Eq([[$a.PrevRow]].ID)).First()
+	if err != nil {
+		return models.[[$o.Parent.Model]]{}, err
+	}
+[[- end]]
+[[- if $a.ResGo]]
+	if err := rbac.AuthorizeIn(ctx, [[$a.RowVar]].Scope(), access.View[[$a.Plural]]); err != nil {
+		return models.[[$o.Parent.Model]]{}, err // a child's own view permission keeps its children out of sight too
+	}
+[[- end]]
+[[- end]]
+	return [[(index $o.Chain 0).LastRow]], nil
+}
+
+// [[.Helper]]For returns the [[.Words]] of the URL, if the user sees it, and
+// checks that they may do perm on it: found first (one of another org, or
+// that they can't see, is a 404), then checked (403).
+func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models.[[.Model]], error) {
+[[- if $o.Full]]
+	parent, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return models.[[.Model]]{}, err
+	}
+	row, err := db.Query[models.[[.Model]]](c).Where(models.[[.Model]]Cols.ID.Eq(in.ID), models.[[.Model]]Cols.[[$o.ParentLink]].Eq(parent.ID)).First()
+[[- else]]
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+[[- end]]
+	if err != nil {
+		return row, err
+	}
+[[- if and (not $o.Full) (not $o.ParentIsRes)]]
+	if _, err := [[$o.ParentsOf]](c, row.[[$o.ParentLink]]); err != nil { // its parent's view permission
+		return row, err
+	}
+[[- end]]
+	return row, rbac.AuthorizeIn(c, row.Scope(), perm)
+}
+
+// Index lists the [[$o.Parent.Words]]'s [[.PluralW]], a page at a time.
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+	parent, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return db.Page[ [[.Model]]Response]{}, err
+	}
+	if err := rbac.AuthorizeIn(c, parent.Scope(), access.[[$o.PView]]); err != nil {
+		return db.Page[ [[.Model]]Response]{}, err
+	}
+	return list[[.Plural]](db.Query[models.[[.Model]]](c).Where(models.[[.Model]]Cols.[[$o.ParentLink]].Eq(parent.ID)), in)
+}
+
+// Create saves a new [[.Words]] of the [[$o.Parent.Words]] (201: the route's Status), with its
+// address in the Location header.
+func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, error) {
+	parent, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if err := rbac.AuthorizeIn(c, parent.Scope(), access.[[$o.PCreate]]); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	var row models.[[.Model]]
+	in.fill(&row)
+[[- if $o.ParentIsRes]]
+	row.[[$o.ResGo]] = parent.ID
+[[- else]]
+	row.[[$o.ResGo]], row.[[$o.ParGo]] = parent.[[$o.Parent.ResGo]], parent.ID
+[[- end]]
+	if err := db.Create(c, &row); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if loc, err := c.URL("api.[[.Path]].show", [[if $o.Full]][[range $o.Chain]]in.[[.Model]]ID, [[end]][[end]]row.ID); err == nil {
+		c.SetHeader("Location", loc)
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Show answers [[.AWords]].
+func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]Path) ([[.Model]]Response, error) {
+	row, err := [[.Helper]]For(c, in, access.[[$o.PView]])
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Update replaces [[.AWords]] with the input: every field.
+func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, error) {
+	row, err := [[.Helper]]For(c, [[.Model]]Path{[[if $o.Full]][[range $o.Chain]][[.Model]]ID: in.[[.Model]]ID, [[end]][[end]]ID: in.ID}, access.[[$o.PEdit]])
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	in.fill(&row)
+	if err := db.Update(c, &row); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Delete deletes [[.AWords]], and its children (their foreign keys
+// cascade): 204.
+func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]Path) (web.Empty, error) {
+	row, err := [[.Helper]]For(c, in, access.[[$o.PDelete]])
+	if err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, db.Delete(c, &row)
+}
+[[- else]]
+
+// manage[[.Plural]] checks that the user may change the org's [[.PluralW]].
+func manage[[.Plural]](c *web.Ctx) error {
+	org, err := currentOrg(c)
+	if err != nil {
+		return err
+	}
+	return rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PManage]])
+}
+
+// Index lists the org's [[.PluralW]], a page at a time. An API token needs
+// the ability access.[[$o.PRead]] (or "*").
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+	if !auth.TokenCan(c, access.[[$o.PRead]]) {
+		return db.Page[ [[.Model]]Response]{}, auth.ErrForbidden
+	}
+	return list[[.Plural]](db.Query[models.[[.Model]]](c), in)
+}
+
+// Show answers [[.AWords]]; another org's is a 404. An API token needs the
+// ability access.[[$o.PRead]] (or "*").
+func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) ([[.Model]]Response, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if !auth.TokenCan(c, access.[[$o.PRead]]) {
+		return [[.Model]]Response{}, auth.ErrForbidden
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Create saves a new [[.Words]] in the org (201: the route's Status), with
+// its address in the Location header.
+func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, error) {
+	if err := manage[[.Plural]](c); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	var row models.[[.Model]]
+	in.fill(&row)
+	if err := db.Create(c, &row); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if loc, err := c.URL("api.[[.Path]].show", row.ID); err == nil {
+		c.SetHeader("Location", loc)
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Update replaces [[.AWords]] with the input: every field.
+func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return [[.Model]]Response{}, err
+	}
+	if err := manage[[.Plural]](c); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	in.fill(&row)
+	if err := db.Update(c, &row); err != nil {
+		return [[.Model]]Response{}, err
+	}
+	return [[.Helper]]Response(row), nil
+}
+
+// Delete deletes [[.AWords]]: 204.
+func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]ID) (web.Empty, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return web.Empty{}, err
+	}
+	if err := manage[[.Plural]](c); err != nil {
+		return web.Empty{}, err
+	}
+	return web.Empty{}, db.Delete(c, &row)
+}
+[[- end]]

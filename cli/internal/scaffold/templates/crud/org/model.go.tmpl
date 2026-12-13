@@ -1,0 +1,73 @@
+package models
+
+import (
+[[- if .HasDate]]
+	"anetos.dev/anetos"
+[[- end]]
+[[- if not .Org.Shared]]
+	"anetos.dev/anetos/auth/rbac"
+[[- end]]
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
+)
+[[- $o := .Org]]
+[[if $o.Resource]]
+// [[.Model]] is [[.AWords]] of an org (anetos make:crud --org[[if $o.Open]]=open[[end]]): a resource,
+// on which roles are given (ScopeKind)[[if $o.Open]], that every member of the org sees[[end]]. Embedding
+// orgs.Owned adds org_id, which package db fills on insert and filters
+// every statement by; orgs.go's ownedModels lists the model. `go tool
+// anetos gen` writes its typed columns ([[.Model]]Cols) to models_gen.go.
+type [[.Model]] struct {
+	db.Model // id, created_at, updated_at
+	orgs.Owned
+[[- range .Fields]]
+	[[.Go]] [[.GoType]] `db:"[[.Name]]"`
+[[- end]]
+}
+
+// ScopeKind makes [[.PluralW]] a resource: the rbac scope kind of their
+// grants ("[[$o.RKind]]:7"), declared in orgs.go's ownedModels.
+func ([[.Model]]) ScopeKind() string { return "[[$o.RKind]]" }
+
+// Scope is the [[.Words]]'s chain from its org ("org:3/[[$o.RKind]]:7"): what
+// rbac's checks and orgs' functions take.
+func (r [[.Model]]) Scope() rbac.Scope {
+	return rbac.ChainOf(rbac.ScopeOf(orgs.Kind, r.OrgID), rbac.ScopeOf("[[$o.RKind]]", r.ID))
+}
+[[- else if $o.Child]]
+// [[.Model]] is [[.AWords]] of [[$o.Parent.AWords]] (anetos make:crud --parent=[[$o.Parent.Model]]): a
+// child of the [[$o.Res.Words]] resource. A user sees the [[.PluralW]] of the [[$o.Res.PluralW]] they
+// see, and none other; the orgs:"resource" tag names the column naming
+// its [[$o.Res.Words]][[if not $o.ParentIsRes]], and [[$o.ParCol]] names its parent[[end]]. `go tool anetos gen` writes its typed
+// columns ([[.Model]]Cols) to models_gen.go.
+type [[.Model]] struct {
+	db.Model // id, created_at, updated_at
+	orgs.Owned
+	[[$o.ResGo]] int64 `db:"[[$o.ResCol]]" orgs:"[[$o.ResTag]]"`
+[[- if not $o.ParentIsRes]]
+	[[$o.ParGo]] int64 `db:"[[$o.ParCol]]"` // its parent
+[[- end]]
+[[- range .Fields]]
+	[[.Go]] [[.GoType]] `db:"[[.Name]]"`
+[[- end]]
+}
+
+// Scope is the [[.Words]]'s [[$o.Res.Words]]'s chain ("org:3/[[$o.RKind]]:7"): its
+// permissions (app/access/[[.Table]].go) are checked on it.
+func (r [[.Model]]) Scope() rbac.Scope {
+	return rbac.ChainOf(rbac.ScopeOf(orgs.Kind, r.OrgID), rbac.ScopeOf("[[$o.RKind]]", r.[[$o.ResGo]]))
+}
+[[- else]]
+// [[.Model]] is [[.AWords]] of an org (anetos make:crud --org=shared): data
+// of the whole org, which every member sees. Embedding orgs.Owned adds
+// org_id, which package db fills on insert and filters every statement
+// by; orgs.go's ownedModels lists the model. `go tool anetos gen` writes
+// its typed columns ([[.Model]]Cols) to models_gen.go.
+type [[.Model]] struct {
+	db.Model // id, created_at, updated_at
+	orgs.Owned
+[[- range .Fields]]
+	[[.Go]] [[.GoType]] `db:"[[.Name]]"`
+[[- end]]
+}
+[[- end]]

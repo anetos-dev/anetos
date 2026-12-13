@@ -81,6 +81,18 @@ func (f crudField) Column() string {
 	return c
 }
 
+// OrgColumn is the field's line in an org-owned table's migration: a
+// unique field is unique in its org (t.Unique("org_id", name)), as its
+// validate rule checks among the org's rows.
+func (f crudField) OrgColumn() string {
+	if !f.Unique {
+		return f.Column()
+	}
+	g := f
+	g.Unique = false
+	return g.Column() + "\n\t\t\t\t" + fmt.Sprintf("t.Unique(%q, %q)", "org_id", f.Name)
+}
+
 // Rules is the field's validate tag.
 func (f crudField) Rules(table string) string {
 	var rules []string
@@ -117,6 +129,16 @@ func (f crudField) Sample() string {
 		return `"2026-10-06"`
 	}
 	return fmt.Sprintf("%q", "Example "+strings.ToLower(f.Label))
+}
+
+// OtherSample is another value of the field for a test's form, quoted:
+// a second row's, which a unique field needs.
+func (f crudField) OtherSample() string {
+	_, v := f.sample()
+	if f.Kind == "bool" {
+		return `"0"`
+	}
+	return fmt.Sprintf("%q", v)
 }
 
 // OptionalDate reports whether the field is an optional date, which an
@@ -159,6 +181,16 @@ func (f crudField) sample() (string, string) {
 // JSONSample is the field's sample as a Go value for a JSON body.
 func (f crudField) JSONSample() string {
 	v, _ := f.sample()
+	switch f.Kind {
+	case "int", "float", "bool":
+		return v
+	}
+	return fmt.Sprintf("%q", v)
+}
+
+// JSONOtherSample is OtherSample's value as a Go value for a JSON body.
+func (f crudField) JSONOtherSample() string {
+	_, v := f.sample()
 	switch f.Kind {
 	case "int", "float", "bool":
 		return v
@@ -210,6 +242,8 @@ type crudData struct {
 	// api.<Client> ("blogPosts" for /api/v1/blog-posts).
 	SPA    bool
 	Client string
+	// Org is set by make:crud --org and --parent (MakeOrgCrud).
+	Org *orgCrud
 }
 
 // HasText reports whether a field is a text (a textarea in the form).
@@ -374,7 +408,7 @@ func parseFields(args []string) ([]crudField, error) {
 				case "text", "bool", "int", "float":
 					// Texts can't have a unique index on MySQL; blank
 					// numbers are 0, which only one row could have.
-					return nil, fmt.Errorf("%q: a %s can't be unique here; add the index by hand if you need it", arg, f.Kind)
+					return nil, fmt.Errorf("%q: %s %s can't be unique here; add the index by hand if you need it", arg, article(f.Kind), f.Kind)
 				}
 				f.Unique = true
 			default:
@@ -483,6 +517,83 @@ func label(name string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// prepareCrud checks make:crud's model name and fields against the project
+// at root, and returns what its templates see (without a stack's
+// settings) and the model's name in snake case. api is set in an API
+// project.
+func prepareCrud(root, name string, args []string, now time.Time, api bool) (crudData, string, error) {
+	var d crudData
+	model, err := typeName(name)
+	if err != nil {
+		return d, "", err
+	}
+	fields, err := parseFields(args)
+	if err != nil {
+		return d, "", err
+	}
+	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return d, "", err
+	}
+	mod := modfile.ModulePath(b)
+	if mod == "" {
+		return d, "", errors.New("go.mod has no module line")
+	}
+	dirs := []string{"app/models", "app/handlers", "views", "routes", "database/migrations", "locales"}
+	if api {
+		dirs = []string{"app/models", "app/handlers", "routes", "database/migrations"}
+	}
+	for _, dir := range dirs {
+		if _, err := os.Stat(filepath.Join(root, dir)); err != nil {
+			return d, "", fmt.Errorf("no %s directory: make:crud adds to a project made with anetos new", dir)
+		}
+	}
+	snake := naming.Snake(model)
+	table := naming.Plural(snake)
+	if m, ok := existingMigration(filepath.Join(root, "database", "migrations"), "_create_"+table+"_table.go"); ok {
+		return d, "", fmt.Errorf("database/migrations/%s exists: the app has a %s table", m, table)
+	}
+	ts := now.UTC().Truncate(time.Second)
+	if last, ok := latestMigration(filepath.Join(root, "database", "migrations")); ok && !ts.After(last) {
+		ts = last.Add(time.Second)
+	}
+	d = crudData{
+		Module: mod, Model: model, Helper: lowerCamel(snake), Plural: goName(table),
+		Table: table, Key: table, Path: strings.ReplaceAll(table, "_", "-"),
+		Words: words(snake), AWords: article(words(snake)) + " " + words(snake), A: article(words(snake)), PluralW: words(table), OneW: label(snake), TitleW: label(table),
+		ID: ts.Format(idLayout) + "_create_" + table + "_table", Fields: fields,
+	}
+	if d.Plural == model {
+		return d, "", fmt.Errorf("%s's plural is %s too: give a name whose plural differs, such as %sItem", model, d.Plural, model)
+	}
+	if reservedTables[table] {
+		return d, "", fmt.Errorf("the %s table is the framework's (or make:auth's): choose another name", table)
+	}
+	if api {
+		for _, f := range fields {
+			if listParams[f.Go] {
+				return d, "", fmt.Errorf("%q: the list endpoint's query has page, per_page and sort (%s in Go); name the field otherwise", f.Name, f.Go)
+			}
+		}
+	}
+	for i, f := range d.Fields {
+		switch f.Kind {
+		case "date":
+			d.HasDate = true
+		case "int", "float":
+			d.HasNum = true
+		case "email":
+			d.HasEmail = true
+		case "bool":
+			d.HasBool = true
+		}
+		if d.TitleF == nil && !f.Optional && (f.Kind == "string" || f.Kind == "email") {
+			d.TitleF = &d.Fields[i]
+		}
+	}
+	return d, snake, nil
+}
+
 // MakeCrud writes a model with its table, and the pages to list, show,
 // create, edit and delete its rows: the model, the migration, the
 // handlers, the views, the routes, their English text and a test. It
@@ -496,77 +607,14 @@ func label(name string) string {
 func MakeCrud(root, name string, args []string, now time.Time) (CrudResult, error) {
 	res := CrudResult{API: IsAPI(root)}
 	framework := InertiaFramework(root)
-	model, err := typeName(name)
+	d, snake, err := prepareCrud(root, name, args, now, res.API)
 	if err != nil {
 		return res, err
 	}
-	fields, err := parseFields(args)
-	if err != nil {
-		return res, err
-	}
-	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return res, err
-	}
-	mod := modfile.ModulePath(b)
-	if mod == "" {
-		return res, errors.New("go.mod has no module line")
-	}
-	dirs := []string{"app/models", "app/handlers", "views", "routes", "database/migrations", "locales"}
-	if res.API {
-		dirs = []string{"app/models", "app/handlers", "routes", "database/migrations"}
-	}
-	for _, dir := range dirs {
-		if _, err := os.Stat(filepath.Join(root, dir)); err != nil {
-			return res, fmt.Errorf("no %s directory: make:crud adds to a project made with anetos new", dir)
-		}
-	}
-	snake := naming.Snake(model)
-	table := naming.Plural(snake)
-	if m, ok := existingMigration(filepath.Join(root, "database", "migrations"), "_create_"+table+"_table.go"); ok {
-		return res, fmt.Errorf("database/migrations/%s exists: the app has a %s table", m, table)
-	}
-	ts := now.UTC().Truncate(time.Second)
-	if last, ok := latestMigration(filepath.Join(root, "database", "migrations")); ok && !ts.After(last) {
-		ts = last.Add(time.Second)
-	}
-	d := crudData{
-		Module: mod, Model: model, Helper: lowerCamel(snake), Plural: goName(table),
-		Table: table, Key: table, Path: strings.ReplaceAll(table, "_", "-"),
-		Words: words(snake), AWords: article(words(snake)) + " " + words(snake), A: article(words(snake)), PluralW: words(table), OneW: label(snake), TitleW: label(table),
-		ID: ts.Format(idLayout) + "_create_" + table + "_table", Fields: fields,
-		Inertia: framework != "", Framework: framework, Ext: inertiaStacks[framework].ext,
-	}
+	model, table := d.Model, d.Table
+	d.Inertia, d.Framework, d.Ext = framework != "", framework, inertiaStacks[framework].ext
 	if spa := SPAFramework(root); res.API && spa != "" {
 		d.SPA, d.Framework, d.Ext, d.Client = true, spa, spaKits[spa].ext, lowerCamel(table)
-	}
-	if d.Plural == model {
-		return res, fmt.Errorf("%s's plural is %s too: give a name whose plural differs, such as %sItem", model, d.Plural, model)
-	}
-	if reservedTables[table] {
-		return res, fmt.Errorf("the %s table is the framework's (or make:auth's): choose another name", table)
-	}
-	if res.API {
-		for _, f := range fields {
-			if listParams[f.Go] {
-				return res, fmt.Errorf("%q: the list endpoint's query has page, per_page and sort (%s in Go); name the field otherwise", f.Name, f.Go)
-			}
-		}
-	}
-	for i, f := range fields {
-		switch f.Kind {
-		case "date":
-			d.HasDate = true
-		case "int", "float":
-			d.HasNum = true
-		case "email":
-			d.HasEmail = true
-		case "bool":
-			d.HasBool = true
-		}
-		if d.TitleF == nil && !f.Optional && (f.Kind == "string" || f.Kind == "email") {
-			d.TitleF = &fields[i]
-		}
 	}
 	res.Plural, res.Path = d.Plural, "/"+d.Path
 	if res.API {

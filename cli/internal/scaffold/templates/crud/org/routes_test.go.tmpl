@@ -1,0 +1,83 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"anetos.dev/anetos/anetostest"
+	"anetos.dev/anetos/auth/rbac"
+
+	"[[.Module]]/app/access"
+)
+
+// checkOrgRoutes runs the route tests of the org's kinds (written by
+// anetos make:crud --org with the first kind): for each route, in a
+// world of its own from world, whose ids fill the path's placeholders
+// ({id}, {list}, {own}), another org's owner gets a 404 at Acme's URL
+// (and at Globex's, for a URL with Acme's ids in it), the member without
+// the permission gets deny, and the one with it gets allow. It fails for
+// a route of file it isn't given. Each world ends with its subtest: on a
+// server database, a test's app works in a transaction of its own.
+func checkOrgRoutes(t *testing.T, file string, routes []orgRoute, world func(*testing.T) (*anetostest.App, *orgsWorld, map[string]string)) {
+	t.Helper()
+	covered := map[string]bool{}
+	for _, r := range routes {
+		covered[r.name] = true
+		t.Run(r.name, func(t *testing.T) {
+			app, w, ids := world(t)
+			for k, v := range ids {
+				r.path = strings.ReplaceAll(r.path, k, v)
+			}
+			r.call(t, app, w, w.Carl, r.url(w, "acme")).AssertNotFound()
+			if hasOrgIDs(r.path) {
+				r.call(t, app, w, w.Carl, r.url(w, "globex")).AssertNotFound()
+			}
+			if r.denied != nil {
+				r.call(t, app, w, r.denied(w), r.url(w, "acme")).AssertStatus(r.deny)
+			}
+			if r.allowed != nil {
+				res := r.call(t, app, w, r.allowed(w), r.url(w, "acme")).AssertStatus(r.allow)
+				if r.method != "GET" {
+					res.AssertNoValidationErrors() // a failed form answers 303 too
+				}
+			}
+		})
+	}
+	app := anetostest.New(t, setup)
+	for _, r := range app.Router().Routes() {
+		if strings.HasSuffix(r.File, file) && !covered[r.Name] {
+			t.Errorf("route %s %s (%s) of %s isn't tested", r.Method, r.Pattern, r.Name, file)
+		}
+	}
+}
+
+// hasOrgIDs reports whether a route's path has an id in it: a segment of
+// digits, or of a kind and digits (user:3).
+func hasOrgIDs(path string) bool {
+	for seg := range strings.SplitSeq(path, "/") {
+		_, id, _ := strings.Cut(seg, ":")
+		if id == "" {
+			id = seg
+		}
+		if id != "" && strings.Trim(id, "0123456789") == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// withoutPermission takes perm off the app's roles named roles while the
+// test runs (the app boots with access.Roles): for the tests of what a
+// role without a permission sees.
+func withoutPermission(t *testing.T, perm rbac.Permission, roles ...string) {
+	t.Helper()
+	saved := access.Roles
+	t.Cleanup(func() { access.Roles = saved })
+	access.Roles = slices.Clone(saved)
+	for i, r := range access.Roles {
+		if slices.Contains(roles, r.Name) {
+			access.Roles[i].Permissions = slices.DeleteFunc(slices.Clone(r.Permissions), func(p rbac.Permission) bool { return p == perm })
+		}
+	}
+}

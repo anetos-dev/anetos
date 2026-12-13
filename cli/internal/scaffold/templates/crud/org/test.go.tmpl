@@ -1,0 +1,382 @@
+package main
+[[- $o := .Org]]
+
+import (
+	"net/http"
+	"net/url"
+[[- if $o.Child]]
+	"strings"
+[[- end]]
+	"testing"
+
+	"anetos.dev/anetos/anetostest"
+[[- if $o.Resource]]
+	"anetos.dev/anetos/auth/rbac"
+[[- end]]
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
+
+[[- if not $o.Shared]]
+	"[[.Module]]/app/access"
+[[- end]]
+	"[[.Module]]/app/models"
+)
+
+// The [[.PluralW]]' tests (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]), in orgs_test.go's
+// world: Ada owns Acme, Fay is an admin there, Dan a member, Eve on its
+// Design team with no role on the org, and Carl owns Globex.
+
+// [[.Helper]]Form is a valid [[.Words]] form.
+func [[.Helper]]Form() url.Values {
+	return url.Values{
+[[- range .Fields]]
+		"[[.Name]]": {[[.Sample]]},
+[[- end]]
+	}
+}
+
+// [[.Helper]]OtherForm is another valid [[.Words]] form, for a second row.
+func [[.Helper]]OtherForm() url.Values {
+	return url.Values{
+[[- range .Fields]]
+		"[[.Name]]": {[[.OtherSample]]},
+[[- end]]
+	}
+}
+
+// last[[.Model]] is Acme's newest [[.Words]], as its owner sees it.
+func last[[.Model]](t *testing.T, app *anetostest.App, w *orgsWorld) models.[[.Model]] {
+	t.Helper()
+	row, err := db.Query[models.[[.Model]]](orgs.As(app.Context(), w.Acme, w.Ada.AuthID())).OrderBy(models.[[.Model]]Cols.ID.Desc()).First()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row
+}
+[[- if $o.Resource]]
+
+// new[[.Plural]]World is the world with a [[.Words]] of Acme's, created by Fay, an
+// admin (and so its manager), who gave Dan its viewer role.
+func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.Model]]) {
+	t.Helper()
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay).PostForm("/orgs/acme/[[.Path]]", [[.Helper]]Form()).AssertNoValidationErrors()
+	row := last[[.Model]](t, app, w)
+	path := "/orgs/acme/[[.Path]]/" + orgID(row.ID)
+	app.PostForm(path+"/people", url.Values{"who": {"user:" + w.Dan.AuthID()}, "role": {access.[[$o.RViewer]]}}).AssertRedirect(path)
+	return app, w, row
+}
+
+// Test[[.Plural]] checks who creates, sees and changes [[.PluralW]], their people,
+// invitations and tokens, and that deleting one takes its roles with it.
+func Test[[.Plural]](t *testing.T) {
+	app, w := newOrgsWorld(t)
+	list := "/orgs/acme/[[.Path]]"
+	// Creating one takes [[.Table]].create: the org's owners and admins hold it.
+	actAs(t, app, w.Dan).Get(list + "/new").AssertStatus(http.StatusForbidden)
+	app.PostForm(list, [[.Helper]]Form()).AssertStatus(http.StatusForbidden)
+[[- if .Required]]
+	actAs(t, app, w.Fay).PostForm(list, url.Values{}).AssertValidationErrors([[.Required]])
+[[- end]]
+	actAs(t, app, w.Fay).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])
+	row := last[[.Model]](t, app, w)
+	path := list + "/" + orgID(row.ID)
+	acme := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
+	if grants, err := rbac.Assignments(acme, row.Scope()); err != nil || len(grants) != 1 || grants[0].UserID != w.Fay.AuthID() || grants[0].Role != access.[[$o.RManager]] {
+		t.Fatalf("its roles: %v, %v (its creator, its manager)", grants, err)
+	}
+[[- if $o.Open]]
+	// Every member sees it (an open resource); changing it takes a role.
+	actAs(t, app, w.Dan).Get(list).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
+	app.Get(path).AssertOK()
+	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
+[[- else]]
+	// Dan, a member with no role on it, doesn't see it.
+	actAs(t, app, w.Dan).Get(list).AssertOK().AssertSee("No [[.PluralW]] yet.")
+	app.Get(path).AssertNotFound()
+[[- end]]
+	// Another org's owner finds it nowhere.
+	actAs(t, app, w.Carl).Get(path).AssertNotFound()
+	app.Get("/orgs/globex/[[.Path]]/" + orgID(row.ID)).AssertNotFound()
+
+	// Fay, its manager, makes Dan an editor, and the Design team (Eve)
+	// viewers.
+	actAs(t, app, w.Fay).PostForm(path+"/people", url.Values{"who": {"user:" + w.Dan.AuthID()}, "role": {access.[[$o.REditor]]}}).AssertRedirect(path)
+	app.PostForm(path+"/people", url.Values{"who": {"team:" + orgID(w.Design.ID)}, "role": {access.[[$o.RViewer]]}}).AssertRedirect(path)
+	app.Get(path).AssertOK().AssertSee("Dan", "the Design team", "[[$o.TEditor]]")
+	actAs(t, app, w.Dan).Get(path).AssertOK()
+	app.Get(path + "/edit").AssertOK()
+	app.PutForm(path, [[.Helper]]Form()).AssertRedirect(path)
+	app.DeleteForm(path, nil).AssertStatus(http.StatusForbidden)
+	app.PostForm(path+"/people", url.Values{"who": {"user:" + w.Eve.AuthID()}, "role": {access.[[$o.RViewer]]}}).AssertStatus(http.StatusForbidden)
+	actAs(t, app, w.Eve).Get(path).AssertOK()
+	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
+	// A role goes to the org's members only; taking Dan's away[[if not $o.Open]] hides it
+	// from him again[[else]] leaves him a member who sees it[[end]].
+	actAs(t, app, w.Fay).PostForm(path+"/people", url.Values{"who": {"user:" + w.Carl.AuthID()}, "role": {access.[[$o.RViewer]]}}).AssertValidationErrors("who")
+	app.PostForm(path+"/people/remove", url.Values{"who": {"user:" + w.Dan.AuthID()}}).AssertRedirect(path)
+[[- if $o.Open]]
+	actAs(t, app, w.Dan).Get(path + "/edit").AssertStatus(http.StatusForbidden)
+[[- else]]
+	actAs(t, app, w.Dan).Get(path).AssertNotFound()
+[[- end]]
+
+	// An invitation to it: the invitee joins the org with the role on it
+	// only. A token limited to it, shown once.
+	actAs(t, app, w.Fay).PostForm(path+"/invitations", url.Values{"email": {"guest@example.com"}, "role": {access.[[$o.RViewer]]}}).AssertRedirect(path)
+	invs, err := orgs.Invitations(acme, w.Acme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invited := false
+	for _, inv := range invs {
+		invited = invited || inv.Email == "guest@example.com" && inv.Scope == string(row.Scope())
+	}
+	if !invited {
+		t.Errorf("no invitation to the [[.Words]]: %+v", invs)
+	}
+	app.PostForm(path+"/tokens", url.Values{"name": {"CI"}}).AssertRedirect(path).AssertSessionHas("token")
+
+	// Deleting it takes its roles, tokens and invitations with it.
+	app.DeleteForm(path, nil).AssertRedirect(list)
+	app.Get(path).AssertNotFound()
+	if grants, err := rbac.Assignments(acme, row.Scope()); err != nil || len(grants) != 0 {
+		t.Errorf("its roles after deleting it: %v, %v", grants, err)
+	}
+}
+
+// Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Dan, a
+// viewer of the [[.Words]], gets a 403 where he lacks the permission, and Fay,
+// an admin, gets through. It fails for a route it doesn't call.
+func Test[[.Model]]Routes(t *testing.T) {
+	path := "/orgs/{org}/[[.Path]]/{id}"
+	form := [[.Helper]]Form()
+	routes := []orgRoute{
+		{name: "[[.Path]].index", method: "GET", path: "/orgs/{org}/[[.Path]]", allowed: dan, allow: 200},
+		{name: "[[.Path]].new", method: "GET", path: "/orgs/{org}/[[.Path]]/new", denied: dan, deny: 403, allowed: fay, allow: 200},
+		{name: "[[.Path]].create", method: "POST", path: "/orgs/{org}/[[.Path]]", form: [[.Helper]]OtherForm(), denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].show", method: "GET", path: path, allowed: dan, allow: 200},
+		{name: "[[.Path]].edit", method: "GET", path: path + "/edit", denied: dan, deny: 403, allowed: fay, allow: 200},
+		{name: "[[.Path]].update", method: "PUT", path: path, form: form, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].people.give", method: "POST", path: path + "/people", form: url.Values{"who": {"user:{dan}"}, "role": {access.[[$o.REditor]]}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].people.remove", method: "POST", path: path + "/people/remove", form: url.Values{"who": {"user:{dan}"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].invite", method: "POST", path: path + "/invitations", form: url.Values{"email": {"guest@example.com"}, "role": {access.[[$o.RViewer]]}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].tokens.create", method: "POST", path: path + "/tokens", form: url.Values{"name": {"CI"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].delete", method: "DELETE", path: path, denied: dan, deny: 403, allowed: fay, allow: 303},
+	}
+	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
+		app, w, row := new[[.Plural]]World(t)
+		return app, w, map[string]string{"{id}": orgID(row.ID)}
+	})
+}
+[[- else if $o.Child]]
+
+// [[.Helper]]ListPath is the path of parent's [[.PluralW]]' list, with {org} for
+// the org's slug.
+func [[.Helper]]ListPath(t *testing.T, app *anetostest.App, w *orgsWorld, parent models.[[$o.Parent.Model]]) string {
+	t.Helper()
+[[- if $o.TestUpLines]]
+	ctx := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
+[[- range $o.TestUpLines]]
+	[[.]]
+[[- end]]
+[[- else]]
+	_, _ = app, w
+[[- end]]
+	return [[$o.TestListPath]]
+}
+
+// [[.Helper]]Paths are the paths of row's [[$o.Parent.Words]]'s [[.PluralW]] (its list[[if $o.Inline]], where
+// they are added[[end]]) and of row's own pages, with {org}.
+func [[.Helper]]Paths(t *testing.T, app *anetostest.App, w *orgsWorld, row models.[[.Model]]) (list, own string) {
+	t.Helper()
+	parent, err := db.Find[models.[[$o.Parent.Model]]](orgs.As(app.Context(), w.Acme, w.Ada.AuthID()), row.[[$o.ParentLink]])
+	if err != nil {
+		t.Fatal(err)
+	}
+	list = [[.Helper]]ListPath(t, app, w, parent)
+[[- if $o.Full]]
+	return list, list + "/" + orgID(row.ID)
+[[- else]]
+	return list, "/orgs/{org}/[[.Path]]/" + orgID(row.ID)
+[[- end]]
+}
+
+// new[[.Plural]]World is new[[$o.Parent.Plural]]World's, with [[.AWords]] of its [[$o.Parent.Words]], added
+// by Fay (an admin). Dan, a viewer of the [[$o.Res.Words]], sees it.
+func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.Model]]) {
+	t.Helper()
+	app, w, parent := new[[$o.Parent.Plural]]World(t)
+	list := strings.ReplaceAll([[.Helper]]ListPath(t, app, w, parent), "{org}", "acme")
+	actAs(t, app, w.Fay).PostForm(list, [[.Helper]]Form()).AssertNoValidationErrors()
+	return app, w, last[[.Model]](t, app, w)
+}
+
+// Test[[.Plural]] checks who sees and changes the [[.PluralW]]: those who see their
+// [[$o.Res.Words]], with the [[.PluralW]]' permissions on it, and no one in another org.
+func Test[[.Plural]](t *testing.T) {
+	app, w, row := new[[.Plural]]World(t)
+	list, own := [[.Helper]]Paths(t, app, w, row)
+	acme := func(p string) string { return strings.ReplaceAll(p, "{org}", "acme") }
+[[- if .Required]]
+	actAs(t, app, w.Fay).PostForm(acme(list), url.Values{}).AssertValidationErrors([[.Required]])
+[[- end]]
+[[- if $o.Inline]]
+	// Dan, a viewer of the [[$o.Res.Words]], sees them on the [[$o.Parent.Words]]'s page, and changes none.
+	actAs(t, app, w.Dan).Get("/orgs/acme/[[$o.Parent.Path]]/" + orgID(row.[[$o.ParentLink]])).AssertOK().AssertSee("[[.TitleW]]"[[with .SeeSample]], [[.]][[end]]).AssertDontSee("No [[.PluralW]] yet.")
+[[- else]]
+	// Dan, a viewer of the [[$o.Res.Words]], sees them, and changes none.
+	actAs(t, app, w.Dan).Get(acme(list)).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
+	app.Get(acme(own)).AssertOK()
+[[- end]]
+	actAs(t, app, w.Dan).Get(acme(own) + "/edit").AssertStatus(http.StatusForbidden)
+	app.PostForm(acme(list), [[.Helper]]OtherForm()).AssertStatus(http.StatusForbidden)
+	app.DeleteForm(acme(own), nil).AssertStatus(http.StatusForbidden)
+[[- if not $o.Open]]
+	// Eve, with no role on the [[$o.Res.Words]], sees none of them.
+	actAs(t, app, w.Eve).Get(acme(own) + "/edit").AssertNotFound()
+[[- if not $o.Inline]]
+	app.Get(acme(list)).AssertNotFound()
+[[- end]]
+[[- end]]
+[[- if $o.Full]]
+	// Its URL with another [[range $i, $a := $o.TestSwaps]][[if $i]] or [[end]][[$a.Words]][[end]] in it finds nothing:
+	// each id is found in the one before it.
+	ctx := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
+[[- range $o.TestLoads]]
+	[[.]]
+[[- end]]
+	actAs(t, app, w.Fay)
+[[- range $o.TestSwaps]]
+	{
+[[- if .Prev]]
+		app.PostForm(acme([[.Helper]]ListPath(t, app, w, [[.Prev]])), [[.Helper]]OtherForm()).AssertNoValidationErrors()
+[[- else]]
+		app.PostForm("/orgs/acme/[[.Path]]", [[.Helper]]OtherForm()).AssertNoValidationErrors()
+[[- end]]
+		sibling := last[[.Model]](t, app, w)
+		wrong := strings.Replace(own, "/[[.Path]]/"+orgID([[.Var]].ID)+"/", "/[[.Path]]/"+orgID(sibling.ID)+"/", 1)
+		app.Get(acme(wrong) + "/edit").AssertNotFound()
+	}
+[[- end]]
+[[- end]]
+	// Another org's owner finds them nowhere.
+	actAs(t, app, w.Carl).Get(acme(own) + "/edit").AssertNotFound()
+	app.Get(strings.ReplaceAll(own, "{org}", "globex") + "/edit").AssertNotFound()
+	// Fay changes and deletes it.
+	actAs(t, app, w.Fay).PutForm(acme(own), [[.Helper]]Form()).AssertNoValidationErrors()
+	app.DeleteForm(acme(own), nil).AssertStatus(http.StatusSeeOther)
+	app.Get(acme(own) + "/edit").AssertNotFound()
+}
+
+// Test[[.Plural]]WithoutView checks that, without [[.Table]].view, a viewer of the
+// [[$o.Res.Words]] sees none of the [[.PluralW]].
+func Test[[.Plural]]WithoutView(t *testing.T) {
+		withoutPermission(t, access.[[$o.PView]], access.[[$o.Res.Model]]Viewer[[if $o.Open]], access.Member[[end]])
+		app, w, row := new[[.Plural]]World(t)
+		list, own := [[.Helper]]Paths(t, app, w, row)
+[[- if $o.Inline]]
+		actAs(t, app, w.Dan).Get("/orgs/acme/[[$o.Parent.Path]]/" + orgID(row.[[$o.ParentLink]])).AssertOK().AssertDontSee("[[.TitleW]]")
+		_, _ = list, own
+[[- else]]
+		actAs(t, app, w.Dan).Get(strings.ReplaceAll(list, "{org}", "acme")).AssertStatus(http.StatusForbidden)
+		app.Get(strings.ReplaceAll(own, "{org}", "acme")).AssertStatus(http.StatusForbidden)
+[[- end]]
+}
+[[- if and (not $o.ParentIsRes) (not $o.Inline)]]
+
+// Test[[.Plural]]WithoutParentView checks that, without its [[$o.Parent.Words]]'s view
+// permission, a viewer of the [[$o.Res.Words]] sees none of the [[.PluralW]].
+func Test[[.Plural]]WithoutParentView(t *testing.T) {
+		withoutPermission(t, access.View[[$o.Parent.Plural]], access.[[$o.Res.Model]]Viewer[[if $o.Open]], access.Member[[end]])
+		app, w, row := new[[.Plural]]World(t)
+		list, own := [[.Helper]]Paths(t, app, w, row)
+		actAs(t, app, w.Dan).Get(strings.ReplaceAll(list, "{org}", "acme")).AssertStatus(http.StatusForbidden)
+		app.Get(strings.ReplaceAll(own, "{org}", "acme")).AssertStatus(http.StatusForbidden)
+}
+[[- end]]
+
+// Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Dan, a
+// viewer of the [[$o.Res.Words]], gets a 403 where he lacks the permission, and Fay,
+// an admin, gets through. It fails for a route it doesn't call.
+func Test[[.Model]]Routes(t *testing.T) {
+	list, own := "{list}", "{own}"
+	form := [[.Helper]]Form()
+	routes := []orgRoute{
+[[- if not $o.Inline]]
+		{name: "[[.Path]].index", method: "GET", path: list, allowed: dan, allow: 200},
+		{name: "[[.Path]].new", method: "GET", path: list + "/new", denied: dan, deny: 403, allowed: fay, allow: 200},
+[[- end]]
+		{name: "[[.Path]].create", method: "POST", path: list, form: [[.Helper]]OtherForm(), denied: dan, deny: 403, allowed: fay, allow: 303},
+[[- if not $o.Inline]]
+		{name: "[[.Path]].show", method: "GET", path: own, allowed: dan, allow: 200},
+[[- end]]
+		{name: "[[.Path]].edit", method: "GET", path: own + "/edit", denied: dan, deny: 403, allowed: fay, allow: 200},
+		{name: "[[.Path]].update", method: "PUT", path: own, form: form, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].delete", method: "DELETE", path: own, denied: dan, deny: 403, allowed: fay, allow: 303},
+	}
+	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
+		app, w, row := new[[.Plural]]World(t)
+		list, own := [[.Helper]]Paths(t, app, w, row)
+		return app, w, map[string]string{"{list}": list, "{own}": own}
+	})
+}
+[[- else]]
+
+// new[[.Plural]]World is the world with [[.AWords]] of Acme's, created by Fay, an
+// admin.
+func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.Model]]) {
+	t.Helper()
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Fay).PostForm("/orgs/acme/[[.Path]]", [[.Helper]]Form()).AssertNoValidationErrors()
+	return app, w, last[[.Model]](t, app, w)
+}
+
+// Test[[.Plural]] checks that every member sees the org's [[.PluralW]], that members
+// change them ([[.Table]].manage) and that another org's owner finds none.
+func Test[[.Plural]](t *testing.T) {
+	app, w := newOrgsWorld(t)
+	list := "/orgs/acme/[[.Path]]"
+[[- if .Required]]
+	actAs(t, app, w.Dan).PostForm(list, url.Values{}).AssertValidationErrors([[.Required]])
+[[- end]]
+	actAs(t, app, w.Dan).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])
+	row := last[[.Model]](t, app, w)
+	path := list + "/" + orgID(row.ID)
+	// Eve, on a team with no role on the org, sees it and changes nothing.
+	actAs(t, app, w.Eve).Get(list).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
+	app.Get(path).AssertOK()
+	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
+	app.DeleteForm(path, nil).AssertStatus(http.StatusForbidden)
+	actAs(t, app, w.Carl).Get(path).AssertNotFound()
+	app.Get("/orgs/globex/[[.Path]]/" + orgID(row.ID)).AssertNotFound()
+	actAs(t, app, w.Dan).PutForm(path, [[.Helper]]Form()).AssertRedirect(path)
+	app.DeleteForm(path, nil).AssertRedirect(list)
+	app.Get(path).AssertNotFound()
+}
+
+// Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Eve, on a
+// team with no role on the org, gets a 403 where she would change
+// something, and Dan, a member, gets through. It fails for a route it
+// doesn't call.
+func Test[[.Model]]Routes(t *testing.T) {
+	path := "/orgs/{org}/[[.Path]]/{id}"
+	form := [[.Helper]]Form()
+	routes := []orgRoute{
+		{name: "[[.Path]].index", method: "GET", path: "/orgs/{org}/[[.Path]]", allowed: eve, allow: 200},
+		{name: "[[.Path]].new", method: "GET", path: "/orgs/{org}/[[.Path]]/new", denied: eve, deny: 403, allowed: dan, allow: 200},
+		{name: "[[.Path]].create", method: "POST", path: "/orgs/{org}/[[.Path]]", form: [[.Helper]]OtherForm(), denied: eve, deny: 403, allowed: dan, allow: 303},
+		{name: "[[.Path]].show", method: "GET", path: path, allowed: eve, allow: 200},
+		{name: "[[.Path]].edit", method: "GET", path: path + "/edit", denied: eve, deny: 403, allowed: dan, allow: 200},
+		{name: "[[.Path]].update", method: "PUT", path: path, form: form, denied: eve, deny: 403, allowed: dan, allow: 303},
+		{name: "[[.Path]].delete", method: "DELETE", path: path, denied: eve, deny: 403, allowed: dan, allow: 303},
+	}
+	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
+		app, w, row := new[[.Plural]]World(t)
+		return app, w, map[string]string{"{id}": orgID(row.ID)}
+	})
+}
+[[- end]]

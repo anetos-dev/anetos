@@ -34,6 +34,22 @@ All notable changes to this project are documented here. The format follows
   `make:auth` is from before v0.9, `make:orgs` writes the file and prints
   where to call the hooks (and the home URL's redirects in
   `auth_test.go`); until those edits, `orgs_flows_test.go` fails.
+- `anetos make:crud --org` and `--parent` (GEN1b): an org's data
+  generated in a web or API project with `make:orgs`. `--org` makes a
+  resource with three roles of its own (`<kind>-manager`, `-editor`,
+  `-viewer`, in `app/access/<table>.go`), created by the org's owners
+  and admins (the creator becomes its manager), whose page or endpoints
+  give and take its roles to members and teams, invite by email to the
+  one row and create API tokens limited to it; `--org=open` a resource
+  every member sees; `--org=shared` the org's data, changed with
+  `<table>.manage`, which the member role holds. `--parent=<Model>` makes
+  a child at any depth, with its own permissions given to its resource's
+  roles and its rows deleted with their parent's; `--nesting=shallow`
+  (the default), `full` or `inline` places its pages. Each kind's test
+  calls every route of its routes file across orgs and permissions
+  (failing for one it doesn't call), then who sees and changes what. In
+  an API project, the resources' routes take tokens limited to them.
+  Guide "Generate an org's data".
 
 ### Changed
 - `plugins/postmark` works with Anetos v0.9 too (`Requires`:

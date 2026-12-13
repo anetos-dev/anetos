@@ -1,0 +1,608 @@
+package handlers
+[[- $o := .Org]]
+
+import (
+[[- if not $o.Shared]]
+	"context"
+[[- end]]
+[[- if not $o.Child]]
+	"net/http"
+[[- end]]
+[[if .HasDate]]
+	"anetos.dev/anetos"
+[[- end]]
+[[- if $o.Resource]]
+	"anetos.dev/anetos/auth"
+[[- end]]
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/i18n"
+[[- if $o.Resource]]
+	"anetos.dev/anetos/orgs"
+[[- end]]
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+	"[[.Module]]/views"
+)
+[[if $o.Resource]]
+// [[.Plural]] serves an org's [[.PluralW]] (anetos make:crud --org[[if $o.Open]]=open[[end]]): the list, [[.A]]
+// [[.Words]]'s page with who has a role on it, and the forms to create, edit and
+// delete one, give its roles, invite to it and create API tokens limited
+// to it. Package orgs filters every query: a user finds only the org's
+// [[.PluralW]][[if not $o.Open]] they may view; any other is "not found"[[else]], every one of them (an open resource); changing one takes a role on it[[end]]. Yours to change;
+// routes/[[.Table]].go routes them, from routes/orgs.go's org group.
+type [[.Plural]] struct {
+	Auth *auth.Auth[*models.User]
+}
+[[- else if $o.Child]]
+// [[.Plural]] serves the [[.PluralW]] of [[$o.Parent.AWords]] (anetos make:crud --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[else if $o.Inline]] --nesting=inline[[end]]):
+[[- if $o.Inline]]
+// they are listed and added on the [[$o.Parent.Words]]'s page, each with an edit page.
+[[- else if $o.Full]]
+// every page is under the [[.Words]]'s chain ([[$o.OwnPath]]).
+[[- else]]
+// they are listed and added under the [[$o.Parent.Words]] ([[$o.ListPath]]), each with
+// its own pages ([[$o.OwnPath]]/{id}).
+[[- end]]
+// Package orgs filters every query: a user finds the [[.PluralW]] of the
+// [[$o.Res.PluralW]] they see, and the [[.PluralW]]' permissions (app/access/[[.Table]].go), checked on
+// their [[$o.Res.Words]], narrow that. Yours to change; routes/[[.Table]].go routes them.
+type [[.Plural]] struct{}
+[[- else]]
+// [[.Plural]] serves an org's [[.PluralW]] (anetos make:crud --org=shared): data of the
+// whole org, which every member sees; creating, changing and deleting one
+// takes access.[[$o.PManage]]. Package orgs filters every query by the org.
+// Yours to change; routes/[[.Table]].go routes them.
+type [[.Plural]] struct{}
+[[- end]]
+[[if $o.Child]]
+// [[$o.ParentsOf]] finds the [[if $o.Full]][[.Words]]'s chain in its URL, each in the one before it[[else]][[$o.Parent.Words]] of [[.AWords]]'s list[[end]],
+// among those the user sees: any other is not found (404). A parent that is
+// a child takes its own view permission too (403 without).
+func [[$o.ParentsOf]](ctx context.Context, [[$o.LoaderParams]]) (views.[[$o.Parents]], error) {
+	var p views.[[$o.Parents]]
+	var err error
+[[- range $i, $a := $o.Chain]]
+[[- if eq $i 0]]
+	if p.[[$a.Model]], err = db.Find[models.[[$a.Model]]](ctx, [[$a.Var]]); err != nil {
+		return p, err
+	}
+[[- else]]
+	if p.[[$a.Model]], err = db.Query[models.[[$a.Model]]](ctx).Where(models.[[$a.Model]]Cols.ID.Eq([[$a.Var]]), models.[[$a.Model]]Cols.[[$a.Link]].Eq(p.[[$a.Prev]].ID)).First(); err != nil {
+		return p, err
+	}
+[[- end]]
+[[- if $a.ResGo]]
+	if err := rbac.AuthorizeIn(ctx, p.[[$a.Model]].Scope(), access.View[[$a.Plural]]); err != nil {
+		return p, err // a child's own view permission keeps its children out of sight too
+	}
+[[- end]]
+[[- end]]
+	return p, nil
+}
+[[- end]]
+[[if not $o.Inline]]
+// [[.Model]]List is the input of the list: [[if $o.Child]]its parents in the path, and [[end]]the page
+// number, from ?page=.
+type [[.Model]]List struct {
+[[- range $o.Chain]]
+	[[.Model]]ID int64 `path:"[[.Param]]"`
+[[- end]]
+	Page int `query:"page"`
+}
+[[- end]]
+[[if $o.Child]]
+// [[.Model]]Path is [[.AWords]]'s URL: [[if $o.Full]]its parents and [[end]]its {id}[[if not $o.Full]]; New's,
+// its parent's[[end]].
+type [[.Model]]Path struct {
+[[- range $o.Chain]]
+	[[.Model]]ID int64 `path:"[[.Param]]"`
+[[- end]]
+	ID int64 `path:"id"`
+}
+[[- else]]
+// [[.Model]]ID reads {id} from the path.
+type [[.Model]]ID struct {
+	ID int64 `path:"id"`
+}
+[[- end]]
+
+// [[.Model]]Input is the [[.Words]] form. Its validate tags are checked before
+// the handler runs: an invalid form goes back with its errors and what
+// was typed.
+type [[.Model]]Input struct {
+[[- range $o.Chain]]
+	[[.Model]]ID int64 `path:"[[.Param]]"`[[if not $o.Full]] // when creating[[end]]
+[[- end]]
+	ID int64 `path:"id"` // when editing
+[[- range .Fields]]
+	[[.Go]] [[.GoType]] `json:"[[.Name]]" label:"[[$.Key]].labels.[[.Name]]"[[with .Rules $.Table]] validate:"[[.]]"[[end]]`
+[[- end]]
+}
+
+// fill copies the form to the row.
+func (in [[.Model]]Input) fill(row *models.[[.Model]]) {
+[[- range .Fields]]
+	row.[[.Go]] = in.[[.Go]]
+[[- end]]
+}
+[[- if $o.Resource]]
+
+// [[.Helper]]For returns the org's [[.Words]] with the id[[if not $o.Open]], if the user may view it,[[end]] and checks that
+// they may do perm on it: found first (another org's[[if not $o.Open]], or one they can't
+// see,[[end]] is a 404), then checked (403).
+func [[.Helper]]For(c *web.Ctx, id int64, perm rbac.Permission) (models.[[.Model]], error) {
+	row, err := db.Find[models.[[.Model]]](c, id)
+	if err != nil {
+		return row, err
+	}
+	return row, rbac.AuthorizeIn(c, row.Scope(), perm)
+}
+
+// Index lists the [[.PluralW]] the user [[if $o.Open]]sees (every one: an open resource)[[else]]may view[[end]], newest first,
+// 20 a page: the query names no org and no grant, package orgs adds both.
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
+	page, err := db.Query[models.[[.Model]]](c).OrderBy(models.[[.Model]]Cols.ID.Desc()).Paginate(in.Page, 20)
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Plural]]Page(page)), nil
+}
+
+// New shows the form for a new [[.Words]].
+func ([[.Plural]]) New(c *web.Ctx) error {
+	org, err := currentOrg(c)
+	if err != nil {
+		return err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PCreate]]); err != nil {
+		return err
+	}
+	return c.Render(http.StatusOK, views.[[.Model]]Form(models.[[.Model]]{}))
+}
+
+// Create saves a new [[.Words]] in the org (package db fills org_id) and
+// makes its creator its manager, in one transaction.
+func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) (web.Responder, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PCreate]]); err != nil {
+		return nil, err
+	}
+	me, err := auth.CurrentID(c)
+	if err != nil {
+		return nil, err
+	}
+	var row models.[[.Model]]
+	in.fill(&row)
+	err = db.Tx(c, func(ctx context.Context) error {
+		if err := db.Create(ctx, &row); err != nil {
+			return err
+		}
+		return orgs.Assign(ctx, org, me, row.Scope(), access.[[$o.RManager]])
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].created"))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// Show shows [[.AWords]] with who has a role on it. [[if $o.Open]]Another org's[[else]]A [[.Words]] of another org,
+// or one the user may not view,[[end]] is a 404.
+func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	people, err := resourcePeople(c, row.Scope())
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Page(row, people)), nil
+}
+
+// Edit shows the form to edit [[.AWords]].
+func ([[.Plural]]) Edit(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PEdit]])
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Form(row)), nil
+}
+
+// Update saves the changes to [[.AWords]].
+func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) (web.Responder, error) {
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PEdit]])
+	if err != nil {
+		return nil, err
+	}
+	in.fill(&row)
+	if err := db.Update(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].updated"))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// Delete deletes [[.AWords]], its children (their foreign keys cascade), and
+// every role given on it, the API tokens limited to it and the
+// invitations to it (orgs.RemoveResource), in one transaction.
+func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PDelete]])
+	if err != nil {
+		return nil, err
+	}
+	err = db.Tx(c, func(ctx context.Context) error {
+		if err := db.Delete(ctx, &row); err != nil {
+			return err
+		}
+		return orgs.RemoveResource(ctx, org, row.Scope())
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].deleted"))
+	return web.RedirectRoute("[[.Path]].index"), nil
+}
+
+// [[.Model]]Give gives a member or a team a role on [[.AWords]]: Who is
+// "user:<id>" or "team:<id>".
+type [[.Model]]Give struct {
+	ID   int64  `path:"id"`
+	Who  string `json:"who" label:"org_resources.labels.who" validate:"required|max:40"`
+	Role string `json:"role" label:"org_resources.labels.role" validate:"required|in:[[$o.NManager]],[[$o.NEditor]],[[$o.NViewer]]"`
+}
+
+// Give gives a member, or a team, a role on [[.AWords]], replacing the one
+// they had there. Its managers give members roles; giving a team one
+// takes managing the org's teams too. No one gives a role they couldn't
+// have (rbac.AuthorizeRole).
+func ([[.Plural]]) Give(c *web.Ctx, in [[.Model]]Give) (web.Responder, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PPeople]])
+	if err != nil {
+		return nil, err
+	}
+	if err := rbac.AuthorizeRole(c, row.Scope(), in.Role); err != nil {
+		return nil, err
+	}
+	if err := setResourceRole(c, org, row.Scope(), in.Who, in.Role); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "org_resources.status.given"))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// [[.Model]]Who names a member or a team of [[.AWords]]'s people.
+type [[.Model]]Who struct {
+	ID  int64  `path:"id"`
+	Who string `json:"who" label:"org_resources.labels.who" validate:"required|max:40"`
+}
+
+// TakeAway takes the role of a member or a team on [[.AWords]] away.
+func ([[.Plural]]) TakeAway(c *web.Ctx, in [[.Model]]Who) (web.Responder, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PPeople]])
+	if err != nil {
+		return nil, err
+	}
+	if err := setResourceRole(c, org, row.Scope(), in.Who, ""); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "org_resources.status.removed"))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// [[.Model]]Invite invites someone to [[.AWords]] with a role.
+type [[.Model]]Invite struct {
+	ID    int64  `path:"id"`
+	Email string `json:"email" label:"orgs.labels.email" validate:"required|email|max:255"`
+	Role  string `json:"role" label:"org_resources.labels.role" validate:"required|in:[[$o.NManager]],[[$o.NEditor]],[[$o.NViewer]]"`
+}
+
+// Invite invites someone to [[.AWords]]: they join the org with the role on
+// it only. orgs.Invite checks that the user may invite there (the manager
+// holds orgs.InviteMembers on it) and give the role.
+func ([[.Plural]]) Invite(c *web.Ctx, in [[.Model]]Invite) (web.Responder, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	target := orgs.Target{Scope: row.Scope(), Roles: []string{in.Role}}
+	if _, err := orgs.Invite(c, org, in.Email, target); err != nil {
+		return nil, orgFormError(c, err)
+	}
+	c.Session().Flash("status", i18n.T(c, "orgs.status.invited", "email", in.Email))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// [[.Model]]Token names a new API token limited to [[.AWords]].
+type [[.Model]]Token struct {
+	ID   int64  `path:"id"`
+	Name string `json:"name" label:"org_resources.labels.token" validate:"required|max:100"`
+}
+
+// CreateToken issues the user an API token limited to [[.AWords]] (its
+// route asks for the password first): it works only in the org's API
+// routes, and sees this [[.Words]] and its children there, with the user's
+// roles on it, never more. The page shows it once.
+func (h [[.Plural]]) CreateToken(c *web.Ctx, in [[.Model]]Token) (web.Responder, error) {
+	org, err := currentOrg(c)
+	if err != nil {
+		return nil, err
+	}
+	row, err := [[.Helper]]For(c, in.ID, access.[[$o.PEdit]])
+	if err != nil {
+		return nil, err
+	}
+	plain, err := resourceToken(c, h.Auth, org, row.Scope(), in.Name)
+	if err != nil {
+		return nil, err
+	}
+	c.Session().Flash("token", plain)
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+[[- else if $o.Child]]
+
+// [[.Helper]]For returns the [[.Words]] of the URL, if the user sees it, and
+// checks that they may do perm on it[[if $o.Full]] (on the chain of its URL, each in
+// the one before it)[[end]]: found first (one of another org, or that they can't
+// see, is a 404), then checked (403). It returns its parents too.
+func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models.[[.Model]], views.[[$o.Parents]], error) {
+[[- if $o.Full]]
+	p, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return models.[[.Model]]{}, p, err
+	}
+	row, err := db.Query[models.[[.Model]]](c).Where(models.[[.Model]]Cols.ID.Eq(in.ID), models.[[.Model]]Cols.[[$o.ParentLink]].Eq(p.[[$o.Parent.Model]].ID)).First()
+	if err != nil {
+		return row, p, err
+	}
+[[- else]]
+	var p views.[[$o.Parents]]
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return row, p, err
+	}
+	if p, err = [[$o.ParentsOf]](c, row.[[$o.ParentLink]]); err != nil {
+		return row, p, err
+	}
+[[- end]]
+	return row, p, rbac.AuthorizeIn(c, row.Scope(), perm)
+}
+
+// parents finds the parents in a new [[.Words]]'s URL, and checks that the
+// user may do perm on them.
+func (in [[.Model]]Input) parents(c *web.Ctx, perm rbac.Permission) (views.[[$o.Parents]], error) {
+	p, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return p, err
+	}
+	return p, rbac.AuthorizeIn(c, p.[[$o.Parent.Model]].Scope(), perm)
+}
+[[- if not $o.Inline]]
+
+// Index lists the [[$o.Parent.Words]]'s [[.PluralW]], newest first, 20 a page.
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
+	p, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, p.[[$o.Parent.Model]].Scope(), access.[[$o.PView]]); err != nil {
+		return nil, err
+	}
+	page, err := db.Query[models.[[.Model]]](c).Where(models.[[.Model]]Cols.[[$o.ParentLink]].Eq(p.[[$o.Parent.Model]].ID)).
+		OrderBy(models.[[.Model]]Cols.ID.Desc()).Paginate(in.Page, 20)
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Plural]]Page(p, page)), nil
+}
+
+// New shows the form for a new [[.Words]] of the [[$o.Parent.Words]].
+func ([[.Plural]]) New(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
+	p, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
+	if err != nil {
+		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, p.[[$o.Parent.Model]].Scope(), access.[[$o.PCreate]]); err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Form(p, models.[[.Model]]{})), nil
+}
+[[- end]]
+
+// Create saves a new [[.Words]] of the [[$o.Parent.Words]] (package db fills org_id; it
+// refuses one under [[$o.Parent.AWords]] the user can't see).
+func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) (web.Responder, error) {
+	p, err := in.parents(c, access.[[$o.PCreate]])
+	if err != nil {
+		return nil, err
+	}
+	var row models.[[.Model]]
+	in.fill(&row)
+[[- if $o.ParentIsRes]]
+	row.[[$o.ResGo]] = p.[[$o.Parent.Model]].ID
+[[- else]]
+	row.[[$o.ResGo]], row.[[$o.ParGo]] = p.[[$o.Parent.Model]].[[$o.Parent.ResGo]], p.[[$o.Parent.Model]].ID
+[[- end]]
+	if err := db.Create(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].created"))
+[[- if $o.Inline]]
+	return web.RedirectRoute("[[$o.Parent.Path]].show", [[$o.ParentArgs]]), nil
+[[- else]]
+	return web.RedirectRoute("[[.Path]].show", [[$o.OwnPre]]row.ID), nil
+[[- end]]
+}
+[[- if not $o.Inline]]
+
+// Show shows [[.AWords]].
+func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]Path) (web.Responder, error) {
+	row, p, err := [[.Helper]]For(c, in, access.[[$o.PView]])
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Page(p, row)), nil
+}
+[[- end]]
+
+// Edit shows the form to edit [[.AWords]].
+func ([[.Plural]]) Edit(c *web.Ctx, in [[.Model]]Path) (web.Responder, error) {
+	row, p, err := [[.Helper]]For(c, in, access.[[$o.PEdit]])
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Form(p, row)), nil
+}
+
+// Update saves the changes to [[.AWords]].
+func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) (web.Responder, error) {
+	row, [[if or $o.Inline $o.Full]]p[[else]]_[[end]], err := [[.Helper]]For(c, [[.Model]]Path{[[range $o.Chain]][[if $o.Full]][[.Model]]ID: in.[[.Model]]ID, [[end]][[end]]ID: in.ID}, access.[[$o.PEdit]])
+	if err != nil {
+		return nil, err
+	}
+	in.fill(&row)
+	if err := db.Update(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].updated"))
+[[- if $o.Inline]]
+	return web.RedirectRoute("[[$o.Parent.Path]].show", [[$o.ParentArgs]]), nil
+[[- else]]
+	return web.RedirectRoute("[[.Path]].show", [[$o.OwnPre]]row.ID), nil
+[[- end]]
+}
+
+// Delete deletes [[.AWords]], and its children (their foreign keys cascade).
+func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]Path) (web.Responder, error) {
+	row, p, err := [[.Helper]]For(c, in, access.[[$o.PDelete]])
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Delete(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].deleted"))
+[[- if $o.Inline]]
+	return web.RedirectRoute("[[$o.Parent.Path]].show", [[$o.ParentArgs]]), nil
+[[- else]]
+	return web.RedirectRoute("[[.Path]].index", [[$o.ListArgs]]), nil
+[[- end]]
+}
+[[- else]]
+
+// manage[[.Plural]] checks that the user may change the org's [[.PluralW]].
+func manage[[.Plural]](c *web.Ctx) error {
+	org, err := currentOrg(c)
+	if err != nil {
+		return err
+	}
+	return rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PManage]])
+}
+
+// Index lists the org's [[.PluralW]], newest first, 20 a page.
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
+	page, err := db.Query[models.[[.Model]]](c).OrderBy(models.[[.Model]]Cols.ID.Desc()).Paginate(in.Page, 20)
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Plural]]Page(page)), nil
+}
+
+// Show shows [[.AWords]]; another org's is a 404.
+func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Page(row)), nil
+}
+
+// New shows the form for a new [[.Words]].
+func ([[.Plural]]) New(c *web.Ctx) error {
+	if err := manage[[.Plural]](c); err != nil {
+		return err
+	}
+	return c.Render(http.StatusOK, views.[[.Model]]Form(models.[[.Model]]{}))
+}
+
+// Create saves a new [[.Words]] in the org (package db fills org_id).
+func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) (web.Responder, error) {
+	if err := manage[[.Plural]](c); err != nil {
+		return nil, err
+	}
+	var row models.[[.Model]]
+	in.fill(&row)
+	if err := db.Create(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].created"))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// Edit shows the form to edit [[.AWords]].
+func ([[.Plural]]) Edit(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := manage[[.Plural]](c); err != nil {
+		return nil, err
+	}
+	return web.Render(views.[[.Model]]Form(row)), nil
+}
+
+// Update saves the changes to [[.AWords]].
+func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) (web.Responder, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := manage[[.Plural]](c); err != nil {
+		return nil, err
+	}
+	in.fill(&row)
+	if err := db.Update(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].updated"))
+	return web.RedirectRoute("[[.Path]].show", row.ID), nil
+}
+
+// Delete deletes [[.AWords]].
+func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
+	row, err := db.Find[models.[[.Model]]](c, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := manage[[.Plural]](c); err != nil {
+		return nil, err
+	}
+	if err := db.Delete(c, &row); err != nil {
+		return nil, err
+	}
+	c.Session().Flash("status", i18n.T(c, "[[.Key]].deleted"))
+	return web.RedirectRoute("[[.Path]].index"), nil
+}
+[[- end]]
