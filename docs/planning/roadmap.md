@@ -834,7 +834,9 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 | GEN2a | Inertia stacks: React | `make:orgs` and org-owned `make:crud` in the react stack, with the Go they share (D515–D522) |
 | GEN2b | Inertia stacks: Vue | The same pages for Vue |
 | GEN2c | Inertia stacks: Svelte | The same pages for Svelte |
-| GEN3 | SPAs | The same for the three SPAs |
+| GEN3a | SPAs: React | The org pages in the React SPA, with the org API's `can` fields and what the SPAs share (D530–D537) |
+| GEN3b | SPAs: Vue | The same for the Vue SPA |
+| GEN3c | SPAs: Svelte | The same for the Svelte SPA |
 | AD3 | Admin | Orgs, members, teams, invitations and transfers in the admin |
 | E9 | Docs and exit check | A guide per stack, translations (bn, es, fr), the coding-agent skill and `AGENTS.md`; a docs-only reader per stack and database, an audit |
 | R9 | Release | v0.9.0 |
@@ -861,6 +863,8 @@ was the GCS driver and AD2 the admin dashboard.
 | GEN2a | ✅ Built 2026-12-14 (design D523–D527, review114): `make:orgs` and `make:crud --org`/`--parent` in the react stack (org, member, team, settings and invitation pages; a kind's Index/Show/Form, a child's section, the people cards); `routes.ts` fills `{org}` (`RouteInfo.Filled`, `setRouteParams`); the generated tests read the props; `make test-orgs` and CI's `orgs` job build the pages; checked in a browser (found the invitation page's CSRF cookie and the slug pattern, fixed) |
 | GEN2b | ✅ Built 2026-12-14 (design D528): `make:orgs` and `make:crud --org`/`--parent` in the vue stack, the react stack's pages as Vue components (`InlineProof` a component of its own); the layout's unused `NavLink` import taken out; CI's `orgs` job for vue; checked in a browser, switching orgs included |
 | GEN2c | ✅ Built 2026-12-14 (design D529): `make:orgs` and `make:crud --org`/`--parent` in the svelte stack, the same pages as Svelte 5 components; `routes.ts`'s `route()` gets the org's slug; no stack refused; CI's `orgs` job for svelte; checked in a browser, switching orgs included |
+| GEN3 Design | ✅ Designed 2026-12-14 (design D530–D537; Samiul's choices: three parts by framework, the API saying what the user may do (`can`), `ORGS_STRATEGY=path` only for the SPAs, the limited-token card kept): the Inertia stacks' pages on the generated client, the org from the URL, keys and times shown from the catalogs, children's sections loaded by the parent's page |
+| GEN3a | ✅ Built 2026-12-14 (design D538–D541, review117): `make:orgs` and `make:crud --org`/`--parent` in an API project's React SPA (the user's orgs, the invitation link's page, an org's overview, members, teams, a team and settings; a kind's Index/Show/Form, a child's link on its parent's page, the people cards), `orgs.tsx` shared by them; the org API's `can` and names; `make test-orgs ORGS_FRAMEWORK=react` and CI's react `orgs` job build the SPA too; checked in a browser (found an empty lookup on `/invitations`, fixed) |
 
 ---
 
@@ -868,7 +872,7 @@ was the GCS driver and AD2 the admin dashboard.
 
 a Content-Security-Policy helper (`web.CSP`, with nonces for inline scripts; `anetos new` setting a policy per stack; SD1 documents one by hand) · OpenAPI client code generation for languages other than TypeScript · WebSockets/broadcasting · debug dashboard (requests, queries, jobs and mail of a running app) · notifications (mail, SMS, Slack channels) · multi-tenancy · feature
 flags · search engine drivers behind `Search` (Meilisearch, Typesense, OpenSearch) · Inertia SSR, infinite scroll and Precognition · read/write DB splitting ·
-roles and permissions: roles an org defines for itself, `make:auth` with roles · organizations: tokens owned by a resource (service accounts), joining by email domain, SSO and SCIM · content review workflow (drafts, reviewers, a review queue in the admin) · soft deletes that cascade to related rows · audit log: tamper evidence (hash chain), database triggers for raw SQL on PostgreSQL, pivot writes ·
+roles and permissions: roles an org defines for itself, `make:auth` with roles · organizations: tokens owned by a resource (service accounts), joining by email domain, SSO and SCIM, the SPAs' org pages with `ORGS_STRATEGY=subdomain` (D532) · content review workflow (drafts, reviewers, a review queue in the admin) · soft deletes that cascade to related rows · audit log: tamper evidence (hash chain), database triggers for raw SQL on PostgreSQL, pivot writes ·
 AI: MCP server (the app's tools to MCP clients) and client (remote tools for agents), provider failover, images and files as model inputs, speech and transcription, providers' own tools (web search, code execution), more providers (as plugins), Vertex AI, Bedrock and Azure OpenAI authentication for the drivers ·
 pub/sub ordering keys (Google) · more drivers (NATS, Kafka, SQS, RabbitMQ, GCS, Azure Blob), mostly as plugins ·
 `make:crud`: money (decimal) fields, a confirmation before deleting · binding errors as sentences with the field's name, shown with the form's other errors.
@@ -1076,3 +1080,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-14 | GEN2a built: the react stack's organizations (D523–D527) |
 | 2026-12-14 | GEN2b built: the vue stack's organizations (D528) |
 | 2026-12-14 | GEN2c built: the svelte stack's organizations (D529); GEN2 done |
+| 2026-12-14 | GEN3 designed (D530–D537) and split in GEN3a (React), GEN3b (Vue), GEN3c (Svelte) |
+| 2026-12-14 | GEN3a built: the React SPA's organizations (D538–D541) |

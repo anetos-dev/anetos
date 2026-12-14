@@ -29,9 +29,10 @@ lint: ## golangci-lint (install: https://golangci-lint.run)
 
 # The cli module's tests create, build and test whole projects (anetos new,
 # make:auth…): with the race detector and the other packages beside them,
-# they need more than go test's usual budget.
+# they need more than go test's usual budget (about 15 minutes on two
+# cores since GEN3a).
 test: ## Tests with the race detector (set ANETOS_TEST_POSTGRES_URL / ANETOS_TEST_MYSQL_URL / ANETOS_TEST_REDIS_URL for those drivers)
-	@$(EACH) $(GO) test -race -count=1 -timeout=15m ./... $(DONE)
+	@$(EACH) $(GO) test -race -count=1 -timeout=25m ./... $(DONE)
 
 # The cli tests that build frontends with Node and npm (anetos new --vite
 # and --stack=react|vue|svelte, an API project's SPA): CI's frontend job,
@@ -60,8 +61,8 @@ test-kits: ## A framework's Inertia stack and SPA built in each CSS kit (KITS_FR
 	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestFrontendKits$$/^$(KITS_FRAMEWORK)$$' ./cmd/anetos
 
 ORGS_FRAMEWORK ?= react
-test-orgs: ## An Inertia stack's organization pages: make:auth, make:orgs and make:crud --org kinds, built and tested (ORGS_FRAMEWORK=react, vue or svelte; Node.js 22.22 or later; npm)
-	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestOrgsFrontend$$/^$(ORGS_FRAMEWORK)$$' ./cmd/anetos
+test-orgs: ## A framework's organization pages, its Inertia stack's and its API SPA's: make:auth, make:orgs and make:crud --org kinds, built and tested (ORGS_FRAMEWORK=react, vue or svelte; Node.js 22.22 or later; npm)
+	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=40m -run '^TestOrgsFrontend$$/^(spa-)?$(ORGS_FRAMEWORK)$$' ./cmd/anetos
 
 test-short: ## Fast tests, no race detector
 	@$(EACH) $(GO) test -short -count=1 -timeout=5m ./... $(DONE)

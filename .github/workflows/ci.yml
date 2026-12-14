@@ -175,14 +175,14 @@ jobs:
           node-version: 22
       - run: make test-kits KITS_FRAMEWORK=${{ matrix.framework }}
 
-  # Each Inertia stack's organization pages (design D516): make:auth,
-  # make:orgs and make:crud --org's kinds in a project of the stack,
-  # type-checked, built and tested; a job per framework, beside the kits
-  # jobs.
+  # Each framework's organization pages (design D516, D537): make:auth,
+  # make:orgs and make:crud --org's kinds in a project of its Inertia
+  # stack and of the API stack with its SPA, type-checked, built and
+  # tested; a job per framework, beside the kits jobs.
   orgs:
     name: test (latest Go, orgs, ${{ matrix.framework }})
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

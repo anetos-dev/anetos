@@ -1,0 +1,173 @@
+import { useNavigate } from 'react-router'
+import { api } from '../../api'
+import ProofFields from '../../components/ProofFields'
+import { Actions, Button, Card, Field, Flash, Input, PageHeader } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { forgetOrgs, useAction, useData, useNotify, useOrg, useOrgText } from '../../orgs'
+import type { PendingResponse } from '../../types/api'
+
+// Org/Settings shows the org's name, and to its owners its transfer and
+// deletion: the pending one's step and the forms of the next, or the
+// forms to start one (anetos make:orgs). Each step takes the password
+// (and the two-factor code) in its own request.
+export default function Settings() {
+  const t = useT()
+  const words = useOrgText()
+  const navigate = useNavigate()
+  const notify = useNotify()
+  const action = useAction()
+  const { org, reload: reloadOrg } = useOrg()
+  const owner = org.can.transfer || org.can.delete
+  const { data, failure, reload, version } = useData(
+    () => (owner ? api.orgs.change({ org: org.slug }) : Promise.resolve<PendingResponse>({ change: null })),
+    org.slug + (owner ? '/owner' : ''),
+  )
+  useTitle(t('orgs.settings.title'))
+  if (!data) return failure ? <Flash tone="error">{failure}</Flash> : null
+  const change = data.change
+  // stepped follows a step of the transfer or deletion: the org's list
+  // once it is deleted, otherwise the step's notice here.
+  const stepped = (res: PendingResponse, notice: string) => {
+    if (res.deleted) {
+      forgetOrgs()
+      navigate('/orgs', { state: { notice: t('orgs.status.deleted', { org: org.name }) } })
+      return
+    }
+    reload()
+    notify(notice)
+  }
+  const proof = (v: FormData) => ({ password: text(v, 'password'), code: text(v, 'code') })
+  return (
+    <>
+      <PageHeader title={t('orgs.settings.title')} lead={org.name} />
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
+      {org.can.rename && (
+        <Card title={t('orgs.settings.name')}>
+          <Form
+            send={async (v) => {
+              await api.orgs.update({ org: org.slug, name: text(v, 'name') })
+              await reloadOrg()
+              notify(t('orgs.status.renamed'))
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <Field name="name" label={t('orgs.fields.name')} hint={t('orgs.settings.slug_stays', { slug: org.slug })} error={errors.name}>
+                  <Input defaultValue={org.name} />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('orgs.settings.save')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+      {change ? (
+        <Card title={t('orgs.settings.' + change.kind)}>
+          <p>
+            {t('orgs.settings.started_by', { name: change.started_by_name || change.started_by })}
+            {change.to && ' ' + t('orgs.settings.to', { name: change.to_name || change.to })}
+          </p>
+          <p>
+            <strong>{words.step(change.kind, change.state)}</strong>
+          </p>
+          {change.due_at && <p>{t('orgs.settings.due', { date: words.dateTime(change.due_at) })}</p>}
+          {change.can.approve && (
+            <Form key={'approve' + version} send={async (v) => stepped(await api.orgs.changeApprove({ org: org.slug, ...proof(v) }), t('orgs.status.approved'))}>
+              {({ errors, processing }) => (
+                <>
+                  <ProofFields errors={errors} />
+                  <Actions>
+                    <Button variant="danger" disabled={processing}>
+                      {t('orgs.settings.approve')}
+                    </Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          )}
+          {change.can.confirm && (
+            <Form key={'confirm' + version} send={async (v) => stepped(await api.orgs.transferConfirm({ org: org.slug, ...proof(v) }), t('orgs.status.transfer_confirmed'))}>
+              {({ errors, processing }) => (
+                <>
+                  <ProofFields errors={errors} />
+                  <Actions>
+                    <Button variant="danger" disabled={processing}>
+                      {t('orgs.settings.confirm')}
+                    </Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await api.orgs.changeCancel({ org: org.slug })
+                reload()
+                notify(t('orgs.status.change_canceled'))
+              })
+            }
+          >
+            {t('orgs.settings.cancel')}
+          </Button>
+        </Card>
+      ) : (
+        <>
+          {org.can.transfer && (
+            <Card title={t('orgs.settings.transfer')}>
+              <p>{t('orgs.settings.transfer_text')}</p>
+              <Form
+                key={'transfer' + version}
+                send={async (v) => stepped(await api.orgs.transfer({ org: org.slug, email: text(v, 'email'), slug: text(v, 'slug'), ...proof(v) }), t('orgs.status.transfer_started'))}
+              >
+                {({ errors, processing }) => (
+                  <>
+                    <Field name="email" label={t('orgs.fields.recipient')} error={errors.email}>
+                      <Input type="email" />
+                    </Field>
+                    <Field name="slug" label={t('orgs.settings.type_slug', { slug: org.slug })} error={errors.slug}>
+                      <Input autoComplete="off" />
+                    </Field>
+                    <ProofFields errors={errors} />
+                    <Actions>
+                      <Button variant="danger" disabled={processing}>
+                        {t('orgs.settings.start_transfer')}
+                      </Button>
+                    </Actions>
+                  </>
+                )}
+              </Form>
+            </Card>
+          )}
+          {org.can.delete && (
+            <Card title={t('orgs.settings.delete')}>
+              <p>{t('orgs.settings.delete_text')}</p>
+              <Form key={'delete' + version} send={async (v) => stepped(await api.orgs.delete({ org: org.slug, slug: text(v, 'slug'), ...proof(v) }), t('orgs.status.deletion_started'))}>
+                {({ errors, processing }) => (
+                  <>
+                    <Field name="slug" label={t('orgs.settings.type_slug', { slug: org.slug })} error={errors.slug}>
+                      <Input autoComplete="off" />
+                    </Field>
+                    <ProofFields errors={errors} />
+                    <Actions>
+                      <Button variant="danger" disabled={processing}>
+                        {t('orgs.settings.delete_org')}
+                      </Button>
+                    </Actions>
+                  </>
+                )}
+              </Form>
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  )
+}

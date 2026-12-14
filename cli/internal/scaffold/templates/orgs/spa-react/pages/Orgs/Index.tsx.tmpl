@@ -1,0 +1,189 @@
+import { Link, useNavigate } from 'react-router'
+import { api } from '../../api'
+import ProofFields from '../../components/ProofFields'
+import { Actions, ActionsCell, Badge, Button, Card, Empty, Field, Flash, Input, PageHeader, Table } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { useAction, useData, useNotify, useOrgText } from '../../orgs'
+
+// Orgs/Index lists the user's orgs, the invitations and transfers offered
+// to them, the deleted orgs they may restore, and the form of a new org
+// (anetos make:orgs). Its text is in locales/en/orgs.yaml.
+export default function Index() {
+  const t = useT()
+  const words = useOrgText()
+  const navigate = useNavigate()
+  const notify = useNotify()
+  const action = useAction()
+  const { data, failure, reload, version } = useData(
+    () => Promise.all([api.orgs.index(), api.orgs.invitations.index(), api.transfers.index(), api.orgs.deleted()]),
+    'orgs',
+  )
+  useTitle(t('orgs.index.title'))
+  if (!data) return failure ? <Flash tone="error">{failure}</Flash> : null
+  const [orgs, { invitations }, offers, deleted] = data
+  // done reloads the page's data and shows notice.
+  const done = (notice: string) => {
+    reload()
+    notify(notice)
+  }
+  return (
+    <>
+      <PageHeader title={t('orgs.index.title')} />
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
+      {invitations.length > 0 && (
+        <Card title={t('orgs.index.invitations')}>
+          <Table>
+            <tbody>
+              {invitations.map((inv) => (
+                <tr key={inv.id}>
+                  <td>{words.invited(inv)}</td>
+                  <ActionsCell>
+                    <Button
+                      type="button"
+                      small
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          const org = await api.orgs.invitations.accept({ id: inv.id })
+                          navigate('/orgs/' + org.slug, { state: { notice: t('orgs.status.joined', { org: org.name }) } })
+                        })
+                      }
+                    >
+                      {t('orgs.index.accept')}
+                    </Button>{' '}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      small
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          await api.orgs.invitations.decline({ id: inv.id })
+                          done(t('orgs.status.invitation_declined'))
+                        })
+                      }
+                    >
+                      {t('orgs.index.decline')}
+                    </Button>
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {offers.map((o) => (
+        <Card key={o.id} title={t('orgs.index.offer', { org: o.org.name })}>
+          <p>{t('orgs.index.offer_text')}</p>
+          <Form
+            reset
+            send={async (v) => {
+              await api.transfers.accept({ id: o.id, password: text(v, 'password'), code: text(v, 'code') })
+              done(t('orgs.status.transfer_accepted', { org: o.org.name }))
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <ProofFields errors={errors} />
+                <Actions>
+                  <Button disabled={processing}>{t('orgs.index.accept_transfer')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+          <Button
+            type="button"
+            variant="secondary"
+            small
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await api.transfers.cancel({ id: o.id })
+                done(t('orgs.status.change_canceled'))
+              })
+            }
+          >
+            {t('orgs.index.decline_transfer')}
+          </Button>
+        </Card>
+      ))}
+      <Card title={t('orgs.index.yours')}>
+        {orgs.length === 0 ? (
+          <Empty text={t('orgs.index.none')} />
+        ) : (
+          <ul>
+            {orgs.map((o) => (
+              <li key={o.id}>
+                <Link to={'/orgs/' + o.slug}>{o.name}</Link>
+                {o.personal && (
+                  <>
+                    {' '}
+                    <Badge>{t('orgs.index.personal')}</Badge>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Card title={t('orgs.index.new')}>
+        {/* A new form after each change: what was typed stays only on an error. */}
+        <Form
+          key={version}
+          send={async (v) => {
+            const org = await api.orgs.create({ name: text(v, 'name'), slug: text(v, 'slug') })
+            navigate('/orgs/' + org.slug, { state: { notice: t('orgs.status.created', { org: org.name }) } })
+          }}
+        >
+          {({ errors, processing }) => (
+            <>
+              <Field name="name" label={t('orgs.fields.name')} error={errors.name}>
+                <Input />
+              </Field>
+              <Field name="slug" label={t('orgs.fields.slug')} hint={t('orgs.index.slug_hint')} error={errors.slug}>
+                <Input pattern="[a-z][a-z0-9\-]*" />
+              </Field>
+              <Actions>
+                <Button disabled={processing}>{t('orgs.index.create')}</Button>
+              </Actions>
+            </>
+          )}
+        </Form>
+      </Card>
+      {deleted.length > 0 && (
+        <Card title={t('orgs.index.deleted')}>
+          <Table>
+            <tbody>
+              {deleted.map((o) => (
+                <tr key={o.id}>
+                  <td>
+                    {o.name}
+                    {o.purge_at && ' · ' + t('orgs.index.purge_at', { date: words.date(o.purge_at) })}
+                  </td>
+                  <ActionsCell>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      small
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          const org = await api.orgs.restore({ id: o.id })
+                          navigate('/orgs/' + org.slug, { state: { notice: t('orgs.status.restored', { org: org.name }) } })
+                        })
+                      }
+                    >
+                      {t('orgs.index.restore')}
+                    </Button>
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+    </>
+  )
+}

@@ -262,6 +262,7 @@ func testFile(created []string) string {
 func updateOpenAPI(ctx context.Context, root string, stdout, stderr io.Writer) {
 	main, err := os.ReadFile(filepath.Join(root, "main.go"))
 	if err != nil || !bytes.Contains(main, []byte("openapi.Register(")) {
+		updateTypes(ctx, root, stdout, stderr) // the SPA's client, without the description
 		return
 	}
 	var out bytes.Buffer

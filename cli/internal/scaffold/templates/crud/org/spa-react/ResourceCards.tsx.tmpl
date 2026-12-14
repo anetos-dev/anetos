@@ -1,0 +1,156 @@
+import { useState } from 'react'
+import { Form, text } from '../form'
+import { useT } from '../i18n'
+import { useAction, useData, useNotify, useOrgText } from '../orgs'
+import type { ResourcePeopleResponse, TokenCreated } from '../types/api'
+import ProofFields from './ProofFields'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Flash, Input, Note, Select, Table } from './ui'
+
+// Resource is an org resource's endpoints, which a kind's page passes on.
+type Resource = {
+  people: () => Promise<ResourcePeopleResponse>
+  give: (who: string, role: string) => Promise<unknown>
+  remove: (who: string) => Promise<unknown>
+  invite: (email: string, role: string) => Promise<unknown>
+  token: (name: string, password: string, code: string) => Promise<TokenCreated>
+}
+
+// ResourceCards are the cards of an org resource's page, written with
+// the first resource kind (anetos make:crud --org): who has a role on it,
+// the invitation to it, and API tokens limited to it, each shown to those
+// whose roles allow it (can). Their text is in
+// locales/en/org_resources.yaml.
+export default function ResourceCards({ resource }: { resource: Resource }) {
+  const t = useT()
+  const words = useOrgText()
+  const notify = useNotify()
+  const action = useAction()
+  const [token, setToken] = useState('') // shown once, never kept
+  const { data: people, failure, reload, version } = useData(resource.people, 'people')
+  if (!people) return failure ? <Flash tone="error">{failure}</Flash> : null
+  // The narrowest role first: the forms' default.
+  const roles = [...people.roles].reverse().map((r) => ({ value: r, label: words.roleName(r) }))
+  const name = (p: { name: string; team: boolean }) => (p.team ? t('orgs.members.team', { team: p.name }) : p.name)
+  return (
+    <>
+      <Card title={t('org_resources.people.title')}>
+        {action.failure && <Flash tone="error">{action.failure}</Flash>}
+        {people.people.length === 0 ? (
+          <Empty text={t('org_resources.people.empty')} />
+        ) : (
+          <Table>
+            <tbody>
+              {people.people.map((p) => (
+                <tr key={p.who}>
+                  <td>{name(p)}</td>
+                  <td>{words.roleName(p.role)}</td>
+                  <ActionsCell>
+                    {people.can.give && (!p.team || people.can.give_teams) && (
+                      <Button
+                        type="button"
+                        variant="danger"
+                        small
+                        disabled={action.busy}
+                        onClick={() =>
+                          action.run(async () => {
+                            await resource.remove(p.who)
+                            reload()
+                            notify(t('org_resources.status.removed'))
+                          })
+                        }
+                      >
+                        {t('org_resources.people.remove')}
+                      </Button>
+                    )}
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        {people.can.give && (
+          <Form
+            key={version}
+            send={async (v) => {
+              await resource.give(text(v, 'who'), text(v, 'role'))
+              reload()
+              notify(t('org_resources.status.given'))
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <Field name="who" label={t('org_resources.fields.who')} error={errors.who}>
+                  <Select options={people.choices.map((c) => ({ value: c.who, label: name(c) }))} />
+                </Field>
+                <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+                  <Select options={roles} />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('org_resources.people.give')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        )}
+      </Card>
+      {people.can.invite && (
+        <Card title={t('org_resources.invite.title')}>
+          <Form
+            reset
+            send={async (v) => {
+              const email = text(v, 'email')
+              await resource.invite(email, text(v, 'role'))
+              reload()
+              notify(t('orgs.status.invited', { email }))
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+                  <Input type="email" />
+                </Field>
+                <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+                  <Select options={roles} />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('org_resources.invite.send')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+      {people.can.token && (
+        <Card title={t('org_resources.token.title')}>
+          {token && (
+            <Note>
+              {t('org_resources.token.shown_once')} <code>{token}</code>
+            </Note>
+          )}
+          <p>{t('org_resources.token.text')}</p>
+          <Form
+            reset
+            send={async (v) => {
+              const created = await resource.token(text(v, 'name'), text(v, 'password'), text(v, 'code'))
+              setToken(created.token)
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <Field name="name" label={t('org_resources.fields.token')} error={errors.name}>
+                  <Input />
+                </Field>
+                <ProofFields errors={errors} />
+                <Actions>
+                  <Button variant="secondary" disabled={processing}>
+                    {t('org_resources.token.create')}
+                  </Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+    </>
+  )
+}

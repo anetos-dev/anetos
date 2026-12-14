@@ -3,11 +3,7 @@ package handlers
 
 import (
 	"cmp"
-[[- if $o.Resource]]
 	"context"
-[[- else if $o.Child]]
-	"context"
-[[- end]]
 	"strings"
 	"time"
 [[if .HasDate]]
@@ -18,7 +14,7 @@ import (
 [[- end]]
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
-[[- if $o.Resource]]
+[[- if or $o.Resource $o.Shared]]
 	"anetos.dev/anetos/orgs"
 [[- end]]
 	"anetos.dev/anetos/web"
@@ -68,10 +64,30 @@ type [[.Model]]Response struct {
 [[- end]]
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Can       [[.Model]]Can `json:"can"`
 }
 
-// [[.Helper]]Response is row as the API shows it.
-func [[.Helper]]Response(row models.[[.Model]]) [[.Model]]Response {
+// [[.Model]]Can is what the user may do to [[.AWords]], so a client shows only
+// those controls; the endpoints still check.
+type [[.Model]]Can struct {
+	Update bool `json:"update"`
+	Delete bool `json:"delete"`
+}
+
+// [[.Model]]Page is a page of [[.PluralW]] (data, with current_page, per_page,
+// last_page and total) and whether the user may create one there.
+type [[.Model]]Page struct {
+	db.Page[[print "["]][[.Model]]Response]
+	Can [[.Model]]ListCan `json:"can"`
+}
+
+// [[.Model]]ListCan is what the user may do to the list.
+type [[.Model]]ListCan struct {
+	Create bool `json:"create"`
+}
+
+// [[.Helper]]Response is row as the API shows it to the user.
+func [[.Helper]]Response(ctx context.Context, row models.[[.Model]]) [[.Model]]Response {
 	res := [[.Model]]Response{
 		ID: row.ID,
 [[- if $o.Child]]
@@ -85,6 +101,14 @@ func [[.Helper]]Response(row models.[[.Model]]) [[.Model]]Response {
 [[- end]][[end]]
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
+[[- if $o.Shared]]
+		Can:       [[.Model]]Can{Update: canManage[[.Plural]](ctx), Delete: canManage[[.Plural]](ctx)},
+[[- else]]
+		Can: [[.Model]]Can{
+			Update: rbac.CanIn(ctx, row.Scope(), access.[[$o.PEdit]]),
+			Delete: rbac.CanIn(ctx, row.Scope(), access.[[$o.PDelete]]),
+		},
+[[- end]]
 	}
 [[- range .Fields]][[if .OptionalDate]]
 	if !row.[[.Go]].IsZero() {
@@ -121,8 +145,9 @@ var [[.Helper]]Sorts = map[string][2]db.Order{
 [[- end]][[end]]
 }
 
-// list[[.Plural]] answers a page of q's [[.PluralW]], filtered and sorted by in.
-func list[[.Plural]](q *db.Q[models.[[.Model]]], in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+// list[[.Plural]] answers a page of q's [[.PluralW]], filtered and sorted by in;
+// create is whether the user may create one there.
+func list[[.Plural]](ctx context.Context, q *db.Q[models.[[.Model]]], in [[.Model]]List, create bool) ([[.Model]]Page, error) {
 [[- range .Fields]][[if .Filterable]]
 	if in.[[.Go]] != nil[[if or (eq .Kind "string") (eq .Kind "email")]] && *in.[[.Go]] != ""[[end]] {
 		q = q.Where(models.[[$.Model]]Cols.[[.Go]].Eq(*in.[[.Go]]))
@@ -143,9 +168,12 @@ func list[[.Plural]](q *db.Q[models.[[.Model]]], in [[.Model]]List) (db.Page[ [[
 	}
 	page, err := q.Paginate(in.Page, cmp.Or(in.PerPage, 20))
 	if err != nil {
-		return db.Page[ [[.Model]]Response]{}, err
+		return [[.Model]]Page{}, err
 	}
-	return db.MapPage(page, [[.Helper]]Response), nil
+	return [[.Model]]Page{
+		Page: db.MapPage(page, func(row models.[[.Model]]) [[.Model]]Response { return [[.Helper]]Response(ctx, row) }),
+		Can:  [[.Model]]ListCan{Create: create},
+	}, nil
 }
 [[- if $o.Child]]
 
@@ -201,13 +229,17 @@ func [[.Helper]]For(c *web.Ctx, id int64, perm rbac.Permission) (models.[[.Model
 // Index lists the [[.PluralW]] the user [[if $o.Open]]sees (every one: an open resource)[[else]]may view[[end]], a page at a
 // time: the query names no org and no grant, package orgs adds both.[[if $o.Open]] An
 // API token needs the ability access.[[$o.PRead]] (or "*").[[end]]
-func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) ([[.Model]]Page, error) {
 [[- if $o.Open]]
 	if !auth.TokenCan(c, access.[[$o.PRead]]) {
-		return db.Page[ [[.Model]]Response]{}, auth.ErrForbidden
+		return [[.Model]]Page{}, auth.ErrForbidden
 	}
 [[- end]]
-	return list[[.Plural]](db.Query[models.[[.Model]]](c), in)
+	org, err := currentOrg(c)
+	if err != nil {
+		return [[.Model]]Page{}, err
+	}
+	return list[[.Plural]](c, db.Query[models.[[.Model]]](c), in, rbac.CanIn(c, org.Scope(), access.[[$o.PCreate]]))
 }
 
 // Create saves a new [[.Words]] in the org and makes its creator its manager,
@@ -239,7 +271,7 @@ func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	if loc, err := c.URL("api.[[.Path]].show", row.ID); err == nil {
 		c.SetHeader("Location", loc)
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Show answers [[.AWords]]; [[if $o.Open]]another org's[[else]]one of another org, or that the user may not
@@ -254,7 +286,7 @@ func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) ([[.Model]]Response, error)
 		return [[.Model]]Response{}, auth.ErrForbidden
 	}
 [[- end]]
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Update replaces [[.AWords]] with the input: every field.
@@ -267,7 +299,7 @@ func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	if err := db.Update(c, &row); err != nil {
 		return [[.Model]]Response{}, err
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Delete deletes [[.AWords]] (204), its children (their foreign keys
@@ -290,13 +322,14 @@ func ([[.Plural]]) Delete(c *web.Ctx, in [[.Model]]ID) (web.Empty, error) {
 	})
 }
 
-// People answers who has a role on [[.AWords]]: members and teams.
-func ([[.Plural]]) People(c *web.Ctx, in [[.Model]]ID) ([]RoleHolderResponse, error) {
+// People answers who has a role on [[.AWords]] (members and teams) and what the
+// user may do there.
+func ([[.Plural]]) People(c *web.Ctx, in [[.Model]]ID) (ResourcePeopleResponse, error) {
 	row, err := db.Find[models.[[.Model]]](c, in.ID)
 	if err != nil {
-		return nil, err
+		return ResourcePeopleResponse{}, err
 	}
-	return resourcePeople(c, row.Scope())
+	return resourcePeople(c, row.Scope(), access.[[$o.PPeople]], access.[[$o.Roles]], access.[[$o.PEdit]])
 }
 
 // [[.Model]]Give gives the member or team of the path ("user:<id>" or
@@ -451,15 +484,16 @@ func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models
 }
 
 // Index lists the [[$o.Parent.Words]]'s [[.PluralW]], a page at a time.
-func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) ([[.Model]]Page, error) {
 	parent, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
 	if err != nil {
-		return db.Page[ [[.Model]]Response]{}, err
+		return [[.Model]]Page{}, err
 	}
 	if err := rbac.AuthorizeIn(c, parent.Scope(), access.[[$o.PView]]); err != nil {
-		return db.Page[ [[.Model]]Response]{}, err
+		return [[.Model]]Page{}, err
 	}
-	return list[[.Plural]](db.Query[models.[[.Model]]](c).Where(models.[[.Model]]Cols.[[$o.ParentLink]].Eq(parent.ID)), in)
+	q := db.Query[models.[[.Model]]](c).Where(models.[[.Model]]Cols.[[$o.ParentLink]].Eq(parent.ID))
+	return list[[.Plural]](c, q, in, rbac.CanIn(c, parent.Scope(), access.[[$o.PCreate]]))
 }
 
 // Create saves a new [[.Words]] of the [[$o.Parent.Words]] (201: the route's Status), with its
@@ -485,7 +519,7 @@ func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	if loc, err := c.URL("api.[[.Path]].show", [[if $o.Full]][[range $o.Chain]]in.[[.Model]]ID, [[end]][[end]]row.ID); err == nil {
 		c.SetHeader("Location", loc)
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Show answers [[.AWords]].
@@ -494,7 +528,7 @@ func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]Path) ([[.Model]]Response, erro
 	if err != nil {
 		return [[.Model]]Response{}, err
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Update replaces [[.AWords]] with the input: every field.
@@ -507,7 +541,7 @@ func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	if err := db.Update(c, &row); err != nil {
 		return [[.Model]]Response{}, err
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Delete deletes [[.AWords]], and its children (their foreign keys
@@ -530,13 +564,20 @@ func manage[[.Plural]](c *web.Ctx) error {
 	return rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PManage]])
 }
 
+// canManage[[.Plural]] reports whether the user may change the org's
+// [[.PluralW]].
+func canManage[[.Plural]](ctx context.Context) bool {
+	org, ok := orgs.Current(ctx)
+	return ok && rbac.CanIn(ctx, org.Scope(), access.[[$o.PManage]])
+}
+
 // Index lists the org's [[.PluralW]], a page at a time. An API token needs
 // the ability access.[[$o.PRead]] (or "*").
-func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (db.Page[ [[.Model]]Response], error) {
+func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) ([[.Model]]Page, error) {
 	if !auth.TokenCan(c, access.[[$o.PRead]]) {
-		return db.Page[ [[.Model]]Response]{}, auth.ErrForbidden
+		return [[.Model]]Page{}, auth.ErrForbidden
 	}
-	return list[[.Plural]](db.Query[models.[[.Model]]](c), in)
+	return list[[.Plural]](c, db.Query[models.[[.Model]]](c), in, canManage[[.Plural]](c))
 }
 
 // Show answers [[.AWords]]; another org's is a 404. An API token needs the
@@ -549,7 +590,7 @@ func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) ([[.Model]]Response, error)
 	if !auth.TokenCan(c, access.[[$o.PRead]]) {
 		return [[.Model]]Response{}, auth.ErrForbidden
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Create saves a new [[.Words]] in the org (201: the route's Status), with
@@ -566,7 +607,7 @@ func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	if loc, err := c.URL("api.[[.Path]].show", row.ID); err == nil {
 		c.SetHeader("Location", loc)
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Update replaces [[.AWords]] with the input: every field.
@@ -582,7 +623,7 @@ func ([[.Plural]]) Update(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	if err := db.Update(c, &row); err != nil {
 		return [[.Model]]Response{}, err
 	}
-	return [[.Helper]]Response(row), nil
+	return [[.Helper]]Response(c, row), nil
 }
 
 // Delete deletes [[.AWords]]: 204.

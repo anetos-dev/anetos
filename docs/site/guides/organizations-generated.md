@@ -19,7 +19,8 @@ organizations](add-organizations.md) builds the same by hand.
 
 - A project of any stack (`anetos new`, `anetos new --stack=api`,
   `--stack=react`, `--stack=vue`, `--stack=svelte`; since v0.9). An API
-  project's single-page app doesn't get pages yet: `make:orgs` writes the
+  project's React single-page app (`--frontend=react`) gets the pages
+  too; its Vue and Svelte apps don't yet: `make:orgs` writes their
   endpoints.
 - Accounts: run `go tool anetos make:auth` first. Users need a verified
   email address to create orgs and invite.
@@ -60,7 +61,27 @@ updated deploy/production.env.example: ORGS_* settings
 
 In an API project it writes `orgs.go`, `orgs_test.go`, `app/access`,
 `app/handlers/orgs.go`, `routes/orgs.go` and `locales/en/orgs.yaml`, and
-updates `openapi.json`.
+updates `openapi.json`. The org's endpoint (`GET /api/v1/orgs/{org}`)
+answers the roles its members page gives (`roles`) and what the user
+may do there (`can`), and
+a pending transfer or deletion says which step the user may take: a
+client shows the buttons its user may use, and the API still checks
+each request.
+
+With the API project's React SPA it also writes the SPA's pages, as
+the stacks' below, in `frontend/src`: `pages/Orgs` (the user's orgs, and
+`/invitations`, the page an invitation's email links to), `pages/Org`
+(the overview, members, teams, a team and the settings), `orgs.tsx`
+(the org of the URL, which an org's pages share, and the text they make
+of the API's role names and times), `components/MainNav.tsx` and
+`ProofFields.tsx`. It updates `frontend/src/routes.tsx` (the pages'
+routes, an org's under `orgs/:org`), `frontend/src/Layout.tsx`
+(`<MainNav />` in place of the link to the home page) and
+`frontend/src/auth.tsx` (a user who logs in lands on their orgs). Its
+`locales/en/orgs.yaml` is the pages' text, the API's with it. The
+pages take an org from the path only, `/orgs/<slug>/…`: keep
+`ORGS_STRATEGY=path`, the default, with them (`subdomain` would need
+the SPA served on each org's host).
 
 In a project of the react, vue or svelte stack it writes the same Go, with the
 pages' props in `app/handlers/org_pages.go` in place of `views/`, and

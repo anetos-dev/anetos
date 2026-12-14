@@ -69,10 +69,10 @@ func orgCrudProject(t *testing.T, stack, db string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stack != "api" {
-		goIn(t, dir, nil, "tool", "templ", "generate")
-	} else {
+	if stack == "api" || strings.HasPrefix(stack, "spa-") {
 		goIn(t, dir, nil, "run", ".", "openapi")
+	} else {
+		goIn(t, dir, nil, "tool", "templ", "generate")
 	}
 	return dir
 }
@@ -159,6 +159,83 @@ func TestMakeCrudOrg(t *testing.T) {
 			"routes/orgs.go":  `res := o.Group(api.Group("", a.Require))`,
 			"openapi.json":    "/api/v1/orgs/{org}/projects/{id}/tokens",
 			"routes/notes.go": `res.Get("/notes/{id}"`, // inline is shallow: no pages
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		goIn(t, dir, nil, "vet", "./...")
+		goIn(t, dir, nil, "test", "-count=1", "./...")
+	})
+	// The API stack's React SPA: make:orgs' and make:crud --org's pages
+	// in it (built and type-checked by TestOrgsFrontend, with Node), the
+	// route table, the nav and the parents' pages linking to their
+	// children.
+	t.Run("spa-react", func(t *testing.T) {
+		dir := orgCrudProject(t, "spa-react", "")
+		for file, want := range map[string]string{
+			"locales/en/orgs.yaml":                      "switch: \"Switch organization\"",
+			"locales/en/projects.yaml":                  `"project-manager": "Project manager"`,
+			"locales/en/org_resources.yaml":             "give: \"Give the role\"",
+			"frontend/src/Layout.tsx":                   "<MainNav />",
+			"frontend/src/auth.tsx":                     "state?.from ?? '/orgs'",
+			"frontend/src/routes.tsx":                   "{ path: 'projects/:project/tasks/:task/subtasks/:subtask/comments/:comment/replies/:id', element: <RepliesShow /> },",
+			"frontend/src/components/MainNav.tsx":       "<NavLink to={home + '/projects'} label={t('projects.title')} />",
+			"frontend/src/pages/Projects/Show.tsx":      "<NotesSection to={path('/projects/' + item.id + '/notes')} />",
+			"frontend/src/pages/Tasks/Show.tsx":         "<SubtasksSection to={path('/projects/' + item.project_id + '/tasks/' + item.id + '/subtasks')} />",
+			"frontend/src/pages/Comments/Show.tsx":      "<RepliesSection to={path('/projects/' + params.project + '/tasks/' + params.task + '/subtasks/' + params.subtask + '/comments/' + item.id + '/replies')} />",
+			"frontend/src/pages/Cards/Show.tsx":         "const back = path('/boards/' + item.board_id + '/cards')",
+			"frontend/src/pages/Tasks/Index.tsx":        "api.tasks.index({ org: org.slug, project: Number(params.project), page: number })",
+			"frontend/src/components/ResourceCards.tsx": "resource.token(",
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		routes := read(t, filepath.Join(dir, "frontend/src/routes.tsx"))
+		if strings.Index(routes, "<CardsIndex />") > strings.Index(routes, "<OrgMembers />") {
+			t.Error("the kinds' routes aren't among the org's, before the members'")
+		}
+
+		// A full child of the resource, one whose row names the two ids
+		// above its parent, and the route table and the nav with CRLF
+		// line ends.
+		for _, f := range []string{"frontend/src/routes.tsx", "frontend/src/components/MainNav.tsx"} {
+			full := filepath.Join(dir, f)
+			if err := os.WriteFile(full, []byte(strings.ReplaceAll(read(t, full), "\n", "\r\n")), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// In-process, as orgCrudProject's (the files are what's checked;
+		// the project builds below).
+		later := time.Now().Add(time.Hour)
+		for i, k := range []struct {
+			name, field string
+			opts        scaffold.OrgCrudOptions
+		}{
+			{"Milestone", "title:string", scaffold.OrgCrudOptions{Parent: "Project", Nesting: "full"}},
+			{"Item", "name:string", scaffold.OrgCrudOptions{Parent: "Task"}},
+			{"Step", "name:string", scaffold.OrgCrudOptions{Parent: "Item", Nesting: "full"}},
+			{"Label", "name:string", scaffold.OrgCrudOptions{Kind: "shared"}},
+		} {
+			res, err := scaffold.MakeOrgCrud(dir, k.name, []string{k.field}, k.opts, later.Add(time.Duration(i)*time.Minute))
+			if err != nil || len(res.Manual) > 0 || !res.SPAPages {
+				t.Fatalf("make:crud %s: %v %v", k.name, err, res.Manual)
+			}
+		}
+		changes, err := modelgen.Generate(dir, "./app/models")
+		if err == nil {
+			err = modelgen.Apply(changes)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		goIn(t, dir, nil, "run", ".", "openapi")
+		for file, want := range map[string]string{
+			"frontend/src/pages/Projects/Show.tsx": "<MilestonesSection to={path('/projects/' + item.id + '/milestones')} />",
+			"frontend/src/pages/Items/Show.tsx":    "<StepsSection to={path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')} />",
+			"frontend/src/routes.tsx":              "{ path: 'labels', element: <LabelsIndex /> },\r\n",
+			"frontend/src/components/MainNav.tsx":  "<NavLink to={home + '/labels'} label={t('labels.title')} />\r\n",
 		} {
 			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
 				t.Errorf("%s lacks %q", file, want)

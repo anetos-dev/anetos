@@ -60,6 +60,16 @@ All notable changes to this project are documented here. The format follows
   and `error` props. The vue and svelte stacks get the same pages as
   their components (GEN2b, GEN2c); in Svelte, `routes.ts`'s `route()`
   gets the org's slug.
+- `make:orgs` and `make:crud --org`/`--parent` in an API project's React
+  SPA (GEN3a): the same pages on the client, the org from the URL
+  (`/orgs/<slug>/…`, `OrgLayout` in `frontend/src/orgs.tsx`), its name
+  and what the user may do loaded once from the org's endpoint, the
+  nav in the layout (`MainNav`), and a user who logs in landing on their
+  orgs. The org API's answers say what the user may do (`can`: on the
+  org, a pending change, a kind's list and items, a resource's people)
+  and give names (a change's starter and recipient), so a client shows
+  only the buttons its user may use; the pages make their text of the
+  API's keys and times with the catalogs and `Intl`.
 - `routes.ts` (`web/typescript`) makes optional the parameters the
   server fills from the request (an org's `{org}`), and
   `setRouteParams` gives `route()` their values (GEN2a);
@@ -72,6 +82,8 @@ All notable changes to this project are documented here. The format follows
   (GEN1a).
 
 ### Fixed
+- `make:orgs` and `make:crud --org` in an API project with an SPA wrote
+  the frontend's types twice (GEN3a).
 - The vue stack's `Select` with Bulma put the attributes it was given
   (`name`, `id`, `aria-label`) on its wrapper, not on the `<select>`: a
   select outside a `Field` posted nothing (GEN2b).

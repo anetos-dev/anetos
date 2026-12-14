@@ -439,6 +439,17 @@ func TestOrgOwners(t *testing.T) {
 	app.GetJSON("/api/v1/orgs/acme").AssertNotFound()
 }
 
+// TestOrgCan checks what the org's endpoint says each member may do
+// there, for a client's controls: Ada, its owner, everything; Dan, a
+// member, nothing of the org's management.
+func TestOrgCan(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	actAs(t, app, w.Ada).GetJSON("/api/v1/orgs/acme").AssertOK().AssertJSONPath("slug", "acme").AssertJSONPath("roles.0", orgs.OwnerRole).
+		AssertJSONPath("can", map[string]any{"manage_members": true, "invite": true, "manage_teams": true, "rename": true, "transfer": true, "delete": true})
+	actAs(t, app, w.Dan).GetJSON("/api/v1/orgs/acme").AssertOK().
+		AssertJSONPath("can", map[string]any{"manage_members": false, "invite": false, "manage_teams": false, "rename": false, "transfer": false, "delete": false})
+}
+
 // TestOrgTransfer hands Acme over to Carl, every step with the password
 // in its body; a day after the last, orgs:run-due carries it out.
 func TestOrgTransfer(t *testing.T) {
@@ -447,14 +458,17 @@ func TestOrgTransfer(t *testing.T) {
 	start := withFields(orgProof, "email", "carl@example.com", "slug", "acme")
 	actAs(t, app, w.Ada).PostJSON("/api/v1/orgs/acme/transfer", map[string]any{"email": "carl@example.com", "slug": "acme"}).AssertValidationErrors("password")
 	app.PostJSON("/api/v1/orgs/acme/transfer", withFields(start, "slug", "acme-inc")).AssertValidationErrors("slug")
-	app.PostJSON("/api/v1/orgs/acme/transfer", start).AssertOK().AssertJSONPath("change.state", orgs.AwaitingApproval)
+	app.PostJSON("/api/v1/orgs/acme/transfer", start).AssertOK().AssertJSONPath("change.state", orgs.AwaitingApproval).
+		AssertJSONPath("change.started_by_name", "Ada").AssertJSONPath("change.to_name", "Carl").AssertJSONPath("change.can.approve", false)
 	app.PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertForbidden() // not her own
+	actAs(t, app, w.Fay).GetJSON("/api/v1/orgs/acme/change").AssertOK().AssertJSONPath("change.can.approve", true).AssertJSONPath("change.can.confirm", false)
 	actAs(t, app, w.Fay).PostJSON("/api/v1/orgs/acme/change/approve", map[string]any{}).AssertValidationErrors("password")
 	app.PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertOK().AssertJSONPath("change.state", orgs.AwaitingAcceptance)
 	offers, _ := orgs.TransfersFor(app.Context(), w.Carl.AuthID())
 	actAs(t, app, w.Carl).PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/accept", nil).AssertValidationErrors("password")
 	app.PostJSON("/api/v1/transfers/"+orgID(offers[0].Change.ID)+"/accept", orgProof).AssertNoContent()
-	actAs(t, app, w.Ada).GetJSON("/api/v1/orgs/acme/change").AssertOK().AssertJSONPath("change.state", orgs.AwaitingConfirmation)
+	actAs(t, app, w.Ada).GetJSON("/api/v1/orgs/acme/change").AssertOK().AssertJSONPath("change.state", orgs.AwaitingConfirmation).
+		AssertJSONPath("change.can.confirm", true)
 	app.PostJSON("/api/v1/orgs/acme/transfer/confirm", orgProof).AssertOK().AssertJSONPath("change.state", orgs.Waiting)
 	app.Travel(25 * time.Hour)
 	if due, err := orgs.RunDue(app.Context()); err != nil || due.Transferred != 1 {

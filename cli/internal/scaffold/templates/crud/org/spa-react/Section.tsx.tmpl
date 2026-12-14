@@ -1,0 +1,17 @@
+[[- $o := .Org -]]
+import { Link } from 'react-router'
+import { Card } from './ui'
+import { useT } from '../i18n'
+
+// [[.Plural]]Section links the [[$o.Parent.Words]]'s page to its [[.PluralW]] (anetos make:crud
+// --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[end]]), at to: whoever sees the [[$o.Parent.Words]] may view them.
+export default function [[.Plural]]Section({ to }: { to: string }) {
+  const t = useT()
+  return (
+    <Card title={t('[[.Key]].title')}>
+      <p>
+        <Link to={to}>{t('[[.Key]].all')}</Link>
+      </p>
+    </Card>
+  )
+}

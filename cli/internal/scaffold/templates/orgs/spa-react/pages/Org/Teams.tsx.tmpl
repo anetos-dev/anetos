@@ -1,0 +1,55 @@
+import { Link, useNavigate } from 'react-router'
+import { api } from '../../api'
+import { Actions, Button, Card, Empty, Field, Flash, Input, PageHeader } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { useData, useOrg } from '../../orgs'
+
+// Org/Teams lists the org's teams, with the form of a new one to those
+// who manage them (anetos make:orgs).
+export default function Teams() {
+  const t = useT()
+  const navigate = useNavigate()
+  const { org, path } = useOrg()
+  const { data: teams, failure } = useData(() => api.teams.index({ org: org.slug }), org.slug)
+  useTitle(t('teams.title'))
+  if (!teams) return failure ? <Flash tone="error">{failure}</Flash> : null
+  return (
+    <>
+      <PageHeader title={t('teams.title')} lead={org.name} />
+      {teams.length === 0 ? (
+        <Empty text={t('teams.empty')} />
+      ) : (
+        <ul>
+          {teams.map((team) => (
+            <li key={team.id}>
+              <Link to={path('/teams/' + team.id)}>{team.name}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {org.can.manage_teams && (
+        <Card title={t('teams.new')}>
+          <Form
+            send={async (v) => {
+              const team = await api.teams.create({ org: org.slug, name: text(v, 'name') })
+              navigate(path('/teams/' + team.id))
+            }}
+          >
+            {({ errors, processing }) => (
+              <>
+                <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+                  <Input />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('teams.create')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+    </>
+  )
+}

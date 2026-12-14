@@ -173,13 +173,45 @@ func (OrgsAPI) Create(c *web.Ctx, in NewOrgInput) (OrgResponse, error) {
 	return orgResponse(org), nil
 }
 
-// Show shows the org.
-func (OrgsAPI) Show(c *web.Ctx, _ struct{}) (OrgResponse, error) {
+// OrgDetail is the org as its own endpoint shows it to a member: the
+// org, the roles its members page gives (Roles, most first), and what the
+// user may do in it (Can), so a client shows only those controls; the
+// endpoints still check.
+type OrgDetail struct {
+	OrgResponse
+	Roles []string `json:"roles"`
+	Can   OrgCan   `json:"can"`
+}
+
+// OrgCan is what the user may do in the org.
+type OrgCan struct {
+	ManageMembers bool `json:"manage_members"` // change members' roles, remove members
+	Invite        bool `json:"invite"`
+	ManageTeams   bool `json:"manage_teams"`
+	Rename        bool `json:"rename"`
+	Transfer      bool `json:"transfer"` // never a personal org
+	Delete        bool `json:"delete"`   // never a personal org
+}
+
+// Show shows the org, with what the user may do in it.
+func (OrgsAPI) Show(c *web.Ctx, _ struct{}) (OrgDetail, error) {
 	org, err := currentOrg(c)
 	if err != nil {
-		return OrgResponse{}, err
+		return OrgDetail{}, err
 	}
-	return orgResponse(org), nil
+	scope := org.Scope()
+	return OrgDetail{
+		OrgResponse: orgResponse(org),
+		Roles:       access.OrgRoles,
+		Can: OrgCan{
+			ManageMembers: rbac.CanIn(c, scope, orgs.ManageMembers),
+			Invite:        rbac.CanIn(c, scope, orgs.InviteMembers),
+			ManageTeams:   rbac.CanIn(c, scope, orgs.ManageTeams),
+			Rename:        rbac.CanIn(c, scope, orgs.Manage),
+			Transfer:      rbac.CanIn(c, scope, orgs.Transfer) && !org.IsPersonal(),
+			Delete:        rbac.CanIn(c, scope, orgs.Delete) && !org.IsPersonal(),
+		},
+	}, nil
 }
 
 // OrgNameInput is the org's new name; its slug never changes.
@@ -586,22 +618,53 @@ func (OrgsAPI) RemoveFromTeam(c *web.Ctx, in TeamMemberPath) (web.Empty, error) 
 }
 
 // ChangeResponse is the org's pending transfer or deletion: its kind
-// (transfer, deletion), the step it waits for, who started it, its
-// recipient and when it happens once confirmed.
+// (transfer, deletion), the step it waits for, who started it (their
+// user ID and name), its recipient (theirs), when it happens once
+// confirmed, and which of its next steps the user may take (Can):
+// approving it, as another owner, or confirming it, as the owner who
+// started it.
 type ChangeResponse struct {
-	ID        int64      `json:"id"`
-	Kind      string     `json:"kind"`
-	State     string     `json:"state"`
-	StartedBy string     `json:"started_by"`
-	To        string     `json:"to,omitempty"`
-	DueAt     *time.Time `json:"due_at,omitempty"`
+	ID            int64      `json:"id"`
+	Kind          string     `json:"kind"`
+	State         string     `json:"state"`
+	StartedBy     string     `json:"started_by"`
+	StartedByName string     `json:"started_by_name"`
+	To            string     `json:"to,omitempty"`
+	ToName        string     `json:"to_name,omitempty"`
+	DueAt         *time.Time `json:"due_at,omitempty"`
+	Can           ChangeCan  `json:"can"`
 }
 
-func changeResponse(ch *orgs.Change) *ChangeResponse {
+// ChangeCan is which step of a pending change the user may take. An
+// owner of the last days may still be refused approving it (the owners
+// changed recently: orgs.ApproveChange's answer says so).
+type ChangeCan struct {
+	Approve bool `json:"approve"`
+	Confirm bool `json:"confirm"`
+}
+
+func changeResponse(ctx context.Context, ch *orgs.Change) *ChangeResponse {
 	if ch == nil {
 		return nil
 	}
-	return &ChangeResponse{ID: ch.ID, Kind: ch.Kind, State: ch.State, StartedBy: ch.StartedBy, To: ch.To, DueAt: ch.DueAt}
+	me, _ := auth.CurrentID(ctx)
+	org, inOrg := orgs.Current(ctx)
+	owner := inOrg && rbac.HasRoleIn(ctx, org.Scope(), orgs.OwnerRole) // another owner approves
+	res := &ChangeResponse{ID: ch.ID, Kind: ch.Kind, State: ch.State, StartedBy: ch.StartedBy, To: ch.To, DueAt: ch.DueAt, Can: ChangeCan{
+		Approve: ch.State == orgs.AwaitingApproval && ch.StartedBy != me && owner,
+		Confirm: ch.State == orgs.AwaitingConfirmation && ch.StartedBy == me,
+	}}
+	ids := []string{ch.StartedBy}
+	if ch.To != "" {
+		ids = append(ids, ch.To)
+	}
+	if users, err := orgUsers(ctx, ids); err == nil {
+		res.StartedByName = users[ch.StartedBy].Name
+		if ch.To != "" {
+			res.ToName = users[ch.To].Name
+		}
+	}
+	return res
 }
 
 // PendingResponse answers with the org's pending change, null for none;
@@ -625,7 +688,7 @@ func (OrgsAPI) Pending(c *web.Ctx, _ struct{}) (PendingResponse, error) {
 	if errors.Is(err, orgs.ErrNoChange) {
 		return PendingResponse{}, nil
 	}
-	return PendingResponse{Change: changeResponse(ch)}, err
+	return PendingResponse{Change: changeResponse(c, ch)}, err
 }
 
 // TransferInput starts a transfer: the recipient's email address, the
@@ -668,7 +731,7 @@ func (h OrgsAPI) StartTransfer(c *web.Ctx, in TransferInput) (PendingResponse, e
 	if err != nil {
 		return PendingResponse{}, orgFormError(c, err)
 	}
-	return PendingResponse{Change: changeResponse(ch)}, nil
+	return PendingResponse{Change: changeResponse(c, ch)}, nil
 }
 
 // ConfirmTransfer confirms an accepted transfer: its starter, again. It
@@ -689,7 +752,7 @@ func (h OrgsAPI) ConfirmTransfer(c *web.Ctx, in OrgProof) (PendingResponse, erro
 	if err != nil {
 		return PendingResponse{}, orgFormError(c, err)
 	}
-	return PendingResponse{Change: changeResponse(ch)}, nil
+	return PendingResponse{Change: changeResponse(c, ch)}, nil
 }
 
 // Approve approves a transfer or a deletion another owner started; an
@@ -709,7 +772,7 @@ func (h OrgsAPI) Approve(c *web.Ctx, in OrgProof) (PendingResponse, error) {
 	if ch.Kind == orgs.ChangeDeletion {
 		return PendingResponse{Deleted: true}, nil
 	}
-	return PendingResponse{Change: changeResponse(ch)}, nil
+	return PendingResponse{Change: changeResponse(c, ch)}, nil
 }
 
 // Cancel cancels the org's pending transfer or deletion: no password, as
@@ -749,7 +812,7 @@ func (h OrgsAPI) StartDeletion(c *web.Ctx, in DeleteInput) (PendingResponse, err
 	if err != nil {
 		return PendingResponse{}, orgFormError(c, err)
 	}
-	return PendingResponse{Change: changeResponse(ch), Deleted: ch == nil}, nil
+	return PendingResponse{Change: changeResponse(c, ch), Deleted: ch == nil}, nil
 }
 
 // OfferResponse is a transfer offered to the user.

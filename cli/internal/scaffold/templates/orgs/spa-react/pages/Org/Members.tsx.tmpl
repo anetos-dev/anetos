@@ -1,0 +1,234 @@
+import { useNavigate } from 'react-router'
+import { api } from '../../api'
+import { useAuth } from '../../auth'
+import ProofFields, { InlineProof } from '../../components/ProofFields'
+import { Actions, ActionsCell, Button, Card, Cluster, ErrorText, Field, Flash, Input, PageHeader, Select, SROnly, Table } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { forgetOrgs, useAction, useData, useNotify, useOrg, useOrgText } from '../../orgs'
+import type { ApiMembersUpdateInput } from '../../types/api'
+
+// Org/Members lists the org's members with their roles on it, the forms
+// to change one, the pending invitations and the form to invite (anetos
+// make:orgs). A row's errors (the last owner, a wrong password) show in
+// it.
+export default function Members() {
+  const t = useT()
+  const words = useOrgText()
+  const navigate = useNavigate()
+  const notify = useNotify()
+  const action = useAction()
+  const { user } = useAuth()
+  const { org, reload: reloadOrg } = useOrg()
+  const { data, failure, reload, version } = useData(
+    () =>
+      Promise.all([
+        api.members.index({ org: org.slug }),
+        api.teams.index({ org: org.slug }),
+        org.can.invite ? api.invitations.index({ org: org.slug }) : Promise.resolve([]),
+      ]),
+    org.slug + (org.can.invite ? '/invite' : ''),
+  )
+  useTitle(t('orgs.members.title'))
+  if (!data) return failure ? <Flash tone="error">{failure}</Flash> : null
+  const [members, teams, invitations] = data
+  const roles = org.roles.map((r) => ({ value: r, label: words.roleName(r) }))
+  const targets = [...org.roles.map((r) => ({ value: 'role:' + r, label: words.roleName(r) })), ...teams.map((tm) => ({ value: 'team:' + tm.id, label: t('orgs.members.team', { team: tm.name }) }))]
+  // done reloads the members, and the org (the user's own role may have
+  // changed), and shows notice.
+  const done = async (notice: string) => {
+    await reloadOrg()
+    reload()
+    notify(notice)
+  }
+  return (
+    <>
+      <PageHeader title={t('orgs.members.title')} lead={org.name} />
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
+      <Table>
+        <thead>
+          <tr>
+            <th>{t('orgs.members.name')}</th>
+            <th>{t('orgs.members.role')}</th>
+            <th>{t('orgs.members.joined')}</th>
+            <th>
+              <SROnly text={t('orgs.members.actions')} />
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((m) => (
+            // A new row after each change (key): its select shows the role
+            // saved, its password is empty.
+            <tr key={m.user_id + '/' + version}>
+              <td>{m.name}</td>
+              <td>{words.roleName(m.role)}</td>
+              <td>{words.date(m.joined_at)}</td>
+              <ActionsCell>
+                {org.can.manage_members && (
+                  <>
+                    <Form
+                      send={async (v) => {
+                        const role = text(v, 'role') as ApiMembersUpdateInput['role']
+                        await api.members.update({ org: org.slug, user: m.user_id, role, password: text(v, 'password'), code: text(v, 'code') })
+                        await done(t('orgs.status.role_saved'))
+                      }}
+                    >
+                      {({ errors, processing }) => (
+                        <>
+                          <Cluster>
+                            <Select name="role" id={'role-' + m.user_id} options={roles} defaultValue={m.role} aria-label={t('orgs.members.role')} />
+                            <InlineProof id={'role-' + m.user_id} />
+                            <Button variant="secondary" small disabled={processing}>
+                              {t('orgs.members.save')}
+                            </Button>
+                          </Cluster>
+                          <RowError errors={errors} />
+                        </>
+                      )}
+                    </Form>
+                    <Form
+                      send={async (v) => {
+                        await api.members.remove({ org: org.slug, user: m.user_id, password: text(v, 'password'), code: text(v, 'code') })
+                        if (m.user_id === String(user?.id)) {
+                          // Out of the org: as leaving it.
+                          forgetOrgs()
+                          navigate('/orgs', { state: { notice: t('orgs.status.left', { org: org.name }) } })
+                          return
+                        }
+                        await done(t('orgs.status.member_removed'))
+                      }}
+                    >
+                      {({ errors, processing }) => (
+                        <>
+                          <Cluster>
+                            {m.role === 'org-owner' && <InlineProof id={'remove-' + m.user_id} />}
+                            <Button variant="danger" small disabled={processing}>
+                              {t('orgs.members.remove')}
+                            </Button>
+                          </Cluster>
+                          <RowError errors={errors} />
+                        </>
+                      )}
+                    </Form>
+                  </>
+                )}
+              </ActionsCell>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <p>
+        <Button
+          type="button"
+          variant="secondary"
+          small
+          disabled={action.busy}
+          onClick={() =>
+            action.run(async () => {
+              await api.orgs.leave({ org: org.slug })
+              forgetOrgs()
+              navigate('/orgs', { state: { notice: t('orgs.status.left', { org: org.name }) } })
+            })
+          }
+        >
+          {t('orgs.members.leave')}
+        </Button>
+      </p>
+      {org.can.invite && (
+        <>
+          <Card title={t('orgs.members.invite')}>
+            <Form
+              key={version}
+              send={async (v) => {
+                const [kind, value] = text(v, 'target').split(':')
+                const email = text(v, 'email')
+                await api.invitations.create({
+                  org: org.slug,
+                  email,
+                  role: kind === 'role' ? (value as ApiMembersUpdateInput['role']) : undefined,
+                  team_id: kind === 'team' ? Number(value) : undefined,
+                  password: text(v, 'password'),
+                  code: text(v, 'code'),
+                })
+                reload()
+                notify(t('orgs.status.invited', { email }))
+              }}
+            >
+              {({ errors, processing }) => (
+                <>
+                  <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+                    <Input type="email" />
+                  </Field>
+                  {/* The API's error is the role's: no field of the input is "target". */}
+                  <Field name="target" label={t('orgs.members.gives')} error={errors.role || errors.team_id}>
+                    <Select options={targets} defaultValue="role:member" />
+                  </Field>
+                  <ProofFields errors={errors} optional />
+                  <Actions>
+                    <Button disabled={processing}>{t('orgs.members.send')}</Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          </Card>
+          {invitations.length > 0 && (
+            <Card title={t('orgs.members.pending')}>
+              <Table>
+                <tbody>
+                  {invitations.map((inv) => (
+                    <tr key={inv.id}>
+                      <td>{inv.email}</td>
+                      <td>{words.gives(inv, teams)}</td>
+                      <td>{t('orgs.members.expires', { date: words.date(inv.expires_at) })}</td>
+                      <ActionsCell>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          small
+                          disabled={action.busy}
+                          onClick={() =>
+                            action.run(async () => {
+                              await api.invitations.resend({ org: org.slug, id: inv.id })
+                              reload()
+                              notify(t('orgs.status.resent'))
+                            })
+                          }
+                        >
+                          {t('orgs.members.resend')}
+                        </Button>{' '}
+                        <Button
+                          type="button"
+                          variant="danger"
+                          small
+                          disabled={action.busy}
+                          onClick={() =>
+                            action.run(async () => {
+                              await api.invitations.revoke({ org: org.slug, id: inv.id })
+                              reload()
+                              notify(t('orgs.status.revoked'))
+                            })
+                          }
+                        >
+                          {t('orgs.members.revoke')}
+                        </Button>
+                      </ActionsCell>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  )
+}
+
+// RowError is a row's form's error: the role's, the password's or the
+// code's (the last owner, a wrong password).
+function RowError({ errors }: { errors: Record<string, string> }) {
+  const text = errors.role || errors.password || errors.code
+  return text ? <ErrorText text={text} /> : null
+}

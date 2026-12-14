@@ -43,44 +43,95 @@ type TokenCreated struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// resourcePeople answers who has a role in scope, a resource's chain.
-func resourcePeople(c *web.Ctx, scope rbac.Scope) ([]RoleHolderResponse, error) {
+// ResourcePeopleResponse is who has a role on a resource (People), and
+// what the user may do there (Can), so a client shows only those
+// controls: to those who may give its roles, to whom they may (Choices:
+// the org's members, and its teams for those who manage them); to those
+// who may give or invite, the resource's roles (Roles, most first).
+type ResourcePeopleResponse struct {
+	People  []RoleHolderResponse `json:"people"`
+	Choices []RoleHolderResponse `json:"choices"`
+	Roles   []string             `json:"roles"`
+	Can     ResourcePeopleCan    `json:"can"`
+}
+
+// ResourcePeopleCan is what the user may do on a resource's people:
+// give and take its roles (a team's too with GiveTeams), invite to it,
+// create API tokens limited to it.
+type ResourcePeopleCan struct {
+	Give      bool `json:"give"`
+	GiveTeams bool `json:"give_teams"`
+	Invite    bool `json:"invite"`
+	Token     bool `json:"token"`
+}
+
+// resourcePeople answers who has a role in scope, a resource's chain
+// whose roles are roles: manage gives and takes them (a team's, managing
+// the org's teams too), orgs.InviteMembers invites, token creates API
+// tokens limited to it.
+func resourcePeople(c *web.Ctx, scope rbac.Scope, manage rbac.Permission, roles []string, token rbac.Permission) (ResourcePeopleResponse, error) {
+	res := ResourcePeopleResponse{People: []RoleHolderResponse{}, Choices: []RoleHolderResponse{}, Roles: []string{}}
 	org, err := currentOrg(c)
 	if err != nil {
-		return nil, err
+		return res, err
+	}
+	res.Can = ResourcePeopleCan{
+		Give:      rbac.CanIn(c, scope, manage),
+		GiveTeams: rbac.CanIn(c, scope, manage) && rbac.CanIn(c, org.Scope(), orgs.ManageTeams),
+		Invite:    rbac.CanIn(c, scope, orgs.InviteMembers),
+		Token:     rbac.CanIn(c, scope, token),
 	}
 	grants, err := rbac.Assignments(c, scope)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	teamGrants, err := rbac.GroupAssignments(c, scope)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	ids := make([]string, 0, len(grants))
 	for _, g := range grants {
 		ids = append(ids, g.UserID)
 	}
+	var members []orgs.Member
+	if res.Can.Give {
+		if members, err = orgs.Members(c, org); err != nil {
+			return res, err
+		}
+		for _, m := range members {
+			ids = append(ids, m.UserID)
+		}
+	}
 	users, err := orgUsers(c, ids)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
 	teams, err := orgs.Teams(c, org)
 	if err != nil {
-		return nil, err
+		return res, err
 	}
-	out := []RoleHolderResponse{}
 	for _, g := range grants {
-		out = append(out, RoleHolderResponse{Who: "user:" + g.UserID, Name: users[g.UserID].Name, Role: g.Role})
+		res.People = append(res.People, RoleHolderResponse{Who: "user:" + g.UserID, Name: users[g.UserID].Name, Role: g.Role})
 	}
 	for _, g := range teamGrants {
 		for _, t := range teams {
 			if t.ID == g.GroupID {
-				out = append(out, RoleHolderResponse{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Role: g.Role, Team: true})
+				res.People = append(res.People, RoleHolderResponse{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Role: g.Role, Team: true})
 			}
 		}
 	}
-	return out, nil
+	for _, m := range members {
+		res.Choices = append(res.Choices, RoleHolderResponse{Who: "user:" + m.UserID, Name: users[m.UserID].Name})
+	}
+	if res.Can.GiveTeams {
+		for _, t := range teams {
+			res.Choices = append(res.Choices, RoleHolderResponse{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Team: true})
+		}
+	}
+	if res.Can.Give || res.Can.Invite {
+		res.Roles = roles
+	}
+	return res, nil
 }
 
 // setResourceRole makes role ("": none) the only role in scope, a

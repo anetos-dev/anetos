@@ -90,6 +90,13 @@ func Test[[.Plural]](t *testing.T) {
 	var created handlers.[[.Model]]Response
 	actAs(t, app, w.Fay).PostJSON(list, [[.Helper]]Body()).AssertCreated().JSON(&created)
 	path := list + "/" + orgID(created.ID)
+	// What the user may do, for a client's controls: Fay, its manager,
+	// everything; Dan, a member, creates none.
+	if !created.Can.Update || !created.Can.Delete {
+		t.Errorf("its creator's can: %+v, want update and delete", created.Can)
+	}
+	app.GetJSON(list).AssertOK().AssertJSONPath("can.create", true)
+	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("can.create", false)
 	row := last[[.Model]](t, app, w)
 	acme := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
 	if grants, err := rbac.Assignments(acme, row.Scope()); err != nil || len(grants) != 1 || grants[0].UserID != w.Fay.AuthID() || grants[0].Role != access.[[$o.RManager]] {
@@ -117,9 +124,14 @@ func Test[[.Plural]](t *testing.T) {
 	// viewers.
 	actAs(t, app, w.Fay).PutJSON(path+"/people/user:"+w.Dan.AuthID(), map[string]any{"role": access.[[$o.REditor]]}).AssertNoContent()
 	app.PutJSON(path+"/people/team:"+orgID(w.Design.ID), map[string]any{"role": access.[[$o.RViewer]]}).AssertNoContent()
-	app.GetJSON(path+"/people").AssertOK().AssertJSONPath("0.name", "Dan").AssertJSONPath("0.role", access.[[$o.REditor]]).
-		AssertJSONPath("1.name", "Fay").AssertJSONPath("2.name", "Design").AssertJSONPath("2.team", true)
-	actAs(t, app, w.Dan).GetJSON(path).AssertOK()
+	app.GetJSON(path+"/people").AssertOK().AssertJSONPath("people.0.name", "Dan").AssertJSONPath("people.0.role", access.[[$o.REditor]]).
+		AssertJSONPath("people.1.name", "Fay").AssertJSONPath("people.2.name", "Design").AssertJSONPath("people.2.team", true).
+		AssertJSONPath("can.give", true).AssertJSONPath("can.give_teams", true).AssertJSONPath("can.token", true).
+		AssertJSONPath("roles.0", access.[[$o.RManager]]).AssertJSONPath("choices.4.who", "team:"+orgID(w.Design.ID))
+	// Dan, an editor, changes it, deletes nothing and gives no roles.
+	actAs(t, app, w.Dan).GetJSON(path).AssertOK().AssertJSONPath("can.update", true).AssertJSONPath("can.delete", false)
+	app.GetJSON(path+"/people").AssertOK().AssertJSONPath("can.give", false).AssertJSONPath("can.invite", false).
+		AssertJSONPath("can.token", true).AssertJSONPath("choices", []any{}).AssertJSONPath("roles", []any{})
 	app.PutJSON(path, [[.Helper]]Body()).AssertOK()
 	app.DeleteJSON(path).AssertForbidden()
 	app.PutJSON(path+"/people/user:"+w.Eve.AuthID(), map[string]any{"role": access.[[$o.RViewer]]}).AssertForbidden()
@@ -241,8 +253,9 @@ func Test[[.Plural]](t *testing.T) {
 	actAs(t, app, w.Fay).PostJSON(acme(list), map[string]any{}).AssertValidationErrors([[.Required]])
 [[- end]]
 	// Dan, a viewer of the [[$o.Res.Words]], sees them, and changes none.
-	actAs(t, app, w.Dan).GetJSON(acme(list)).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("data.0.id", row.ID)
-	app.GetJSON(acme(own)).AssertOK().AssertJSONPath("[[$o.ResCol]]", row.[[$o.ResGo]])
+	actAs(t, app, w.Dan).GetJSON(acme(list)).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("data.0.id", row.ID).
+		AssertJSONPath("can.create", false).AssertJSONPath("data.0.can.update", false)
+	app.GetJSON(acme(own)).AssertOK().AssertJSONPath("[[$o.ResCol]]", row.[[$o.ResGo]]).AssertJSONPath("can.delete", false)
 	app.PutJSON(acme(own), [[.Helper]]Body()).AssertForbidden()
 	app.PostJSON(acme(list), [[.Helper]]OtherBody()).AssertForbidden()
 	app.DeleteJSON(acme(own)).AssertForbidden()
@@ -279,7 +292,8 @@ func Test[[.Plural]](t *testing.T) {
 	limited := createOrgToken(t, app, w.Fay, []string{"*"}, auth.LimitTo(w.Fay.AuthID(), string(w.Acme.Scope())+"/[[$o.RKind]]:"+orgID(row.[[$o.ResGo]])))
 	app.WithHeader("Authorization", "Bearer "+limited).GetJSON(acme(own)).AssertOK()
 	// Fay replaces and deletes it.
-	actAs(t, app, w.Fay).PutJSON(acme(own), [[.Helper]]Body()).AssertOK()
+	actAs(t, app, w.Fay).GetJSON(acme(list)).AssertOK().AssertJSONPath("can.create", true).AssertJSONPath("data.0.can.delete", true)
+	app.PutJSON(acme(own), [[.Helper]]Body()).AssertOK()
 	app.DeleteJSON(acme(own)).AssertNoContent()
 	app.GetJSON(acme(own)).AssertNotFound()
 }
@@ -347,8 +361,8 @@ func Test[[.Plural]](t *testing.T) {
 	actAs(t, app, w.Dan).PostJSON(list, map[string]any{}).AssertValidationErrors([[.Required]])
 [[- end]]
 	// Eve, on a team with no role on the org, sees it and changes nothing.
-	actAs(t, app, w.Eve).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
-	app.GetJSON(path).AssertOK()
+	actAs(t, app, w.Eve).GetJSON(list).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("can.create", false)
+	app.GetJSON(path).AssertOK().AssertJSONPath("can.update", false).AssertJSONPath("can.delete", false)
 	app.PutJSON(path, [[.Helper]]Body()).AssertForbidden()
 	app.PostJSON(list, [[.Helper]]OtherBody()).AssertForbidden()
 	app.DeleteJSON(path).AssertForbidden()
@@ -360,7 +374,8 @@ func Test[[.Plural]](t *testing.T) {
 	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, "profile.read")).GetJSON(list).AssertForbidden()
 	app.GetJSON(path).AssertForbidden()
 	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, access.[[$o.PRead]])).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
-	actAs(t, app, w.Dan).PostJSON(list, [[.Helper]]OtherBody()).AssertCreated()
+	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("can.create", true).AssertJSONPath("data.0.can.update", true)
+	app.PostJSON(list, [[.Helper]]OtherBody()).AssertCreated()
 	app.PutJSON(path, [[.Helper]]Body()).AssertOK()
 	app.DeleteJSON(path).AssertNoContent()
 	app.GetJSON(path).AssertNotFound()

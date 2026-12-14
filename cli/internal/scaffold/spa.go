@@ -130,6 +130,54 @@ type spaKit struct {
 	authEntry []spaPatch
 	// rawHTML is how the framework writes HTML unescaped.
 	rawHTML string
+	// orgs is make:orgs' and make:crud --org's part (design D534); nil
+	// where they write no pages yet.
+	orgs *spaOrgs
+}
+
+// spaOrgs is what make:orgs writes into an SPA and adds to its files,
+// and what make:crud --org adds for an org's kind.
+type spaOrgs struct {
+	// files are the pages and modules: template (under templates/orgs) →
+	// path in the project, the shared module first (orgs.tsx), which
+	// make:crud --org looks for.
+	files [][2]string
+	// routes are the org pages' routes, which go before NotFound's, and
+	// their imports; page is one of theirs, which says they are there.
+	routes  string
+	imports []string
+	page    string
+	// kindsAt is the org route's line make:crud --org puts its kind's
+	// routes before (its children's); kindRoutes are those, of the
+	// kind's pages (its plural): its list at list, an item's pages under
+	// own, both relative to the org's path.
+	kindsAt    *regexp.Regexp
+	kindRoutes func(list, own, plural string) string
+	// homeNav is the layout's link to the home page, which MainNav
+	// (mainNav, imported with mainNavImport) takes the place of.
+	homeNav       *regexp.Regexp
+	mainNav       string
+	mainNavImport string
+	// navAt is MainNav's link to the members, which make:crud --org puts
+	// a link to its kind's list before; navLink is that link.
+	navAt   *regexp.Regexp
+	navLink func(path, key string) string
+	// landing is where a user lands after logging in: their orgs.
+	landing spaPatch
+	// kindFiles are make:crud --org's pages of a kind (its plural; child
+	// is set for a child, which gets a section on its parent's page) and
+	// the resource kinds' shared ResourceCards: template (under
+	// templates/crud/org) → path in the project.
+	kindFiles     func(plural string, child bool) [][2]string
+	resourceCards [2]string
+	// kindImports are the route table's imports of a kind's pages.
+	kindImports func(plural string) []string
+	// childMarker is the line of a kind's Show page before which make:crud
+	// --parent puts a child's section: sectionUse (linking to to, a
+	// TypeScript expression), imported with sectionImport.
+	childMarker   string
+	sectionUse    func(component, to string) string
+	sectionImport func(component string) string
 }
 
 // markerFile is the file with routesMarker, relative to frontend.
@@ -189,6 +237,7 @@ var spaKits = map[string]spaKit{
 				}},
 		},
 		rawHTML: "dangerouslySetInnerHTML",
+		orgs:    reactOrgs,
 	},
 	"vue": {
 		name: "Vue", router: "vue-router", ext: ".vue",
@@ -525,6 +574,50 @@ func addSPAPages(root string, d crudData) ([]string, error) {
 	return applySPAPatches(root, patches)
 }
 
+// addSPAOrgs puts make:orgs' pages in the API project's SPA in
+// framework (design D534): their routes in the route table, before
+// NotFound's; MainNav in place of the Layout's link to the home page; a
+// user who logs in lands on their orgs. It returns what to add by hand
+// where it doesn't find the files' shape.
+func addSPAOrgs(root, framework string) ([]string, error) {
+	k := spaKits[framework]
+	o := k.orgs
+	var patches []spaPatch
+	if k.table {
+		patches = append(patches, spaPatch{"frontend/" + k.routes, "frontend/" + k.routes + ": the org pages' routes, before NotFound's:\n" + o.routes + "\nwith their imports:\n" + strings.Join(o.imports, "\n"),
+			func(s string) (string, bool) {
+				if k.routed(s, o.page) {
+					return s, true
+				}
+				imports := o.imports
+				if !strings.Contains(s, "RequireUser") { // make:auth's import, as a hand-made table may lack it
+					imports = append(slices.Clone(imports), "import { RequireUser } from './auth'")
+				}
+				s, ok := addSPARoutes(s, k.notFound, o.routes)
+				if !ok {
+					return "", false
+				}
+				return addTSImports(s, imports...)
+			}})
+	}
+	patches = append(patches,
+		spaPatch{"frontend/" + k.layout, "frontend/" + k.layout + ": " + o.mainNav + " in the header's nav, in place of the link to the home page, for the org's links (" + o.mainNavImport + ")",
+			func(s string) (string, bool) {
+				if strings.Contains(s, o.mainNav) {
+					return s, true
+				}
+				m := o.homeNav.FindStringSubmatchIndex(s)
+				if m == nil {
+					return "", false
+				}
+				s = s[:m[0]] + s[m[2]:m[3]] + o.mainNav + "\n" + s[m[1]:]
+				return addTSImports(s, o.mainNavImport)
+			}},
+		o.landing,
+	)
+	return applySPAPatches(root, patches)
+}
+
 // spaPatch is a change to a file of the SPA: patch returns the file
 // changed (or as it is, when it has the change), or false when it
 // doesn't find the file's shape; manual is then what to add by hand.
@@ -561,3 +654,101 @@ func applySPAPatches(root string, patches []spaPatch) ([]string, error) {
 	}
 	return manual, nil
 }
+
+// reactOrgs is the React SPA's organizations.
+var reactOrgs = &spaOrgs{
+	files: [][2]string{
+		{"spa-react/orgs.tsx.tmpl", "frontend/src/orgs.tsx"},
+		{"spa-react/components/MainNav.tsx.tmpl", "frontend/src/components/MainNav.tsx"},
+		{"react/components/ProofFields.tsx.tmpl", "frontend/src/components/ProofFields.tsx"},
+		{"spa-react/pages/Orgs/Index.tsx.tmpl", "frontend/src/pages/Orgs/Index.tsx"},
+		{"spa-react/pages/Orgs/InvitationLink.tsx.tmpl", "frontend/src/pages/Orgs/InvitationLink.tsx"},
+		{"spa-react/pages/Org/Overview.tsx.tmpl", "frontend/src/pages/Org/Overview.tsx"},
+		{"spa-react/pages/Org/Members.tsx.tmpl", "frontend/src/pages/Org/Members.tsx"},
+		{"spa-react/pages/Org/Teams.tsx.tmpl", "frontend/src/pages/Org/Teams.tsx"},
+		{"spa-react/pages/Org/Team.tsx.tmpl", "frontend/src/pages/Org/Team.tsx"},
+		{"spa-react/pages/Org/Settings.tsx.tmpl", "frontend/src/pages/Org/Settings.tsx"},
+	},
+	routes: `{ path: 'orgs', element: <RequireUser><OrgsIndex /></RequireUser> },
+{ path: 'invitations', element: <InvitationLink /> },
+{
+  path: 'orgs/:org',
+  element: <RequireUser><OrgLayout /></RequireUser>,
+  children: [
+    { index: true, element: <OrgOverview /> },
+    { path: 'members', element: <OrgMembers /> },
+    { path: 'teams', element: <OrgTeams /> },
+    { path: 'teams/:id', element: <OrgTeam /> },
+    { path: 'settings', element: <OrgSettings /> },
+  ],
+},`,
+	imports: []string{
+		"import { OrgLayout } from './orgs'",
+		"import OrgsIndex from './pages/Orgs/Index'",
+		"import InvitationLink from './pages/Orgs/InvitationLink'",
+		"import OrgOverview from './pages/Org/Overview'",
+		"import OrgMembers from './pages/Org/Members'",
+		"import OrgTeams from './pages/Org/Teams'",
+		"import OrgTeam from './pages/Org/Team'",
+		"import OrgSettings from './pages/Org/Settings'",
+	},
+	page:    "OrgsIndex",
+	kindsAt: regexp.MustCompile(`(?m)^([ \t]*)\{ path: 'members', element: <OrgMembers /> \},[ \t]*\r?\n`),
+	kindRoutes: func(list, own, plural string) string {
+		return strings.Join([]string{
+			"{ path: '" + list + "', element: <" + plural + "Index /> },",
+			"{ path: '" + list + "/new', element: <" + plural + "Form /> },",
+			"{ path: '" + own + "/:id', element: <" + plural + "Show /> },",
+			"{ path: '" + own + "/:id/edit', element: <" + plural + "Form /> },",
+		}, "\n")
+	},
+	homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="/" label=\{t\('nav\.home'\)\} />\n`),
+	mainNav:       "<MainNav />",
+	mainNavImport: "import MainNav from './components/MainNav'",
+	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink to=\{home \+ '/members'\} label=\{t\('orgs\.nav\.members'\)\} />[ \t]*\r?\n`),
+	navLink: func(path, key string) string {
+		return "<NavLink to={home + '/" + path + "'} label={t('" + key + "')} />"
+	},
+	kindFiles: func(plural string, child bool) [][2]string {
+		var files [][2]string
+		for _, page := range []string{"Index", "Show", "Form"} {
+			files = append(files, [2]string{"spa-react/" + page + ".tsx.tmpl", "frontend/src/pages/" + plural + "/" + page + ".tsx"})
+		}
+		if child {
+			files = append(files, [2]string{"spa-react/Section.tsx.tmpl", "frontend/src/components/" + plural + "Section.tsx"})
+		}
+		return files
+	},
+	resourceCards: [2]string{"spa-react/ResourceCards.tsx.tmpl", "frontend/src/components/ResourceCards.tsx"},
+	kindImports: func(plural string) []string {
+		return []string{
+			"import " + plural + "Form from './pages/" + plural + "/Form'",
+			"import " + plural + "Index from './pages/" + plural + "/Index'",
+			"import " + plural + "Show from './pages/" + plural + "/Show'",
+		}
+	},
+	childMarker: "{/* make:crud --parent adds the children's links and lists here. */}",
+	sectionUse:  func(component, to string) string { return "<" + component + " to={" + to + "} />" },
+	sectionImport: func(component string) string {
+		return "import " + component + " from '../../components/" + component + "'"
+	},
+	landing: spaPatch{"frontend/src/auth.tsx", "frontend/src/auth.tsx: GuestOnly sends a user who logs in to their orgs, useLocation().state?.from ?? '/orgs'",
+		func(s string) (string, bool) {
+			if strings.Contains(s, "state?.from ?? '/orgs'") {
+				return s, true
+			}
+			const old = "state?.from ?? '/account'"
+			if strings.Count(s, old) != 1 {
+				return "", false
+			}
+			s = strings.Replace(s, old, "state?.from ?? '/orgs'", 1)
+			return strings.Replace(s, "sent them\n * from, or their account.", "sent them\n * from, or their organizations.", 1), true
+		}},
+}
+
+// SPALayout is the layout of an SPA in framework, relative to the
+// project (frontend/src/Layout.tsx).
+func SPALayout(framework string) string { return "frontend/" + spaKits[framework].layout }
+
+// SPAExt is the extension of an SPA's pages in framework (.tsx).
+func SPAExt(framework string) string { return spaKits[framework].ext }

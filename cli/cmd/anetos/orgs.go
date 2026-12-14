@@ -90,8 +90,11 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		fmt.Fprintln(stdout, "updated main.go: schedules prunes expired invitations")
 	}
 	layout, mainNav := "views/layout.templ", "@mainNav"
-	if res.Framework != "" {
+	switch {
+	case res.Framework != "":
 		layout, mainNav = scaffold.InertiaLayout(res.Framework), "MainNav"
+	case res.SPAPages:
+		layout, mainNav = scaffold.SPALayout(res.SPA), "MainNav"
 	}
 	if res.Shared {
 		fmt.Fprintln(stdout, "updated app/handlers/pages.go: every page gets the request's org and error message")
@@ -104,6 +107,13 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if res.Flash {
 		fmt.Fprintf(stdout, "updated %s: it shows error messages\n", layout)
+	}
+	for _, f := range res.SPAUpdated {
+		what := "the org pages' routes"
+		if f != scaffold.SPARoutes(res.SPA) {
+			what = "a user who logs in lands on their orgs"
+		}
+		fmt.Fprintf(stdout, "updated %s: %s\n", f, what)
 	}
 	for _, f := range res.Env {
 		fmt.Fprintf(stdout, "updated %s: ORGS_* settings\n", f)
@@ -131,11 +141,18 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return finish(fmt.Errorf("the project doesn't build: %w", err))
 	}
 	if res.API {
-		updateOpenAPI(ctx, root, stdout, stderr)
+		updateOpenAPI(ctx, root, stdout, stderr) // and an SPA's API client
+	} else {
+		updateTypes(ctx, root, stdout, stderr) // an Inertia stack's pages
 	}
-	updateTypes(ctx, root, stdout, stderr)
 	printOrgsManual(stdout, res.Manual)
-	if res.SPA != "" {
+	switch {
+	case res.SPAPages:
+		fmt.Fprint(stdout, `
+The SPA's org pages are in frontend/src (pages/Orgs, pages/Org, orgs`+scaffold.SPAExt(res.SPA)+`),
+at /orgs/<slug>/…: they take ORGS_STRATEGY=path only, the default.
+`)
+	case res.SPA != "":
 		fmt.Fprint(stdout, `
 The SPA in frontend/ has no organization pages yet: build them on the
 endpoints (frontend/src/types/api.ts), and its /invitations page, where
@@ -150,7 +167,7 @@ Next:
 Users from before get their personal orgs with go run . orgs:personal.
 The org's own data: the guide "Generate organizations", step 5.
 `
-	if res.API {
+	if res.API && !res.SPAPages {
 		next = strings.Replace(next, "then register, and open /orgs", "then register, and GET /api/v1/orgs", 1)
 	}
 	if *noPersonal {

@@ -1,0 +1,133 @@
+import { Link, useNavigate, useParams } from 'react-router'
+import { api } from '../../api'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Flash, Input, PageHeader, Select, Table } from '../../components/ui'
+import { Form, text } from '../../form'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { useAction, useData, useNotify, useOrg } from '../../orgs'
+import NotFound from '../NotFound'
+
+// Org/Team shows a team's members, with the forms to add and remove them,
+// rename the team and delete it (anetos make:orgs).
+export default function Team() {
+  const t = useT()
+  const navigate = useNavigate()
+  const notify = useNotify()
+  const action = useAction()
+  const { org, path } = useOrg()
+  const id = Number(useParams().id)
+  const { data, failure, notFound, reload, version } = useData(
+    () => Promise.all([api.teams.show({ org: org.slug, id }), api.members.index({ org: org.slug })]),
+    org.slug + '/' + id,
+  )
+  const manage = org.can.manage_teams
+  useTitle(data ? data[0].name : '')
+  if (notFound) return <NotFound />
+  if (!data) return failure ? <Flash tone="error">{failure}</Flash> : null
+  const [team, members] = data
+  const onTeam = new Set(team.members ?? [])
+  const name = (user: string) => members.find((m) => m.user_id === user)?.name ?? user
+  const candidates = members.filter((m) => !onTeam.has(m.user_id)).map((m) => ({ value: m.user_id, label: m.name }))
+  return (
+    <>
+      <PageHeader title={team.name} lead={t('teams.lead')}>
+        {manage && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await api.teams.delete({ org: org.slug, id })
+                navigate(path('/teams'), { state: { notice: t('teams.deleted') } })
+              })
+            }
+          >
+            {t('teams.delete')}
+          </Button>
+        )}
+      </PageHeader>
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
+      {onTeam.size === 0 ? (
+        <Empty text={t('teams.no_members')} />
+      ) : (
+        <Table>
+          <tbody>
+            {[...onTeam].map((user) => (
+              <tr key={user}>
+                <td>{name(user)}</td>
+                <ActionsCell>
+                  {manage && (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      small
+                      disabled={action.busy}
+                      onClick={() =>
+                        action.run(async () => {
+                          await api.teams.members.remove({ org: org.slug, id, user })
+                          reload()
+                        })
+                      }
+                    >
+                      {t('teams.remove')}
+                    </Button>
+                  )}
+                </ActionsCell>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      {manage && (
+        <>
+          <Card title={t('teams.add')}>
+            <Form
+              key={version}
+              send={async (v) => {
+                await api.teams.members.add({ org: org.slug, id, user: text(v, 'user') })
+                reload()
+              }}
+            >
+              {({ errors, processing }) => (
+                <>
+                  <Field name="user" label={t('teams.fields.member')} error={errors.user}>
+                    <Select options={candidates} />
+                  </Field>
+                  <Actions>
+                    <Button disabled={processing || candidates.length === 0}>{t('teams.add')}</Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          </Card>
+          <Card title={t('teams.rename')}>
+            <Form
+              send={async (v) => {
+                await api.teams.update({ org: org.slug, id, name: text(v, 'name') })
+                reload()
+                notify(t('orgs.status.renamed'))
+              }}
+            >
+              {({ errors, processing }) => (
+                <>
+                  <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+                    <Input defaultValue={team.name} />
+                  </Field>
+                  <Actions>
+                    <Button variant="secondary" disabled={processing}>
+                      {t('teams.save')}
+                    </Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          </Card>
+        </>
+      )}
+      <p>
+        <Link to={path('/teams')}>{t('teams.back')}</Link>
+      </p>
+    </>
+  )
+}

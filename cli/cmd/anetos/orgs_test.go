@@ -10,8 +10,10 @@ import (
 	"testing"
 )
 
-// orgsProject makes a project of stack (web or api) with make:auth and
-// make:orgs (with flags), and returns its directory.
+// orgsProject makes a project of stack (web, api, an Inertia stack, or
+// spa-<framework>: the API stack with that SPA, its packages not
+// installed) with make:auth and make:orgs (with flags), and returns its
+// directory.
 func orgsProject(t *testing.T, stack, db string, flags ...string) string {
 	t.Helper()
 	repo, err := filepath.Abs("../../..")
@@ -20,6 +22,9 @@ func orgsProject(t *testing.T, stack, db string, flags ...string) string {
 	}
 	dir := filepath.Join(t.TempDir(), "team")
 	args := []string{"new", dir, "--stack=" + stack, "--replace", repo}
+	if spa, ok := strings.CutPrefix(stack, "spa-"); ok {
+		args = []string{"new", dir, "--stack=api", "--frontend=" + spa, "--skip-install", "--replace", repo}
+	}
 	if db != "" {
 		args = append(args, "--db="+db)
 	}
@@ -186,6 +191,46 @@ func TestMakeOrgsHandEdited(t *testing.T) {
 	}
 	if read(t, accounts) != edited {
 		t.Error("make:orgs changed the edited hooks")
+	}
+}
+
+// TestMakeOrgsSPAHandEdited checks make:orgs in an API project whose
+// SPA's layout and login were changed: it writes the org pages and their
+// routes, and lists the nav and the landing to change by hand.
+func TestMakeOrgsSPAHandEdited(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates and builds projects")
+	}
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "team")
+	if code, out, errOut := runCmd(t, "new", dir, "--stack=api", "--frontend=react", "--skip-install", "--replace", repo); code != 0 {
+		t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
+	}
+	t.Chdir(dir)
+	if code, out, errOut := runCmd(t, "make:auth"); code != 0 {
+		t.Fatalf("make:auth: %d\n%s\n%s", code, out, errOut)
+	}
+	for file, edit := range map[string][2]string{
+		"frontend/src/Layout.tsx": {`<NavLink to="/" label={t('nav.home')} />`, `<NavLink to="/" label="Home" />`},
+		"frontend/src/auth.tsx":   {"state?.from ?? '/account'", "state?.from ?? '/home'"},
+	} {
+		full := filepath.Join(dir, file)
+		src := read(t, full)
+		if !strings.Contains(src, edit[0]) {
+			t.Fatalf("%s lacks %q", file, edit[0])
+		}
+		if err := os.WriteFile(full, []byte(strings.Replace(src, edit[0], edit[1], 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, errOut := runCmd(t, "make:orgs")
+	if code != 0 || !strings.Contains(out, "frontend/src/Layout.tsx: <MainNav /> in the header's nav") ||
+		!strings.Contains(out, "frontend/src/auth.tsx: GuestOnly sends") || !strings.Contains(out, "updated frontend/src/routes.tsx: the org pages' routes") ||
+		!strings.Contains(out, "created frontend/src/pages/Org/Members.tsx") || strings.Contains(out, "updated frontend/src/Layout.tsx") {
+		t.Fatalf("make:orgs: %d\n%s\n%s", code, out, errOut)
 	}
 }
 

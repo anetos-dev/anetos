@@ -60,9 +60,11 @@ type OrgCrudResult struct {
 	Path string
 	// API says the project is an API project.
 	API bool
-	// SPA is the API project's single-page app ([SPAFramework]), whose
-	// pages come with v0.9's GEN3: none are written.
-	SPA string
+	// SPA is the API project's single-page app ([SPAFramework]);
+	// SPAPages says make:crud wrote the kind's pages into it (where it
+	// writes none yet, the app builds them on the endpoints).
+	SPA      string
+	SPAPages bool
 	// Kind is the kind made: resource, open, shared or child.
 	Kind string
 }
@@ -145,6 +147,22 @@ type orgCrud struct {
 	// InertiaUpLines are UpLines returning (nil, err).
 	PropsMarker, LoadMarker, PropField string
 	InertiaUpLines                     []string
+	// ParentFull says a child's parent is a full child: its own pages'
+	// URLs carry its chain.
+	ParentFull bool
+	// An API project's SPA pages (design D534), under the org's path: the
+	// route patterns of the list (projects/:project/tasks) and of an
+	// item's pages, before /:id (tasks); TypeScript expressions of the
+	// list's URL, an item's URL before its id (closed by the id and a
+	// parenthesis), the back link of an item's page and of a child's list
+	// (its parent's page); the API client's arguments of the list and of
+	// an item, from the URL's params, and their names (SPAOmit).
+	SPAList, SPAOwn                  string
+	SPAListURL, SPAOwnPre            string
+	SPABackURL, SPAParentURL         string
+	SPAListArgs, SPAOwnArgs, SPAOmit string
+	spa                              *spaOrgs // the SPA's, nil without its pages
+	spaFw                            string   // its framework
 }
 
 // orgTestSwap is an ancestor in a full child's URL, for its tests.
@@ -245,6 +263,12 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 	if d.Inertia {
 		o.Marker = inertiaStacks[fw].childMarker
 	}
+	if res.SPA != "" {
+		// The SPA's pages need make:orgs' (their org route, orgs.tsx).
+		if spa := spaKits[res.SPA].orgs; spa != nil && fileExists(filepath.Join(root, filepath.FromSlash(spa.files[0][1]))) {
+			o.spa, o.Marker, o.spaFw, res.SPAPages = spa, spa.childMarker, res.SPA, true
+		}
+	}
 	if opts.Parent != "" {
 		o.Kind = "child"
 	}
@@ -270,7 +294,7 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 	if err != nil {
 		return res, err
 	}
-	if !res.API {
+	if !res.API || res.SPAPages {
 		keys, err := localeKeys(filepath.Join(root, "locales", "en"))
 		if err != nil {
 			return res, err
@@ -325,6 +349,10 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 		}
 	}
 	o.names(d)
+	if res.SPAPages {
+		o.spaPaths(d)
+		d.Client = lowerCamel(d.Table)
+	}
 	d.Org = &o
 	res.Plural, res.Kind = d.Plural, o.Kind
 	switch {
@@ -351,6 +379,10 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 			[2]string{"api/handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
 			[2]string{"api/routes.go.tmpl", "routes/" + d.Table + ".go"},
 			[2]string{"api/test.go.tmpl", d.Table + "_test.go"})
+		if res.SPAPages {
+			files = append(files, [2]string{"locale.yaml.tmpl", "locales/en/" + d.Table + ".yaml"})
+			files = append(files, o.spa.kindFiles(d.Plural, o.Child)...)
+		}
 	case d.Inertia:
 		files = append(files,
 			[2]string{"handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
@@ -386,6 +418,9 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 		switch {
 		case res.API:
 			shared = append(shared, [2]string{"api/resources.go.tmpl", "app/handlers/org_resources.go"})
+			if res.SPAPages {
+				shared = append(shared, [2]string{"resources.yaml.tmpl", "locales/en/org_resources.yaml"}, o.spa.resourceCards)
+			}
 		case d.Inertia:
 			shared = append(shared,
 				[2]string{"resources.go.tmpl", "app/handlers/org_resources.go"},
@@ -570,6 +605,7 @@ func (o *orgCrud) chain(root string, d crudData, parent string, orgsGo []byte, a
 		return fmt.Errorf("--parent=%s: %s has no page of its own (routes/%s.go names no %s.show route; an inline child has none), and a child's list goes on its parent's page: choose a parent with pages (a resource, or a shallow or full child)", pm, pm, o.Parent.Table, o.Parent.Path)
 	}
 	wild := wildcards(pattern)
+	o.ParentFull = len(wild) > 1
 	if o.Full {
 		o.Chain = chain
 	} else {
@@ -669,6 +705,88 @@ func (o *orgCrud) upLines(d crudData) {
 		path.WriteString("/" + a.Path + `/" + orgID(` + ids[i] + `) + "`)
 	}
 	o.TestListPath = path.String() + "/" + d.Path + `"`
+}
+
+// spaPaths sets the SPA* paths and expressions of the kind's pages in an
+// API project's SPA: a child's under its chain's (Chain), as its
+// endpoints are; a full child's own pages too.
+func (o *orgCrud) spaPaths(d crudData) {
+	if !o.Child {
+		o.SPAList, o.SPAOwn = d.Path, d.Path
+		o.SPAListURL = "path('/" + d.Path + "')"
+		o.SPAOwnPre = "path('/" + d.Path + "/' + "
+		o.SPABackURL = o.SPAListURL
+		return
+	}
+	var route, args, omit []string
+	var url strings.Builder // path('/projects/' + params.project + '
+	url.WriteString("path('")
+	for _, a := range o.Chain {
+		route = append(route, a.Path, ":"+a.Param)
+		url.WriteString("/" + a.Path + "/' + params." + a.Param + " + '")
+		args = append(args, a.Param+": Number(params."+a.Param+")")
+		omit = append(omit, "'"+a.Param+"'")
+	}
+	chain := url.String()
+	o.SPAList = strings.Join(append(route, d.Path), "/")
+	o.SPAListURL = chain + "/" + d.Path + "')"
+	o.SPAListArgs = ", " + strings.Join(args, ", ")
+	if o.Full {
+		o.SPAOwn = o.SPAList
+		o.SPAOwnPre = chain + "/" + d.Path + "/' + "
+		o.SPAOwnArgs, o.SPAOmit = o.SPAListArgs, " | "+strings.Join(omit, " | ")
+		o.SPABackURL = o.SPAListURL
+	} else {
+		parentCol := o.ResCol
+		if !o.ParentIsRes {
+			parentCol = o.ParCol
+		}
+		o.SPAOwn = d.Path
+		o.SPAOwnPre = "path('/" + d.Path + "/' + "
+		o.SPABackURL = "path('/" + o.Parent.Path + "/' + item." + parentCol + " + '/" + d.Path + "')"
+	}
+	if o.ParentFull { // its own page's URL is the chain's
+		o.SPAParentURL = strings.TrimSuffix(chain, " + '") + ")"
+	} else {
+		o.SPAParentURL = "path('/" + o.Parent.Path + "/' + params." + o.Parent.Param + ")"
+	}
+}
+
+// fileExists reports whether there is a file at path.
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// spaSectionTo is the URL of a child's list on its parent's SPA page (a
+// TypeScript expression, of the page's item and params), "" where the
+// page can't tell it: a full child of a shallow child three levels below
+// the resource or more, whose row doesn't name every ancestor.
+func (o *orgCrud) spaSectionTo(d crudData) string {
+	if !o.Full {
+		return "path('/" + o.Parent.Path + "/' + item.id + '/" + d.Path + "')"
+	}
+	k := len(o.Chain) - 1
+	ids := make([]string, k)
+	switch {
+	case o.ParentFull || k == 0: // a child of the resource: its id alone
+		for i := range k {
+			ids[i] = "params." + o.Chain[i].Param
+		}
+	case k == 1:
+		ids[0] = "item." + naming.Snake(o.Chain[k].Link)
+	case k == 2:
+		ids[0], ids[1] = "item."+naming.Snake(o.Chain[k].ResGo), "item."+naming.Snake(o.Chain[k].Link)
+	default:
+		return ""
+	}
+	var url strings.Builder
+	url.WriteString("path('")
+	for i := range k {
+		url.WriteString("/" + o.Chain[i].Path + "/' + " + ids[i] + " + '")
+	}
+	url.WriteString("/" + o.Parent.Path + "/' + item.id + '/" + d.Path + "')")
+	return url.String()
 }
 
 // parentOf is a child's parent: the model its column marked "// its
@@ -1056,7 +1174,10 @@ func (o *orgCrud) edits(root string, d crudData, api bool) ([]orgEdit, []string,
 		manual = append(manual, m)
 	}
 	if api {
-		return edits, manual, nil
+		if o.spa != nil {
+			manual, err = o.spaEdits(d, manual, read, put)
+		}
+		return edits, manual, err
 	}
 	if d.Inertia {
 		manual, err := o.inertiaEdits(d, manual, read, put)
@@ -1439,6 +1560,73 @@ func (o *orgCrud) inertiaEdits(d crudData, manual []string, read func(string) ([
 		put(pageFile, "its page shows its "+d.PluralW, out)
 	} else {
 		manual = append(manual, fmt.Sprintf("In %s, show its %s: %s (%s)", pageFile, d.PluralW, use, imp))
+	}
+	return manual, nil
+}
+
+// spaEdits are edits' last ones in an API project's SPA (design D534):
+// the route table has the kind's pages, under the org's route; the org's
+// nav (components/MainNav) links to a kind's list; a child's section
+// links its parent's page to its list (D536).
+func (o *orgCrud) spaEdits(d crudData, manual []string, read func(string) ([]byte, error), put func(f, what string, src []byte)) ([]string, error) {
+	k := spaKits[o.spaFw]
+	if k.table {
+		file := "frontend/" + k.routes
+		routes := strings.Split(o.spa.kindRoutes(o.SPAList, o.SPAOwn, d.Plural), "\n")
+		imports := o.spa.kindImports(d.Plural)
+		src, err := read(file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		out, ok := insertBeforeLine(src, o.spa.kindsAt, routes, false)
+		if ok {
+			var s string
+			if s, ok = addTSImports(string(lf(out)), imports...); ok {
+				out = crlf([]byte(s), src)
+			}
+		}
+		if ok {
+			put(file, "the org's routes have the "+d.PluralW+" pages", out)
+		} else {
+			manual = append(manual, fmt.Sprintf("In %s, add the %s pages' routes to the org's (orgs/:org), before the members':\n\t%s\nwith their imports:\n\t%s", file, d.PluralW, strings.Join(routes, "\n\t"), strings.Join(imports, "\n\t")))
+		}
+	}
+	if !o.Child {
+		file := "frontend/src/components/MainNav" + k.ext
+		link := o.spa.navLink(d.Path, d.Key+".title")
+		src, err := read(file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if out, ok := insertBeforeLine(src, o.spa.navAt, []string{link}, false); ok {
+			put(file, "the org's nav links to the "+d.PluralW, out)
+		} else {
+			manual = append(manual, fmt.Sprintf("In %s, link to the %s among the org's links, before the members': %s", file, d.PluralW, link))
+		}
+		return manual, nil
+	}
+	section := d.Plural + "Section"
+	pageFile := "frontend/src/pages/" + o.Parent.Plural + "/Show" + k.ext
+	to := o.spaSectionTo(d)
+	if to == "" {
+		return append(manual, fmt.Sprintf("In %s, link to the %s (components/%s%s, to={the list's URL}): the page doesn't know every id of the list's URL", pageFile, d.PluralW, section, k.ext)), nil
+	}
+	use, imp := o.spa.sectionUse(section, to), o.spa.sectionImport(section)
+	src, err := read(pageFile)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	out, ok := insertBeforeLine(src, markerLine(o.Marker), []string{use}, false)
+	if ok {
+		var s string
+		if s, ok = addTSImports(string(lf(out)), imp); ok {
+			out = crlf([]byte(s), src)
+		}
+	}
+	if ok {
+		put(pageFile, "its page links to its "+d.PluralW, out)
+	} else {
+		manual = append(manual, fmt.Sprintf("In %s, link to its %s: %s (%s)", pageFile, d.PluralW, use, imp))
 	}
 	return manual, nil
 }

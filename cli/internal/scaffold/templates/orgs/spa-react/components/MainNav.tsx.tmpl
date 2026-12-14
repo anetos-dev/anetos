@@ -1,0 +1,52 @@
+import { useEffect } from 'react'
+import { useLocation, useMatch } from 'react-router'
+import { useAuth } from '../auth'
+import { NavLink } from '../Layout'
+import { useT } from '../i18n'
+import { forgetOrgs, useOrgDetail } from '../orgs'
+import { HeaderLink } from './ui'
+
+// MainNav is the header's nav (anetos make:orgs): in an org (its pages'
+// paths, /orgs/<slug>/…), its name, its pages and a link to the user's
+// other orgs; elsewhere, the home page and, to a logged-in user, their
+// orgs.
+export default function MainNav() {
+  const t = useT()
+  const { user } = useAuth()
+  useEffect(() => {
+    if (!user) forgetOrgs() // logged out: the next user's orgs are theirs
+  }, [user])
+  const path = useLocation().pathname
+  const slug = useMatch('/orgs/:org/*')?.params.org
+  const org = useOrgDetail(user ? slug : undefined)
+  if (!org) {
+    return (
+      <>
+        <NavLink to="/" label={t('nav.home')} />
+        {user && <NavLink to="/orgs" label={t('orgs.nav.orgs')} />}
+      </>
+    )
+  }
+  const home = '/orgs/' + org.slug
+  return (
+    <>
+      <HeaderLink href={home} label={org.name} current={path === home} />
+      <OrgNav home={home} />
+      {/* Not marked current: every org page's path is under /orgs. */}
+      <HeaderLink href="/orgs" label={t('orgs.nav.switch')} current={false} />
+    </>
+  )
+}
+
+// OrgNav links to the org's pages (home is the org's path): make:crud
+// --org adds its kinds' lists before the members.
+function OrgNav({ home }: { home: string }) {
+  const t = useT()
+  return (
+    <>
+      <NavLink to={home + '/members'} label={t('orgs.nav.members')} />
+      <NavLink to={home + '/teams'} label={t('orgs.nav.teams')} />
+      <NavLink to={home + '/settings'} label={t('orgs.nav.settings')} />
+    </>
+  )
+}

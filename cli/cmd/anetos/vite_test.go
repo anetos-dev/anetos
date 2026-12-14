@@ -278,9 +278,9 @@ func TestFrontendTestsListed(t *testing.T) {
 		t.Fatal("the Makefile's test-kits runs no -run '^Test…$$/^$(KITS_FRAMEWORK)…' test")
 	}
 	listed = append(listed, kits[1])
-	orgs := regexp.MustCompile(`-run '\^(\w+)\$\$/\^\$\(ORGS_FRAMEWORK\)`).FindStringSubmatch(makefile)
+	orgs := regexp.MustCompile(`-run '\^(\w+)\$\$/\^\(spa-\)\?\$\(ORGS_FRAMEWORK\)`).FindStringSubmatch(makefile)
 	if orgs == nil {
-		t.Fatal("the Makefile's test-orgs runs no -run '^Test…$$/^$(ORGS_FRAMEWORK)…' test")
+		t.Fatal("the Makefile's test-orgs runs no -run '^Test…$$/^(spa-)?$(ORGS_FRAMEWORK)…' test")
 	}
 	listed = append(listed, orgs[1])
 	files, err := filepath.Glob("*_test.go")

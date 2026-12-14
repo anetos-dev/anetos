@@ -3818,6 +3818,101 @@ Samiul's choices unless marked):
   `make:orgs` or `make:crud --org` any more. Review116: a failed
   `make:orgs` left `routes.ts` edited (now restored with the other
   edited files) (D529).
+- GEN3 (designed 2026-12-14) gives the API stack's single-page apps
+  (`--frontend=react|vue|svelte`) the org pages `make:orgs` and
+  `make:crud --org` write for the Inertia stacks, in three parts by
+  framework: GEN3a React (with the API changes and what the SPAs
+  share), GEN3b Vue, GEN3c Svelte (Samiul's choice) (D530).
+- The API says what the user may do: where a page chooses what to show,
+  the org API's responses carry a `can` object computed with the
+  handlers' own checks (an org's: manage members, invite, manage teams,
+  rename, transfer, delete; a kind's list: create; an item: update,
+  delete; a resource's people: give, invite, tokens), as GEN2's page
+  props carry the allowed URLs (D524). It adds fields to the api
+  stack's JSON and `openapi.json`, and the server still refuses what it
+  doesn't allow (Samiul's choice) (D531).
+- The SPAs' org pages support `ORGS_STRATEGY=path` only: their URLs are
+  `/orgs/:org/…` and their client calls `/api/v1/orgs/{org}/…`; with
+  `subdomain`, `make:orgs` and `make:crud --org` say the SPA's pages
+  need `path`, and the guide does too; subdomains for SPAs go to the
+  backlog (Samiul's choice) (D532).
+- A resource's page keeps the card creating tokens limited to it, as
+  every stack's (D509), though the SPAs' account pages have no token
+  pages (Samiul's choice) (D533).
+- Claude's calls: the SPA's org pages are the Inertia stacks' pages on
+  the generated client: the user's orgs, an org's overview, members,
+  teams, a team, settings (each transfer or deletion step with the
+  password in its request), the invitation link's page (`/invitations`,
+  the token from the URL's fragment, looked up and accepted through
+  `o.InvitationRoutes`), and a kind's pages; the current org comes from
+  the URL (`:org`) and its name and `can` from `GET /api/v1/orgs/{org}`,
+  kept by the org's layout route for its pages; `make:orgs` puts the
+  org's nav in the SPA's layout, and after logging in the user lands on
+  their orgs (D534).
+- Claude's calls: the API keeps answering keys and times (a role's
+  key, `joined_at`); the SPA shows them in the page's language from the
+  app's catalogs (`messages.ts`, as its other text) and `Intl` (D535).
+- Claude's calls: a parent's page loads each child's section itself
+  (the child's list endpoint, or its first page for an inline child,
+  with the form to add one), at a marker line of the parent's page that
+  `make:crud --parent` adds to (D536).
+- Claude's calls: CI's `orgs` jobs also build an API project's SPA of
+  their framework with `make:auth`, `make:orgs` and the `make:crud
+  --org` kinds (type-checked and built); the API project's generated Go
+  tests assert the `can` fields; each part is checked in a browser
+  before its commit (D537).
+- GEN3a (built 2026-12-14): the React SPA's org pages. `make:orgs` in
+  an API project with the React SPA writes `frontend/src/orgs.tsx`
+  (`OrgLayout`, the route of an org's pages, which loads the org afresh
+  on entering it and gives its pages `useOrg`; `loadOrg`, the orgs
+  loaded, shared with `MainNav`; `useData`, `useAction`, `useNotify`
+  and `useOrgText`, the pages' loading, buttons, notices and text),
+  `pages/Orgs/Index` and `InvitationLink`, `pages/Org/Overview`,
+  `Members`, `Teams`, `Team` and `Settings`, `components/MainNav` and
+  the react stack's `ProofFields`, and the web stack's `orgs.yaml` (the
+  pages' text, a superset of the API's); it adds their routes before
+  `NotFound`'s (`orgs`, `invitations`, and `orgs/:org` with the org's
+  pages as children), `<MainNav />` in place of the layout's home link
+  and `GuestOnly`'s landing on `/orgs` (`spaOrgs` in the kit, nil for
+  Vue and Svelte until GEN3b and GEN3c) (D538).
+- A kind's SPA pages are at its endpoints' paths without `/api/v1`
+  (`/orgs/acme/projects/7/tasks`, `/orgs/acme/tasks/12`), their routes
+  children of `orgs/:org`, before its `members` route; the org's home is
+  `/orgs/<slug>` (the index route), and its nav, the URL's org
+  (`useMatch('/orgs/:org/*')`). The scaffold computes the pages' URL
+  expressions from the kind's chain (`SPAListURL`, `SPAOwnPre`,
+  `SPABackURL`, `SPAParentURL`, the client's `SPAListArgs`): a full
+  child's from the URL's params, a shallow child's back link from its
+  row's parent column (D539).
+- D536 changed in building: the API has no inline children (an inline
+  child is shallow there, D508), so every child's section on its
+  parent's page is a link to its list (`<TasksSection to={…} />`),
+  loading nothing; the URL comes from the parent's row, or the URL's
+  params when the parent is a full child; a full child of a shallow
+  child two levels or more below the resource, whose row doesn't name
+  every id of the list's URL, gets the line printed to add by hand. The
+  people card's token form takes the password, as the endpoint does
+  (D540).
+- The org API adds the change's recipient's name (`to_name`), as the
+  settings pages show it. The invitation link's page keeps the token in
+  the tab's `sessionStorage` while a visitor logs in or registers, and
+  drops it once accepted or declined. `make:orgs` and `make:crud --org`
+  in an API project wrote the frontend's types twice (`updateOpenAPI`
+  writes them): fixed. CI's `orgs` jobs run `TestOrgsFrontend/^(spa-)?
+  <framework>$` (`make test-orgs`), and `TestMakeCrudOrg/spa-react` and
+  `TestMakeOrgsSPAHandEdited` check the edits without Node. D532
+  changed in building: `make:orgs` says on every SPA run that the pages
+  take `ORGS_STRATEGY=path` (the strategy deployed isn't in the files it
+  reads), and the settings files' comment says it; `make:crud --org`
+  says nothing. Review117's findings fixed: a full child of the resource
+  got no link on its parent's page, the SPA edits' lines missed CRLF
+  files, `can.approve` didn't require an owner, removing oneself left a
+  blank page, the orgs loaded outlived a logout, a gone invitation's
+  token stayed kept, `make:crud --org` wrote pages into an SPA without
+  `make:orgs`' (now the endpoints only), and the types weren't written
+  in a project without `openapi.json`'s command. The cli module's race
+  tests took 887 s on two cores, near `make test`'s 15-minute timeout:
+  now 25 minutes (D541).
 
 ---
 
@@ -4919,6 +5014,18 @@ unless new information arrives), **Open**, **Superseded**.
 | D527 | Inertia assertions read the props without the `messages` prop; `TestOrgsFrontend` builds each stack's org pages | Accepted (review114) | The catalog in `messages` made text assertions trivially true |
 | D528 | The vue stack's org pages: the react stack's as Vue components, a component a file, sections used by prop name, the layout's unused `NavLink` import taken out | Accepted (review115) | The pages behave alike in both stacks; Vue's conventions where they differ |
 | D529 | The svelte stack's org pages as Svelte components; `routes.ts`'s `route()` gets the org's slug, as it gets the locale's prefix; no stack refused | Accepted (review116) | Svelte's `route()` already reads the page on every call; editing the layout would add a second place |
+| D530 | GEN3 in three parts by framework: React (with the API changes), Vue, Svelte | Accepted | Samiul's choice, as GEN2 |
+| D531 | The org API's responses carry `can`, computed with the handlers' checks, for the SPAs' pages | Accepted | Samiul's choice: users see only what they may do; the server still decides |
+| D532 | The SPAs' org pages with `ORGS_STRATEGY=path` only; `subdomain` documented and warned about | Accepted | Samiul's choice: subdomains need the SPA on the org's host, and the dev server can't serve them; backlog |
+| D533 | The SPA's resource page keeps the limited-token card | Accepted | Samiul's choice, as D509 |
+| D534 | The SPA's org pages: the Inertia stacks' on the client, the org from the URL, its `can` from the org's endpoint, the nav in the layout | Accepted | Same pages and behavior in every stack |
+| D535 | The API answers keys and times; the SPA shows them from the catalogs and `Intl` | Accepted | The API stays language-neutral for its other clients |
+| D536 | A parent's SPA page loads its children's sections itself, at a marker line | Accepted | An SPA page has no server props to carry them |
+| D537 | CI's `orgs` jobs build each framework's SPA too; the API tests assert `can` | Accepted | Evidence for every SPA, as for the stacks |
+| D538 | GEN3a: the React SPA's org pages, with `orgs.tsx` shared by them and the nav | Accepted | The Inertia stacks' pages on the generated client (D534) |
+| D539 | A kind's SPA pages at its endpoints' paths, under the org's route; the org's home its index route | Accepted | One set of paths for the API and its client |
+| D540 | Every child's SPA section is a link to its list (D536 changed: the API has no inline children) | Accepted | Nothing for the parent's page to load |
+| D541 | The API gives a change's recipient's name; the invitation token survives logging in; types written once | Accepted | Found in building and in the browser |
 
 ---
 
@@ -5080,3 +5187,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-14 | GEN2a (the react stack's `make:orgs` and `make:crud --org`) built: D523–D527; review114's findings fixed; the slug field's `pattern` fixed in the web stack and `examples/orgs` |
 | 2026-12-14 | GEN2b (the vue stack's organizations) built: D528 |
 | 2026-12-14 | GEN2c (the svelte stack's organizations) built: D529 |
+| 2026-12-14 | GEN3 (the SPAs' organizations) designed: D530–D537 |
+| 2026-12-14 | GEN3a (the React SPA's organizations) built: D538–D541 |

@@ -1,0 +1,113 @@
+[[- $o := .Org -]]
+import { Link, useNavigate, useParams } from 'react-router'
+import { api } from '../../api'
+[[- if $o.Resource]]
+import ResourceCards from '../../components/ResourceCards'
+[[- end]]
+import { [[if .HasBool]]Badge, [[end]]Button, Card, Cluster, Detail, Details, Flash, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader } from '../../components/ui'
+import { useFormat, useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { useAction, useData, useOrg } from '../../orgs'
+import NotFound from '../NotFound'
+[[- if $o.Resource]]
+import type { Api[[.Plural]]PeopleGiveInput } from '../../types/api'
+[[- end]]
+
+// [[.Plural]]/Show shows [[.AWords]][[if $o.Resource]], who has a role on it,[[end]] and the buttons and forms
+// the user's roles allow (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]).
+export default function Show() {
+  const t = useT()
+  const f = useFormat()
+  const navigate = useNavigate()
+  const action = useAction()
+  const { org, path } = useOrg()
+  const params = useParams()
+  const id = Number(params.id)
+  const { data: item, failure, notFound } = useData(() => api.[[.Client]].show({ org: org.slug[[$o.SPAOwnArgs]], id }), [[$o.SPAOwnPre]]id))
+[[- if .TitleF]]
+  const title = item ? item.[[.TitleF.Name]] : ''
+[[- else]]
+  const title = item ? t('[[.Key]].one', { id: item.id }) : ''
+[[- end]]
+  useTitle(title)
+  if (notFound) return <NotFound />
+  if (!item) return failure ? <Flash tone="error">{failure}</Flash> : null
+  const back = [[$o.SPABackURL]]
+  return (
+    <>
+      <PageHeader title={title}>
+        <Cluster>
+          {item.can.update && (
+            <LinkButton href={[[$o.SPAOwnPre]]id) + '/edit'} variant="secondary">
+              {t('[[.Key]].edit')}
+            </LinkButton>
+          )}
+          {item.can.delete && (
+            <Button
+              type="button"
+              variant="danger"
+              disabled={action.busy}
+              onClick={() =>
+                action.run(async () => {
+                  await api.[[.Client]].delete({ org: org.slug[[$o.SPAOwnArgs]], id })
+                  navigate(back, { state: { notice: t('[[.Key]].deleted') } })
+                })
+              }
+            >
+              {t('[[.Key]].delete')}
+            </Button>
+          )}
+        </Cluster>
+      </PageHeader>
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
+      <Card>
+        <Details>
+[[- range .Fields]]
+          <Detail term={t('[[$.Key]].fields.[[.Name]]')}>
+[[- if eq .Kind "text"]]
+            <Multiline text={item.[[.Name]]} />
+[[- else if eq .Kind "email"]]
+            <a href={'mailto:' + item.[[.Name]]}>{item.[[.Name]]}</a>
+[[- else if eq .Kind "bool"]]
+            <YesNo yes={item.[[.Name]]} />
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+            {f.number(item.[[.Name]])}
+[[- else if eq .Kind "date"]]
+            {item.[[.Name]] && f.date(item.[[.Name]])}
+[[- else]]
+            {item.[[.Name]]}
+[[- end]]
+          </Detail>
+[[- end]]
+          <Detail term={t('[[.Key]].created_at')}>{f.dateTime(item.created_at)}</Detail>
+        </Details>
+      </Card>
+[[- if not $o.Shared]]
+      [[$o.Marker]]
+[[- end]]
+[[- if $o.Resource]]
+      <ResourceCards
+        key={id}
+        resource={{
+          people: () => api.[[.Client]].people({ org: org.slug, id }),
+          give: (who, role) => api.[[.Client]].peopleGive({ org: org.slug, id, who, role: role as Api[[.Plural]]PeopleGiveInput['role'] }),
+          remove: (who) => api.[[.Client]].peopleRemove({ org: org.slug, id, who }),
+          invite: (email, role) => api.[[.Client]].invite({ org: org.slug, id, email, role: role as Api[[.Plural]]PeopleGiveInput['role'] }),
+          token: (name, password, code) => api.[[.Client]].tokens.create({ org: org.slug, id, name, password, code }),
+        }}
+      />
+[[- end]]
+      <p>
+        <Link to={back}>{t('[[.Key]].back')}</Link>
+      </p>
+    </>
+  )
+}
+[[- if .HasBool]]
+
+// YesNo shows a yes-or-no field.
+function YesNo({ yes }: { yes: boolean }) {
+  const t = useT()
+  return yes ? <Badge tone="success">{t('[[.Key]].answer_yes')}</Badge> : <Badge>{t('[[.Key]].answer_no')}</Badge>
+}
+[[- end]]

@@ -1,0 +1,31 @@
+import { Link } from 'react-router'
+import { Card, PageHeader } from '../../components/ui'
+import { useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { useOrg } from '../../orgs'
+
+// Org/Overview is an org's first page: its name, the user's place in it,
+// and its pages (anetos make:orgs).
+export default function Overview() {
+  const t = useT()
+  const { org, path } = useOrg()
+  useTitle(org.name)
+  return (
+    <>
+      <PageHeader title={org.name} lead={t(org.personal ? 'orgs.overview.personal' : 'orgs.overview.lead')} />
+      <Card title={t('orgs.overview.pages')}>
+        <ul>
+          <li>
+            <Link to={path('/members')}>{t('orgs.nav.members')}</Link>
+          </li>
+          <li>
+            <Link to={path('/teams')}>{t('orgs.nav.teams')}</Link>
+          </li>
+          <li>
+            <Link to={path('/settings')}>{t('orgs.nav.settings')}</Link>
+          </li>
+        </ul>
+      </Card>
+    </>
+  )
+}

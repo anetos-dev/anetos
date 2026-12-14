@@ -22,8 +22,9 @@ model org-owned by hand.
 - A project of any stack with organizations: `go tool anetos
   make:auth`, then `go tool anetos make:orgs` ([Generate
   organizations](organizations-generated.md)).
-- In an API project with a single-page app, `make:crud --org` writes
-  the endpoints, not the app's pages.
+- In an API project with a React single-page app, `make:crud --org`
+  writes the app's pages too; with a Vue or Svelte app, the endpoints
+  only, for now.
 
 ## Steps
 
@@ -104,7 +105,10 @@ A parent's page links to its children (or lists them, for `inline`):
 `// make:crud --parent adds the children's links and lists here.` of the
 parent's page. A child's pages under `full` nesting load each id of the
 URL in the one before it, so a URL mixing two chains finds nothing. In
-an API project, `inline` is `shallow`.
+an API project, `inline` is `shallow`; its SPA's pages are at the
+endpoints' paths without `/api/v1`, and a parent's page links to each
+child's list (at the line `{/* make:crud --parent adds the children's
+links and lists here. */}`).
 
 ### 4. Add the org's own data
 
@@ -186,6 +190,17 @@ way (lead, contributor, viewer) and its tasks on the project's page.
   :section="tasksSection" />` in Vue) to its page, each before the line
   `make:crud --parent adds … here`. The org's nav is
   `frontend/src/components/MainNav`, which each kind's list joins.
+- In an API project, each answer says what the user may do (`can`): an
+  item `update` and `delete`, a list `create`, a resource's people
+  `give`, `give_teams`, `invite` and `token`, from the same checks as
+  the handlers'. Its React SPA's pages (`frontend/src/pages/<Models>`,
+  a child's link on its parent's page in
+  `frontend/src/components/<Models>Section.tsx`, the people cards in
+  `ResourceCards.tsx`) show only those buttons; their routes go in the
+  org's, in `frontend/src/routes.tsx`, and the org's nav
+  (`components/MainNav.tsx`) links to a resource's or shared kind's
+  list. The kind's text is in `locales/en/<table>.yaml`, as in the
+  other stacks.
 
 ### Change who may do what
 

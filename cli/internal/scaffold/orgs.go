@@ -141,9 +141,14 @@ type OrgsResult struct {
 	Env []string
 	// API says the project is an API project ([IsAPI]): JSON endpoints.
 	API bool
-	// SPA is the framework of the API project's single-page app, which
-	// make:orgs writes no pages for (yet), "" for none.
-	SPA string
+	// SPA is the framework of the API project's single-page app, "" for
+	// none; SPAPages says make:orgs wrote its org pages (where it writes
+	// none yet, the app builds them on the endpoints).
+	SPA      string
+	SPAPages bool
+	// SPAUpdated are the SPA's files make:orgs changed besides the
+	// layout: the route table, the login's landing (auth).
+	SPAUpdated []string
 	// Manual are the edits make:orgs couldn't make, for the app to make
 	// by hand.
 	Manual []string
@@ -183,6 +188,19 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		files, names = orgsAPIFiles, orgsAPINames
 		dirs = []string{"app/handlers", "app/models", "routes", "locales"}
 		res.SPA = SPAFramework(root)
+		if o := spaKits[res.SPA].orgs; o != nil {
+			// The SPA's pages: the org pages' English text (a superset of
+			// the API's) with them.
+			files = slices.Clone(files)
+			for i := range files {
+				if files[i][1] == "locales/en/orgs.yaml" {
+					files[i][0] = "locale.yaml.tmpl"
+				}
+			}
+			files = append(files, o.files...)
+			dirs = append(dirs, "frontend/src")
+			res.SPAPages = true
+		}
 	}
 	if framework != "" {
 		files, names = slices.Clone(orgsInertiaFiles), orgsInertiaNames
@@ -241,6 +259,10 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		if f := inertiaStacks[framework].paramsFile; f != "" {
 			edited = append(edited, "frontend/src/"+f)
 		}
+	}
+	if res.SPAPages {
+		k := spaKits[res.SPA]
+		edited = append(edited, "frontend/"+k.routes, "frontend/"+k.layout, k.orgs.landing.file)
 	}
 	before := map[string][]byte{}
 	for _, name := range edited {
@@ -370,11 +392,31 @@ and in SharedProps:
 		}
 	}
 
+	if res.SPAPages {
+		manual, err := addSPAOrgs(root, res.SPA)
+		if err != nil {
+			return undo(err)
+		}
+		k := spaKits[res.SPA]
+		changed := func(file string) bool {
+			return !slices.ContainsFunc(manual, func(m string) bool { return strings.HasPrefix(m, file+":") })
+		}
+		res.Nav = changed("frontend/" + k.layout)
+		for _, f := range []string{"frontend/" + k.routes, k.orgs.landing.file} {
+			if k.table || f != "frontend/"+k.routes {
+				if changed(f) {
+					res.SPAUpdated = append(res.SPAUpdated, f)
+				}
+			}
+		}
+		res.Manual = append(res.Manual, manual...)
+	}
+
 	for _, name := range []string{".env", ".env.example", "deploy/production.env.example"} {
 		if before[name] == nil {
 			continue
 		}
-		added, err := addSettings(filepath.Join(root, filepath.FromSlash(name)), orgsSettings(res.API, opts.NoPersonal, before[name]))
+		added, err := addSettings(filepath.Join(root, filepath.FromSlash(name)), orgsSettings(res.API, res.SPAPages, opts.NoPersonal, before[name]))
 		if added || err != nil {
 			res.Env = append(res.Env, name)
 		}
@@ -654,11 +696,16 @@ func addErrorFlash(layout string) (bool, error) {
 // orgsSettings is the ORGS_* block of a settings file (current is its
 // content): the defaults, commented out, but ORGS_PERSONAL=false without
 // personal orgs, and in an API project ORGS_INVITE_URL, the client's page
-// for an invitation's link.
-func orgsSettings(api, noPersonal bool, current []byte) string {
+// for an invitation's link; with the SPA's pages, that they take the
+// path strategy.
+func orgsSettings(api, spa, noPersonal bool, current []byte) string {
 	personal := "# ORGS_PERSONAL=true"
 	if noPersonal {
 		personal = "ORGS_PERSONAL=false"
+	}
+	strategy := ""
+	if spa {
+		strategy = "# The SPA's org pages (frontend/src) take the path strategy only.\n"
 	}
 	invite := ""
 	if api {
@@ -677,7 +724,7 @@ ORGS_INVITE_URL=` + client + "/invitations#{token}\n"
 # invitations last 7 days; a transfer or deletion waits for another
 # owner's approval and lapses after 7 days; a confirmed transfer happens
 # a day later; a deleted org can be restored for 30 days.
-# ORGS_STRATEGY=path
+` + strategy + `# ORGS_STRATEGY=path
 # ORGS_PATH_PREFIX=orgs
 ` + personal + `
 # ORGS_INVITE_TTL=168h

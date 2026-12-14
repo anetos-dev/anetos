@@ -92,18 +92,21 @@ func makeOrgCrud(ctx context.Context, root string, pos []string, opts scaffold.O
 	if err := runGo(ctx, root, stderr, "build", "./..."); err != nil {
 		return finish(fmt.Errorf("the project doesn't build: %w", err))
 	}
-	updateTypes(ctx, root, stdout, stderr) // an Inertia stack's pages; an SPA's API client
 	if res.API {
-		updateOpenAPI(ctx, root, stdout, stderr)
-		if res.SPA != "" {
-			fmt.Fprintf(stdout, "\nThe %s SPA's pages for them come with v0.9's GEN3: the endpoints are ready for yours.\n", res.SPA)
+		updateOpenAPI(ctx, root, stdout, stderr) // and an SPA's API client
+		if res.SPA != "" && !res.SPAPages {
+			fmt.Fprintf(stdout, "\nThe %s SPA has no pages for them yet: the endpoints are ready for yours.\n", res.SPA)
 		}
+	} else {
+		updateTypes(ctx, root, stdout, stderr) // an Inertia stack's pages
 	}
 	path := wildcard.ReplaceAllString(res.Path, "<$1>")
 	where := "then open " + path
 	switch {
 	case res.Path == "":
 		where = "they're on their parent's page"
+	case res.SPAPages:
+		where = "then open " + strings.TrimPrefix(path, "/api/v1")
 	case res.API:
 		where = "then GET " + path
 	}

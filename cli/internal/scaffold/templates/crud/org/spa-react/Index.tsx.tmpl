@@ -1,0 +1,135 @@
+[[- $o := .Org -]]
+import { Link, [[if $o.Child]]useParams, [[end]]useSearchParams } from 'react-router'
+import { api } from '../../api'
+import { ActionsCell, [[if .HasBool]]Badge, [[end]]Button, Empty, Flash, LinkButton, PageHeader, Pagination, SROnly, Table } from '../../components/ui'
+import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+import { useTitle } from '../../Layout'
+import { useAction, useData, useNotify, useOrg } from '../../orgs'
+
+// [[.Plural]]/Index lists a page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]]
+// --parent=[[$o.Parent.Model]][[end]]): yours to change. The URL's ?page= goes to the API's list; its
+// buttons are those the user's roles allow (can). Its text is in
+// locales/en/[[.Key]].yaml.
+export default function Index() {
+  const t = useT()
+[[- if .HasListFormat]]
+  const f = useFormat()
+[[- end]]
+  const notify = useNotify()
+  const action = useAction()
+  const { org, path } = useOrg()
+[[- if $o.Child]]
+  const params = useParams()
+[[- end]]
+  const [query] = useSearchParams()
+  const number = Number(query.get('page')) || 1
+  const list = [[$o.SPAListURL]]
+  const { data: page, failure, reload } = useData(() => api.[[.Client]].index({ org: org.slug[[$o.SPAListArgs]], page: number }), list + '?' + number)
+  useTitle(t('[[.Key]].title'))
+  if (!page) return failure ? <Flash tone="error">{failure}</Flash> : null
+  const at = (n: number) => (n >= 1 && n <= page.last_page ? '?page=' + n : undefined)
+  return (
+    <>
+      <PageHeader title={t('[[.Key]].title')}[[if not $o.Child]] lead={org.name}[[end]]>
+        {page.can.create && <LinkButton href={list + '/new'}>{t('[[.Key]].new')}</LinkButton>}
+      </PageHeader>
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
+      {page.total === 0 ? (
+        <Empty text={t('[[.Key]].empty')} />
+      ) : (
+        <>
+          <Table>
+            <thead>
+              <tr>
+[[- if not .TitleF]]
+                <th>#</th>
+[[- end]]
+[[- range .ListFields]]
+                <th>{t('[[$.Key]].fields.[[.Name]]')}</th>
+[[- end]]
+                <th>
+                  <SROnly text={t('[[.Key]].actions')} />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {page.data.map((row) => (
+                <tr key={row.id}>
+[[- if not .TitleF]]
+                  <td>
+                    <Link to={[[$o.SPAOwnPre]]row.id)}>{row.id}</Link>
+                  </td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+                  <td>
+                    <Link to={[[$o.SPAOwnPre]]row.id)}>{row.[[.Name]]}</Link>
+                  </td>
+[[- else if eq .Kind "bool"]]
+                  <td>
+                    <YesNo yes={row.[[.Name]]} />
+                  </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+                  <td>{f.number(row.[[.Name]])}</td>
+[[- else if eq .Kind "date"]]
+                  <td>{row.[[.Name]] && f.date(row.[[.Name]])}</td>
+[[- else]]
+                  <td>{row.[[.Name]]}</td>
+[[- end]]
+[[- end]]
+                  <ActionsCell>
+                    {row.can.update && (
+                      <LinkButton href={[[$o.SPAOwnPre]]row.id) + '/edit'} variant="secondary" small>
+                        {t('[[.Key]].edit')}
+                      </LinkButton>
+                    )}{' '}
+                    {row.can.delete && (
+                      <Button
+                        type="button"
+                        variant="danger"
+                        small
+                        disabled={action.busy}
+                        onClick={() =>
+                          action.run(async () => {
+                            await api.[[.Client]].delete({ org: org.slug[[$o.SPAOwnArgs]], id: row.id })
+                            reload()
+                            notify(t('[[.Key]].deleted'))
+                          })
+                        }
+                      >
+                        {t('[[.Key]].delete')}
+                      </Button>
+                    )}
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+          {page.last_page > 1 && (
+            <Pagination
+              label={t('[[.Key]].pages')}
+              prev={at(page.current_page - 1)}
+              prevLabel={t('[[.Key]].previous')}
+              status={t('[[.Key]].page', { page: page.current_page, pages: page.last_page })}
+              next={at(page.current_page + 1)}
+              nextLabel={t('[[.Key]].next')}
+            />
+          )}
+        </>
+      )}
+[[- if $o.Child]]
+      <p>
+        <Link to={[[$o.SPAParentURL]]}>{t('[[.Key]].back_parent')}</Link>
+      </p>
+[[- end]]
+    </>
+  )
+}
+[[- if .HasBool]]
+
+// YesNo shows a yes-or-no field.
+function YesNo({ yes }: { yes: boolean }) {
+  const t = useT()
+  return yes ? <Badge tone="success">{t('[[.Key]].answer_yes')}</Badge> : <Badge>{t('[[.Key]].answer_no')}</Badge>
+}
+[[- end]]

@@ -11,14 +11,15 @@ import (
 )
 
 // orgsFrontends are the Inertia stacks make:orgs and make:crud --org
-// write pages for (design D515: React first, then Vue and Svelte).
-var orgsFrontends = []string{"react", "vue", "svelte"}
+// write pages for (design D515: React first, then Vue and Svelte), and
+// the API project's SPAs ("spa-" and the framework; D530: React first).
+var orgsFrontends = []string{"react", "vue", "svelte", "spa-react"}
 
-// Each Inertia stack's organization pages build (design D516): a project
-// with make:auth, make:orgs and the kinds of orgKinds, through the
-// command (which updates the frontend's types), type-checked and built by
-// anetos build, its Go tests run. CI runs a framework a job: -run
-// 'TestOrgsFrontend/react'.
+// Each Inertia stack's and SPA's organization pages build (design D516,
+// D537): a project with make:auth, make:orgs and the kinds of orgKinds,
+// through the command (which updates the frontend's types), type-checked
+// and built by anetos build, its Go tests run. CI runs a framework a job,
+// its stack's and its SPA's: -run 'TestOrgsFrontend/^(spa-)?react$'.
 func TestOrgsFrontend(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates and builds projects")
@@ -33,7 +34,11 @@ func TestOrgsFrontend(t *testing.T) {
 	for _, fw := range orgsFrontends {
 		t.Run(fw, func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "team")
-			if code, out, errOut := runCmd(t, "new", dir, "--stack="+fw, "--replace", repo); code != 0 {
+			stack := []string{"--stack=" + fw}
+			if spa, ok := strings.CutPrefix(fw, "spa-"); ok {
+				stack = []string{"--stack=api", "--frontend=" + spa}
+			}
+			if code, out, errOut := runCmd(t, append(append([]string{"new", dir}, stack...), "--replace", repo)...); code != 0 {
 				t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
 			}
 			t.Chdir(dir)
