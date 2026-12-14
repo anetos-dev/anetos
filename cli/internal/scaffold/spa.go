@@ -147,6 +147,13 @@ type spaOrgs struct {
 	routes  string
 	imports []string
 	page    string
+	// guard is the routes' component that requires a logged-in user,
+	// imported from auth with the routes where the table lacks it; ""
+	// where routes say it themselves (Vue's meta), and guarded is then
+	// the file and the call that check them (make:auth's), whose absence
+	// make:orgs reports.
+	guard   string
+	guarded [2]string
 	// kindsAt is the org route's line make:crud --org puts its kind's
 	// routes before (its children's); kindRoutes are those, of the
 	// kind's pages (its plural): its list at list, an item's pages under
@@ -154,10 +161,13 @@ type spaOrgs struct {
 	kindsAt    *regexp.Regexp
 	kindRoutes func(list, own, plural string) string
 	// homeNav is the layout's link to the home page, which MainNav
-	// (mainNav, imported with mainNavImport) takes the place of.
+	// (mainNav, imported with mainNavImport) takes the place of; navImport
+	// is the layout's import of NavLink, taken out once no NavLink is
+	// left (nil where the layout defines it).
 	homeNav       *regexp.Regexp
 	mainNav       string
 	mainNavImport string
+	navImport     *regexp.Regexp
 	// navAt is MainNav's link to the members, which make:crud --org puts
 	// a link to its kind's list before; navLink is that link.
 	navAt   *regexp.Regexp
@@ -290,6 +300,7 @@ var spaKits = map[string]spaKit{
 				}},
 		},
 		rawHTML: "v-html",
+		orgs:    vueOrgs,
 	},
 	"svelte": {
 		name: "Svelte", router: "@sveltejs/kit", ext: ".svelte",
@@ -555,12 +566,23 @@ func addSPAPages(root string, d crudData) ([]string, error) {
 				return addTSImports(s, imports...)
 			}})
 	}
-	patches = append(patches, spaPatch{"frontend/" + k.layout, "frontend/" + k.layout + ": a link to the list in the header's nav, " + link,
+	// After make:orgs, the header's nav is MainNav's: the link goes after
+	// its home link, which a visitor and a user outside an org see.
+	nav := "frontend/" + k.layout
+	if main := "frontend/" + k.lib + "/components/MainNav" + k.ext; k.orgs != nil && fileExists(filepath.Join(root, filepath.FromSlash(main))) {
+		if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(nav))); err == nil && bytes.Contains(b, []byte(k.orgs.mainNav)) {
+			nav = main
+		}
+	}
+	patches = append(patches, spaPatch{nav, nav + ": a link to the list in the header's nav, " + link,
 		func(s string) (string, bool) {
 			if strings.Contains(s, link) {
 				return s, true
 			}
 			end := frontNavEnd(s)
+			if nav != "frontend/"+k.layout {
+				end = len(s)
+			}
 			if end < 0 {
 				return "", false
 			}
@@ -590,8 +612,8 @@ func addSPAOrgs(root, framework string) ([]string, error) {
 					return s, true
 				}
 				imports := o.imports
-				if !strings.Contains(s, "RequireUser") { // make:auth's import, as a hand-made table may lack it
-					imports = append(slices.Clone(imports), "import { RequireUser } from './auth'")
+				if o.guard != "" && !strings.Contains(s, o.guard) { // make:auth's import, as a hand-made table may lack it
+					imports = append(slices.Clone(imports), "import { "+o.guard+" } from './auth'")
 				}
 				s, ok := addSPARoutes(s, k.notFound, o.routes)
 				if !ok {
@@ -611,10 +633,18 @@ func addSPAOrgs(root, framework string) ([]string, error) {
 					return "", false
 				}
 				s = s[:m[0]] + s[m[2]:m[3]] + o.mainNav + "\n" + s[m[1]:]
+				if o.navImport != nil && !strings.Contains(s, "<NavLink") {
+					s = o.navImport.ReplaceAllString(s, "")
+				}
 				return addTSImports(s, o.mainNavImport)
 			}},
 		o.landing,
 	)
+	if o.guarded[0] != "" {
+		file, call := o.guarded[0], o.guarded[1]
+		patches = append(patches, spaPatch{file, file + ": the org pages' routes need make:auth's guard, " + call + "router), before the app uses the router",
+			func(s string) (string, bool) { return s, strings.Contains(s, call) }})
+	}
 	return applySPAPatches(root, patches)
 }
 
@@ -693,6 +723,7 @@ var reactOrgs = &spaOrgs{
 		"import OrgSettings from './pages/Org/Settings'",
 	},
 	page:    "OrgsIndex",
+	guard:   "RequireUser",
 	kindsAt: regexp.MustCompile(`(?m)^([ \t]*)\{ path: 'members', element: <OrgMembers /> \},[ \t]*\r?\n`),
 	kindRoutes: func(list, own, plural string) string {
 		return strings.Join([]string{
@@ -750,5 +781,110 @@ var reactOrgs = &spaOrgs{
 // project (frontend/src/Layout.tsx).
 func SPALayout(framework string) string { return "frontend/" + spaKits[framework].layout }
 
-// SPAExt is the extension of an SPA's pages in framework (.tsx).
-func SPAExt(framework string) string { return spaKits[framework].ext }
+// vueOrgs is the Vue SPA's organizations: OrgLayout a component, the
+// org's pages its route's children.
+var vueOrgs = &spaOrgs{
+	files: [][2]string{
+		{"spa-vue/orgs.ts.tmpl", "frontend/src/orgs.ts"},
+		{"spa-vue/components/OrgLayout.vue.tmpl", "frontend/src/components/OrgLayout.vue"},
+		{"spa-vue/components/MainNav.vue.tmpl", "frontend/src/components/MainNav.vue"},
+		{"vue/components/ProofFields.vue.tmpl", "frontend/src/components/ProofFields.vue"},
+		{"vue/components/InlineProof.vue.tmpl", "frontend/src/components/InlineProof.vue"},
+		{"spa-vue/pages/Orgs/Index.vue.tmpl", "frontend/src/pages/Orgs/Index.vue"},
+		{"spa-vue/pages/Orgs/InvitationLink.vue.tmpl", "frontend/src/pages/Orgs/InvitationLink.vue"},
+		{"spa-vue/pages/Org/Overview.vue.tmpl", "frontend/src/pages/Org/Overview.vue"},
+		{"spa-vue/pages/Org/Members.vue.tmpl", "frontend/src/pages/Org/Members.vue"},
+		{"spa-vue/pages/Org/Teams.vue.tmpl", "frontend/src/pages/Org/Teams.vue"},
+		{"spa-vue/pages/Org/Team.vue.tmpl", "frontend/src/pages/Org/Team.vue"},
+		{"spa-vue/pages/Org/Settings.vue.tmpl", "frontend/src/pages/Org/Settings.vue"},
+	},
+	routes: `{ path: 'orgs', component: OrgsIndex, meta: { user: true } },
+{ path: 'invitations', component: InvitationLink },
+{
+  path: 'orgs/:org',
+  component: OrgLayout,
+  meta: { user: true },
+  children: [
+    { path: '', component: OrgOverview },
+    { path: 'members', component: OrgMembers },
+    { path: 'teams', component: OrgTeams },
+    { path: 'teams/:id', component: OrgTeam },
+    { path: 'settings', component: OrgSettings },
+  ],
+},`,
+	imports: []string{
+		"import OrgLayout from './components/OrgLayout.vue'",
+		"import OrgsIndex from './pages/Orgs/Index.vue'",
+		"import InvitationLink from './pages/Orgs/InvitationLink.vue'",
+		"import OrgOverview from './pages/Org/Overview.vue'",
+		"import OrgMembers from './pages/Org/Members.vue'",
+		"import OrgTeams from './pages/Org/Teams.vue'",
+		"import OrgTeam from './pages/Org/Team.vue'",
+		"import OrgSettings from './pages/Org/Settings.vue'",
+	},
+	page:    "OrgsIndex",
+	guarded: [2]string{"frontend/src/main.ts", "guardRoutes("},
+	kindsAt: regexp.MustCompile(`(?m)^([ \t]*)\{ path: 'members', component: OrgMembers \},[ \t]*\r?\n`),
+	kindRoutes: func(list, own, plural string) string {
+		return strings.Join([]string{
+			"{ path: '" + list + "', component: " + plural + "Index },",
+			"{ path: '" + list + "/new', component: " + plural + "Form },",
+			"{ path: '" + own + "/:id', component: " + plural + "Show },",
+			"{ path: '" + own + "/:id/edit', component: " + plural + "Form },",
+		}, "\n")
+	},
+	homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="/" :label="t\('nav\.home'\)" />[ \t]*\r?\n`),
+	mainNav:       "<MainNav />",
+	mainNavImport: "import MainNav from './components/MainNav.vue'",
+	navImport:     regexp.MustCompile(`(?m)^import NavLink from '\./components/NavLink\.vue'\r?\n`),
+	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink :to="home \+ '/members'" :label="t\('orgs\.nav\.members'\)" />[ \t]*\r?\n`),
+	navLink: func(path, key string) string {
+		return "<NavLink :to=\"home + '/" + path + "'\" :label=\"t('" + key + "')\" />"
+	},
+	landing: spaPatch{"frontend/src/auth.ts", "frontend/src/auth.ts: a user who logs in goes to their orgs: '/orgs' in place of '/account' in guardRoutes' guest check and in loggedIn",
+		func(s string) (string, bool) {
+			const guard, after = "if (to.meta.guest && user.value) return '/account'", ": '/account')"
+			if !strings.Contains(s, guard) && !strings.Contains(s, after) && strings.Contains(s, "'/orgs'") {
+				return s, true
+			}
+			if strings.Count(s, guard) != 1 || strings.Count(s, after) != 1 {
+				return "", false
+			}
+			s = strings.Replace(s, guard, "if (to.meta.guest && user.value) return '/orgs'", 1)
+			s = strings.Replace(s, after, ": '/orgs')", 1)
+			s = strings.Replace(s, "a logged-in\n    // user goes to their account.", "a logged-in\n    // user goes to their orgs.", 1)
+			return strings.Replace(s, "sent the visitor from, or their account.", "sent the visitor from, or their orgs.", 1), true
+		}},
+	kindFiles: func(plural string, child bool) [][2]string {
+		var files [][2]string
+		for _, page := range []string{"Index", "Show", "Form"} {
+			files = append(files, [2]string{"spa-vue/" + page + ".vue.tmpl", "frontend/src/pages/" + plural + "/" + page + ".vue"})
+		}
+		if child {
+			files = append(files, [2]string{"spa-vue/Section.vue.tmpl", "frontend/src/components/" + plural + "Section.vue"})
+		}
+		return files
+	},
+	resourceCards: [2]string{"spa-vue/ResourceCards.vue.tmpl", "frontend/src/components/ResourceCards.vue"},
+	kindImports: func(plural string) []string {
+		return []string{
+			"import " + plural + "Form from './pages/" + plural + "/Form.vue'",
+			"import " + plural + "Index from './pages/" + plural + "/Index.vue'",
+			"import " + plural + "Show from './pages/" + plural + "/Show.vue'",
+		}
+	},
+	childMarker: "<!-- make:crud --parent adds the children's links and lists here. -->",
+	sectionUse:  func(component, to string) string { return "<" + component + " :to=\"" + to + "\" />" },
+	sectionImport: func(component string) string {
+		return "import " + component + " from '../../components/" + component + ".vue'"
+	},
+}
+
+// SPAOrgsModule is the module make:orgs writes into an SPA in framework,
+// the org pages' shared parts (orgs.tsx), "" where it writes none.
+func SPAOrgsModule(framework string) string {
+	if o := spaKits[framework].orgs; o != nil {
+		return path.Base(o.files[0][1])
+	}
+	return ""
+}

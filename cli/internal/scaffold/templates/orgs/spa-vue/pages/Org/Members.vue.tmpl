@@ -1,0 +1,190 @@
+<script setup lang="ts">
+// Org/Members lists the org's members with their roles on it, the forms
+// to change one, the pending invitations and the form to invite (anetos
+// make:orgs). A row's errors (the last owner, a wrong password) show in
+// it.
+import { computed } from 'vue'
+import { api } from '../../api'
+import { useAuth } from '../../auth'
+import SendForm from '../../components/Form.vue'
+import InlineProof from '../../components/InlineProof.vue'
+import ProofFields from '../../components/ProofFields.vue'
+import { Actions, ActionsCell, Button, Card, Cluster, ErrorText, Field, Flash, Input, PageHeader, Select, SROnly, Table } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { forgetOrgs, useAction, useData, useOrg, useOrgText } from '../../orgs'
+import { useTitle } from '../../title'
+import type { ApiMembersUpdateInput, MemberResponse } from '../../types/api'
+
+type Role = ApiMembersUpdateInput['role']
+
+const t = useT()
+const words = useOrgText()
+const { show } = useNotice()
+const { user } = useAuth()
+const { failure: problem, busy, run } = useAction()
+const { org, reload: reloadOrg } = useOrg()
+const { data, failure, reload, version } = useData(
+  () =>
+    Promise.all([
+      api.members.index({ org: org.value.slug }),
+      api.teams.index({ org: org.value.slug }),
+      org.value.can.invite ? api.invitations.index({ org: org.value.slug }) : Promise.resolve([]),
+    ]),
+  () => (org.value.can.invite ? 'invite' : ''),
+)
+const roles = computed(() => org.value.roles.map((r) => ({ value: r, label: words.roleName(r) })))
+const targets = computed(() => [
+  ...org.value.roles.map((r) => ({ value: 'role:' + r, label: words.roleName(r) })),
+  ...(data.value?.[1] ?? []).map((tm) => ({ value: 'team:' + tm.id, label: t('orgs.members.team', { team: tm.name }) })),
+])
+useTitle(() => t('orgs.members.title'))
+
+// done reloads the members, and the org (the user's own role may have
+// changed), and shows notice.
+async function done(notice: string) {
+  await reloadOrg()
+  reload()
+  void show(notice)
+}
+
+// rowError is a row's form's error: the role's, the password's or the
+// code's (the last owner, a wrong password).
+const rowError = (errors: Record<string, string>) => errors.role || errors.password || errors.code
+
+async function save(m: MemberResponse, v: FormData) {
+  await api.members.update({ org: org.value.slug, user: m.user_id, role: text(v, 'role') as Role, password: text(v, 'password'), code: text(v, 'code') })
+  await done(t('orgs.status.role_saved'))
+}
+
+async function remove(m: MemberResponse, v: FormData) {
+  await api.members.remove({ org: org.value.slug, user: m.user_id, password: text(v, 'password'), code: text(v, 'code') })
+  if (m.user_id === String(user.value?.id)) {
+    // Out of the org: as leaving it (its name first: forgetOrgs drops it).
+    const name = org.value.name
+    forgetOrgs()
+    await show(t('orgs.status.left', { org: name }), '/orgs')
+    return
+  }
+  await done(t('orgs.status.member_removed'))
+}
+
+const leave = () =>
+  run(async () => {
+    const name = org.value.name // forgetOrgs drops it
+    await api.orgs.leave({ org: org.value.slug })
+    forgetOrgs()
+    await show(t('orgs.status.left', { org: name }), '/orgs')
+  })
+
+async function invite(v: FormData) {
+  const [kind, value] = text(v, 'target').split(':')
+  const email = text(v, 'email')
+  await api.invitations.create({
+    org: org.value.slug,
+    email,
+    role: kind === 'role' ? (value as Role) : undefined,
+    team_id: kind === 'team' ? Number(value) : undefined,
+    password: text(v, 'password'),
+    code: text(v, 'code'),
+  })
+  reload()
+  void show(t('orgs.status.invited', { email }))
+}
+
+const resend = (id: number) =>
+  run(async () => {
+    await api.invitations.resend({ org: org.value.slug, id })
+    reload()
+    void show(t('orgs.status.resent'))
+  })
+
+const revoke = (id: number) =>
+  run(async () => {
+    await api.invitations.revoke({ org: org.value.slug, id })
+    reload()
+    void show(t('orgs.status.revoked'))
+  })
+</script>
+
+<template>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="data">
+    <PageHeader :title="t('orgs.members.title')" :lead="org.name" />
+    <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+    <Table>
+      <thead>
+        <tr>
+          <th>{{ t('orgs.members.name') }}</th>
+          <th>{{ t('orgs.members.role') }}</th>
+          <th>{{ t('orgs.members.joined') }}</th>
+          <th><SROnly :text="t('orgs.members.actions')" /></th>
+        </tr>
+      </thead>
+      <tbody>
+        <!-- A new row after each change (key): its select shows the role saved, its password is empty. -->
+        <tr v-for="m in data[0]" :key="m.user_id + '/' + version">
+          <td>{{ m.name }}</td>
+          <td>{{ words.roleName(m.role) }}</td>
+          <td>{{ words.date(m.joined_at) }}</td>
+          <ActionsCell>
+            <template v-if="org.can.manage_members">
+              <SendForm v-slot="{ errors, processing }" :send="(v: FormData) => save(m, v)">
+                <Cluster>
+                  <Select name="role" :id="'role-' + m.user_id" :options="roles" :selected="m.role" :aria-label="t('orgs.members.role')" />
+                  <InlineProof :id="'role-' + m.user_id" />
+                  <Button variant="secondary" small :disabled="processing">{{ t('orgs.members.save') }}</Button>
+                </Cluster>
+                <ErrorText v-if="rowError(errors)" :text="rowError(errors)" />
+              </SendForm>
+              <SendForm v-slot="{ errors, processing }" :send="(v: FormData) => remove(m, v)">
+                <Cluster>
+                  <InlineProof v-if="m.role === 'org-owner'" :id="'remove-' + m.user_id" />
+                  <Button variant="danger" small :disabled="processing">{{ t('orgs.members.remove') }}</Button>
+                </Cluster>
+                <ErrorText v-if="rowError(errors)" :text="rowError(errors)" />
+              </SendForm>
+            </template>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+    <p>
+      <Button type="button" variant="secondary" small :disabled="busy" @click="leave">{{ t('orgs.members.leave') }}</Button>
+    </p>
+    <template v-if="org.can.invite">
+      <Card :title="t('orgs.members.invite')">
+        <SendForm :key="version" v-slot="{ errors, processing }" :send="invite">
+          <Field name="email" :label="t('orgs.fields.email')" :error="errors.email">
+            <Input type="email" />
+          </Field>
+          <!-- The API's error is the role's: no field of the input is "target". -->
+          <Field name="target" :label="t('orgs.members.gives')" :error="errors.role || errors.team_id">
+            <Select :options="targets" selected="role:member" />
+          </Field>
+          <ProofFields :errors="errors" optional />
+          <Actions>
+            <Button :disabled="processing">{{ t('orgs.members.send') }}</Button>
+          </Actions>
+        </SendForm>
+      </Card>
+      <Card v-if="data[2].length > 0" :title="t('orgs.members.pending')">
+        <Table>
+          <tbody>
+            <tr v-for="inv in data[2]" :key="inv.id">
+              <td>{{ inv.email }}</td>
+              <td>{{ words.gives(inv, data[1]) }}</td>
+              <td>{{ t('orgs.members.expires', { date: words.date(inv.expires_at) }) }}</td>
+              <ActionsCell>
+                <Button type="button" variant="secondary" small :disabled="busy" @click="resend(inv.id)">{{ t('orgs.members.resend') }}</Button>
+                {{ ' ' }}
+                <Button type="button" variant="danger" small :disabled="busy" @click="revoke(inv.id)">{{ t('orgs.members.revoke') }}</Button>
+              </ActionsCell>
+            </tr>
+          </tbody>
+        </Table>
+      </Card>
+    </template>
+  </template>
+</template>

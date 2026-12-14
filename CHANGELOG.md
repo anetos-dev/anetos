@@ -61,8 +61,8 @@ All notable changes to this project are documented here. The format follows
   their components (GEN2b, GEN2c); in Svelte, `routes.ts`'s `route()`
   gets the org's slug.
 - `make:orgs` and `make:crud --org`/`--parent` in an API project's React
-  SPA (GEN3a): the same pages on the client, the org from the URL
-  (`/orgs/<slug>/…`, `OrgLayout` in `frontend/src/orgs.tsx`), its name
+  and Vue SPAs (GEN3a, GEN3b): the same pages on the client, the org
+  from the URL (`/orgs/<slug>/…`, an `OrgLayout` route), its name
   and what the user may do loaded once from the org's endpoint, the
   nav in the layout (`MainNav`), and a user who logs in landing on their
   orgs. The org API's answers say what the user may do (`can`: on the

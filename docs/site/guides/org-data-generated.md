@@ -22,8 +22,8 @@ model org-owned by hand.
 - A project of any stack with organizations: `go tool anetos
   make:auth`, then `go tool anetos make:orgs` ([Generate
   organizations](organizations-generated.md)).
-- In an API project with a React single-page app, `make:crud --org`
-  writes the app's pages too; with a Vue or Svelte app, the endpoints
+- In an API project with a React or Vue single-page app, `make:crud
+  --org` writes the app's pages too; with a Svelte app, the endpoints
   only, for now.
 
 ## Steps
@@ -193,12 +193,12 @@ way (lead, contributor, viewer) and its tasks on the project's page.
 - In an API project, each answer says what the user may do (`can`): an
   item `update` and `delete`, a list `create`, a resource's people
   `give`, `give_teams`, `invite` and `token`, from the same checks as
-  the handlers'. Its React SPA's pages (`frontend/src/pages/<Models>`,
-  a child's link on its parent's page in
-  `frontend/src/components/<Models>Section.tsx`, the people cards in
-  `ResourceCards.tsx`) show only those buttons; their routes go in the
-  org's, in `frontend/src/routes.tsx`, and the org's nav
-  (`components/MainNav.tsx`) links to a resource's or shared kind's
+  the handlers'. Its React or Vue SPA's pages
+  (`frontend/src/pages/<Models>`, a child's link on its parent's page in
+  `frontend/src/components/<Models>Section.tsx` or `.vue`, the people
+  cards in `ResourceCards`) show only those buttons; their routes go in
+  the org's, in `frontend/src/routes.tsx` or `router.ts`, and the org's
+  nav (`components/MainNav`) links to a resource's or shared kind's
   list. The kind's text is in `locales/en/<table>.yaml`, as in the
   other stacks.
 

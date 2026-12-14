@@ -1,0 +1,30 @@
+<script setup lang="ts">
+// Org/Overview is an org's first page: its name, the user's place in it,
+// and its pages (anetos make:orgs).
+import { RouterLink } from 'vue-router'
+import { Card, PageHeader } from '../../components/ui'
+import { useT } from '../../i18n'
+import { useOrg } from '../../orgs'
+import { useTitle } from '../../title'
+
+const t = useT()
+const { org, path } = useOrg()
+useTitle(() => org.value.name)
+</script>
+
+<template>
+  <PageHeader :title="org.name" :lead="t(org.personal ? 'orgs.overview.personal' : 'orgs.overview.lead')" />
+  <Card :title="t('orgs.overview.pages')">
+    <ul>
+      <li>
+        <RouterLink :to="path('/members')">{{ t('orgs.nav.members') }}</RouterLink>
+      </li>
+      <li>
+        <RouterLink :to="path('/teams')">{{ t('orgs.nav.teams') }}</RouterLink>
+      </li>
+      <li>
+        <RouterLink :to="path('/settings')">{{ t('orgs.nav.settings') }}</RouterLink>
+      </li>
+    </ul>
+  </Card>
+</template>

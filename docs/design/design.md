@@ -3913,6 +3913,27 @@ Samiul's choices unless marked):
   in a project without `openapi.json`'s command. The cli module's race
   tests took 887 s on two cores, near `make test`'s 15-minute timeout:
   now 25 minutes (D541).
+- GEN3b (built 2026-12-15): the Vue SPA's org pages, GEN3a's as Vue
+  components (`templates/orgs/spa-vue/`, `templates/crud/org/spa-vue/`;
+  `vueOrgs` in the kit): `frontend/src/orgs.ts` (the orgs loaded in a
+  reactive map, `useOrg` by `inject`, `useData` keyed by a function,
+  `useAction`, `useOrgText`; notices through the SPA's `notice.ts`),
+  `components/OrgLayout.vue` (the `orgs/:org` route's component: it
+  loads the org afresh and renders each page with its path as `key`,
+  so a page loads its data when it starts; it keeps the last org while
+  a page goes, as leaving the org drops it), `MainNav.vue`, and the
+  Vue stack's `ProofFields.vue` and `InlineProof.vue`. The routes are
+  the children of `orgs/:org`, guarded by its `meta: { user: true }`;
+  `Layout.vue` loses its `NavLink` import once `MainNav` takes the home
+  link (`spaOrgs.navImport`); `auth.ts`'s `guardRoutes` and `loggedIn`
+  send a user who logs in to `/orgs`. The kit's `guard` imports React's
+  `RequireUser` only (Vue's routes say it in `meta`). A kind's `Show`
+  page computes its back link in a function of the item, the TS
+  expressions (`SPABackURL`…) being shared with React's.
+  `TestMakeCrudOrg` checks both SPAs from one table, `orgsFrontends`
+  has `spa-vue` (CI's `orgs, vue` job builds it). The browser check
+  found removing oneself reading the org `forgetOrgs` had dropped
+  (fixed in the page and in `OrgLayout`) (D542).
 
 ---
 
@@ -5026,6 +5047,7 @@ unless new information arrives), **Open**, **Superseded**.
 | D539 | A kind's SPA pages at its endpoints' paths, under the org's route; the org's home its index route | Accepted | One set of paths for the API and its client |
 | D540 | Every child's SPA section is a link to its list (D536 changed: the API has no inline children) | Accepted | Nothing for the parent's page to load |
 | D541 | The API gives a change's recipient's name; the invitation token survives logging in; types written once | Accepted | Found in building and in the browser |
+| D542 | GEN3b: the Vue SPA's org pages, `OrgLayout.vue` remounting each page by its path | Accepted | GEN3a's pages in Vue's terms; a page loads its data once |
 
 ---
 
@@ -5189,3 +5211,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-14 | GEN2c (the svelte stack's organizations) built: D529 |
 | 2026-12-14 | GEN3 (the SPAs' organizations) designed: D530–D537 |
 | 2026-12-14 | GEN3a (the React SPA's organizations) built: D538–D541 |
+| 2026-12-15 | GEN3b (the Vue SPA's organizations) built: D542 |

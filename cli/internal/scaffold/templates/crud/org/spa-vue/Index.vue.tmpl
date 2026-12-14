@@ -1,0 +1,115 @@
+[[- $o := .Org -]]
+<script setup lang="ts">
+// [[.Plural]]/Index lists a page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]]
+// --parent=[[$o.Parent.Model]][[end]]): yours to change. The URL's ?page= goes to the API's list; its
+// buttons are those the user's roles allow (can). Its text is in
+// locales/en/[[.Key]].yaml.
+import { computed } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { api } from '../../api'
+import { ActionsCell, [[if .HasBool]]Badge, [[end]]Button, Empty, Flash, LinkButton, PageHeader, Pagination, SROnly, Table } from '../../components/ui'
+import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { useAction, useData, useOrg } from '../../orgs'
+import { useTitle } from '../../title'
+
+const t = useT()
+[[- if .HasListFormat]]
+const f = useFormat()
+[[- end]]
+const { show } = useNotice()
+const { failure: problem, busy, run } = useAction()
+const { org, path } = useOrg()
+const route = useRoute()
+[[- if $o.Child]]
+const params = route.params
+[[- end]]
+const number = computed(() => Number(route.query.page) || 1)
+const list = [[$o.SPAListURL]]
+const { data: page, failure, reload } = useData(
+  () => api.[[.Client]].index({ org: org.value.slug[[$o.SPAListArgs]], page: number.value }),
+  () => String(number.value),
+)
+useTitle(() => t('[[.Key]].title'))
+
+const at = (n: number) => (page.value && n >= 1 && n <= page.value.last_page ? '?page=' + n : undefined)
+
+const destroy = (id: number) =>
+  run(async () => {
+    await api.[[.Client]].delete({ org: org.value.slug[[$o.SPAOwnArgs]], id })
+    reload()
+    void show(t('[[.Key]].deleted'))
+  })
+</script>
+
+<template>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="page">
+    <PageHeader :title="t('[[.Key]].title')"[[if not $o.Child]] :lead="org.name"[[end]]>
+      <LinkButton v-if="page.can.create" :href="list + '/new'">{{ t('[[.Key]].new') }}</LinkButton>
+    </PageHeader>
+    <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+    <Empty v-if="page.total === 0" :text="t('[[.Key]].empty')" />
+    <template v-else>
+      <Table>
+        <thead>
+          <tr>
+[[- if not .TitleF]]
+            <th>#</th>
+[[- end]]
+[[- range .ListFields]]
+            <th>{{ t('[[$.Key]].fields.[[.Name]]') }}</th>
+[[- end]]
+            <th><SROnly :text="t('[[.Key]].actions')" /></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in page.data" :key="row.id">
+[[- if not .TitleF]]
+            <td>
+              <RouterLink :to="[[$o.SPAOwnPre]]row.id)">{{ row.id }}</RouterLink>
+            </td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+            <td>
+              <RouterLink :to="[[$o.SPAOwnPre]]row.id)">{{ row.[[.Name]] }}</RouterLink>
+            </td>
+[[- else if eq .Kind "bool"]]
+            <td>
+              <Badge v-if="row.[[.Name]]" tone="success">{{ t('[[$.Key]].answer_yes') }}</Badge>
+              <Badge v-else>{{ t('[[$.Key]].answer_no') }}</Badge>
+            </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+            <td>{{ f.number(row.[[.Name]]) }}</td>
+[[- else if eq .Kind "date"]]
+            <td>{{ row.[[.Name]] && f.date(row.[[.Name]]) }}</td>
+[[- else]]
+            <td>{{ row.[[.Name]] }}</td>
+[[- end]]
+[[- end]]
+            <ActionsCell>
+              <LinkButton v-if="row.can.update" :href="[[$o.SPAOwnPre]]row.id) + '/edit'" variant="secondary" small>{{ t('[[.Key]].edit') }}</LinkButton>
+              {{ ' ' }}
+              <Button v-if="row.can.delete" type="button" variant="danger" small :disabled="busy" @click="destroy(row.id)">{{ t('[[.Key]].delete') }}</Button>
+            </ActionsCell>
+          </tr>
+        </tbody>
+      </Table>
+      <Pagination
+        v-if="page.last_page > 1"
+        :label="t('[[.Key]].pages')"
+        :prev="at(page.current_page - 1)"
+        :prev-label="t('[[.Key]].previous')"
+        :status="t('[[.Key]].page', { page: page.current_page, pages: page.last_page })"
+        :next="at(page.current_page + 1)"
+        :next-label="t('[[.Key]].next')"
+      />
+    </template>
+[[- if $o.Child]]
+    <p>
+      <RouterLink :to="[[$o.SPAParentURL]]">{{ t('[[.Key]].back_parent') }}</RouterLink>
+    </p>
+[[- end]]
+  </template>
+</template>

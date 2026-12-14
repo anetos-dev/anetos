@@ -1,0 +1,60 @@
+<script setup lang="ts">
+// OrgLayout is the route of an org's pages (/orgs/:org/…, router.ts,
+// anetos make:orgs): it loads the org of the URL, afresh, and gives its
+// pages useOrg (orgs.ts); an org the user isn't in, or no org, is not
+// found. Each page is its own after a change of path (the key): it
+// loads its data when it starts.
+import { computed, provide, ref, watch } from 'vue'
+import { RouterView, useRoute } from 'vue-router'
+import { errorText, isStatus } from '../api'
+import { loadOrg, orgKey, useOrgDetail } from '../orgs'
+import NotFound from '../pages/NotFound.vue'
+import type { OrgDetail } from '../types/api'
+import { Flash } from './ui'
+
+const route = useRoute()
+const slug = computed(() => String(route.params.org ?? ''))
+const org = useOrgDetail(() => slug.value)
+const loaded = ref('') // the slug loaded since the page opened
+const gone = ref('')
+const failure = ref('')
+
+watch(
+  slug,
+  (s, _was, onCleanup) => {
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    failure.value = ''
+    loadOrg(s, true).then(
+      () => {
+        if (current) loaded.value = s
+      },
+      (err: unknown) => {
+        if (!current) return
+        if (isStatus(err, 404)) gone.value = s
+        else failure.value = errorText(err)
+      },
+    )
+  },
+  { immediate: true },
+)
+
+// The pages' org stays the last one loaded while the page goes (after
+// leaving the org, forgetOrgs drops it).
+let last: OrgDetail | undefined
+provide(orgKey, {
+  org: computed(() => (last = org.value ?? last) as OrgDetail),
+  reload: () => loadOrg(slug.value, true),
+  path: (p = '') => '/orgs/' + slug.value + p,
+})
+</script>
+
+<template>
+  <NotFound v-if="gone === slug" />
+  <Flash v-else-if="failure" tone="error">{{ failure }}</Flash>
+  <RouterView v-else-if="org && loaded === slug" v-slot="{ Component, route: page }">
+    <component :is="Component" :key="page.path" />
+  </RouterView>
+</template>

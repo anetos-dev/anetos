@@ -19,9 +19,9 @@ organizations](add-organizations.md) builds the same by hand.
 
 - A project of any stack (`anetos new`, `anetos new --stack=api`,
   `--stack=react`, `--stack=vue`, `--stack=svelte`; since v0.9). An API
-  project's React single-page app (`--frontend=react`) gets the pages
-  too; its Vue and Svelte apps don't yet: `make:orgs` writes their
-  endpoints.
+  project's React or Vue single-page app (`--frontend=react` or
+  `vue`) gets the pages too; its Svelte app doesn't yet: `make:orgs`
+  writes its endpoints.
 - Accounts: run `go tool anetos make:auth` first. Users need a verified
   email address to create orgs and invite.
 
@@ -77,7 +77,14 @@ of the API's role names and times), `components/MainNav.tsx` and
 `ProofFields.tsx`. It updates `frontend/src/routes.tsx` (the pages'
 routes, an org's under `orgs/:org`), `frontend/src/Layout.tsx`
 (`<MainNav />` in place of the link to the home page) and
-`frontend/src/auth.tsx` (a user who logs in lands on their orgs). Its
+`frontend/src/auth.tsx` (a user who logs in lands on their orgs). With
+the Vue SPA, the same pages as `.vue` files, `orgs.ts` (the shared
+parts) and `components/OrgLayout.vue` (the route of an org's pages),
+`components/MainNav.vue`, `ProofFields.vue` and `InlineProof.vue`; it
+updates `frontend/src/router.ts` (the org's pages as the children of
+`orgs/:org`, with `meta: { user: true }`), `frontend/src/Layout.vue`
+and `frontend/src/auth.ts` (`guardRoutes` and `loggedIn` send a user who
+logs in to `/orgs`). Its
 `locales/en/orgs.yaml` is the pages' text, the API's with it. The
 pages take an org from the path only, `/orgs/<slug>/…`: keep
 `ORGS_STRATEGY=path`, the default, with them (`subdomain` would need

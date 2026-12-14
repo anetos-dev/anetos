@@ -1,0 +1,194 @@
+// The organizations' shared parts (anetos make:orgs): the orgs the user
+// opened (their names and what the user may do in them, can), the org
+// of the URL for its pages (components/OrgLayout.vue), loading a page's
+// data, and the text the pages make of the API's keys and times, in the
+// page's language. Yours to change.
+import { computed, inject, reactive, ref, watch, type ComputedRef, type InjectionKey, type Ref } from 'vue'
+import { api, errorText, isStatus } from './api'
+import { useI18n, useT } from './i18n'
+import type { InvitationResponse, InvitationView, OrgDetail, TeamResponse } from './types/api'
+
+// The orgs loaded (GET /api/v1/orgs/{org}) by slug, and those loading:
+// the org's pages and the header's nav share them.
+const orgs = reactive(new Map<string, OrgDetail>())
+const loading = new Map<string, Promise<OrgDetail>>()
+
+/**
+ * loadOrg loads the org with the slug, or gives the one loading; fresh
+ * loads it again (after renaming it, or a change of the user's roles).
+ */
+export function loadOrg(slug: string, fresh = false): Promise<OrgDetail> {
+  const p = loading.get(slug)
+  if (p && !fresh) return p
+  const next = api.orgs.show({ org: slug }).then(
+    (org) => {
+      orgs.set(slug, org)
+      return org
+    },
+    (err: unknown) => {
+      if (loading.get(slug) === next) loading.delete(slug)
+      orgs.delete(slug)
+      throw err
+    },
+  )
+  loading.set(slug, next)
+  return next
+}
+
+/** forgetOrgs drops the orgs loaded: after leaving or deleting one, or a logout. */
+export function forgetOrgs() {
+  orgs.clear()
+  loading.clear()
+}
+
+/**
+ * useOrgDetail is the org with the slug, once loaded (undefined until
+ * then, and for one the user isn't in), for the header's nav.
+ */
+export function useOrgDetail(slug: () => string | undefined): ComputedRef<OrgDetail | undefined> {
+  watch(
+    slug,
+    (s) => {
+      if (s) loadOrg(s).catch(() => {}) // OrgLayout shows the error
+    },
+    { immediate: true },
+  )
+  return computed(() => {
+    const s = slug()
+    return s ? orgs.get(s) : undefined
+  })
+}
+
+export type Org = {
+  // org is the current org, with what the user may do in it (org.can).
+  org: ComputedRef<OrgDetail>
+  // reload loads it again: after renaming it, or changing roles.
+  reload: () => Promise<unknown>
+  // path is a path of the org's: path('/members') is /orgs/acme/members.
+  path: (p?: string) => string
+}
+
+/** orgKey is what OrgLayout gives its pages (useOrg). */
+export const orgKey: InjectionKey<Org> = Symbol('org')
+
+/** useOrg is the current org, in OrgLayout's pages. */
+export function useOrg(): Org {
+  const org = inject(orgKey)
+  if (!org) throw new Error('useOrg needs OrgLayout')
+  return org
+}
+
+/**
+ * useData loads a page's data with load, again when key changes (the
+ * URL's query) or after reload: useData(() => api.teams.index({ org:
+ * slug }), () => slug). data is undefined until load gives it; failure
+ * is why it failed, and notFound is set when the API answered 404 (or
+ * 400: an id that isn't one); version counts the loads, for a form to
+ * start again empty after one (its key).
+ */
+export function useData<T>(load: () => Promise<T>, key: () => string = () => '') {
+  const data = ref() as Ref<T | undefined>
+  const failure = ref('')
+  const notFound = ref(false)
+  const version = ref(0)
+  let loaded: string | undefined // the key of the data shown
+  watch(
+    [key, version],
+    ([k], _was, onCleanup) => {
+      let current = true // false once the key asks for other data
+      onCleanup(() => {
+        current = false
+      })
+      if (k !== loaded) {
+        // Another page of data: nothing of the last one's shows.
+        data.value = undefined
+        failure.value = ''
+        notFound.value = false
+      }
+      load().then(
+        (d) => {
+          if (!current) return
+          loaded = k
+          data.value = d
+          failure.value = ''
+          notFound.value = false
+        },
+        (err: unknown) => {
+          if (!current) return
+          loaded = k
+          notFound.value = isStatus(err, 404) || isStatus(err, 400)
+          failure.value = notFound.value ? '' : errorText(err)
+        },
+      )
+    },
+    { immediate: true },
+  )
+  return {
+    data,
+    failure,
+    notFound,
+    version,
+    reload: () => {
+      version.value++
+    },
+  }
+}
+
+/**
+ * useAction runs a button's request (run), one at a time: failure is
+ * why the last one failed, busy is set while one runs.
+ */
+export function useAction() {
+  const failure = ref('')
+  const busy = ref(false)
+  async function run(request: () => Promise<unknown>) {
+    if (busy.value) return
+    busy.value = true
+    failure.value = ''
+    try {
+      await request()
+    } catch (err) {
+      failure.value = errorText(err)
+    } finally {
+      busy.value = false
+    }
+  }
+  return { failure, busy, run }
+}
+
+/**
+ * useOrgText makes the pages' text of the API's keys and times, as the
+ * Go pages do in the other stacks: roles' names (roles.<role>), what an
+ * invitation gives, a pending change's step, dates.
+ */
+export function useOrgText() {
+  const t = useT()
+  const { locale } = useI18n()
+  const roleName = (role: string) => (role ? t('roles.' + role) : t('orgs.members.guest'))
+  const roleNames = (roles: string[] = []) => roles.map(roleName).join(', ')
+  // onResource reports whether an invitation's scope is one of the org's
+  // resources ("org:3/project:7"), not the org.
+  const onResource = (scope = '') => scope !== '' && (scope.split('/').pop() ?? '').split(':')[0] !== 'org'
+  return {
+    roleName,
+    // gives is what an invitation into the org gives: a team (of teams),
+    // or roles, on the org or one of its resources.
+    gives: (inv: InvitationResponse, teams: TeamResponse[]) => {
+      if (inv.team_id) {
+        const team = teams.find((tm) => tm.id === inv.team_id)
+        return team ? t('orgs.members.team', { team: team.name }) : t('orgs.members.a_team')
+      }
+      return onResource(inv.scope) ? t('orgs.members.on_resource', { roles: roleNames(inv.roles) }) : roleNames(inv.roles)
+    },
+    // invited says who invited the user where, and what it gives.
+    invited: (inv: InvitationView) => {
+      let what = inv.resource ? t('orgs.members.on_resource', { roles: roleNames(inv.roles) }) : roleNames(inv.roles)
+      if (inv.team) what = t('orgs.members.team', { team: inv.team })
+      return t('orgs.index.invited', { inviter: inv.invited_by ?? '', org: inv.org.name, what })
+    },
+    // step is what a pending transfer or deletion waits for.
+    step: (kind: string, state: string) => t('orgs.change.' + kind + '.' + state),
+    date: (time: string) => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(new Date(time)),
+    dateTime: (time: string) => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(time)),
+  }
+}

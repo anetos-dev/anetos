@@ -1,0 +1,19 @@
+[[- $o := .Org -]]
+<script setup lang="ts">
+// [[.Plural]]Section links the [[$o.Parent.Words]]'s page to its [[.PluralW]] (anetos make:crud
+// --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[end]]), at to: whoever sees the [[$o.Parent.Words]] may view them.
+import { RouterLink } from 'vue-router'
+import { useT } from '../i18n'
+import { Card } from './ui'
+
+defineProps<{ to: string }>()
+const t = useT()
+</script>
+
+<template>
+  <Card :title="t('[[.Key]].title')">
+    <p>
+      <RouterLink :to="to">{{ t('[[.Key]].all') }}</RouterLink>
+    </p>
+  </Card>
+</template>

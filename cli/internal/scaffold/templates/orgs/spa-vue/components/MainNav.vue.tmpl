@@ -1,0 +1,39 @@
+<script setup lang="ts">
+// MainNav is the header's nav (anetos make:orgs): in an org (its pages'
+// paths, /orgs/<slug>/…), its name, its pages and a link to the user's
+// other orgs; elsewhere, the home page and, to a logged-in user, their
+// orgs. make:crud --org adds its kinds' lists before the members.
+import { computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useAuth } from '../auth'
+import { useT } from '../i18n'
+import { forgetOrgs, useOrgDetail } from '../orgs'
+import NavLink from './NavLink.vue'
+import { HeaderLink } from './ui'
+
+const t = useT()
+const { user } = useAuth()
+const route = useRoute()
+// Logged out: the next user's orgs are theirs.
+watch(user, (u) => {
+  if (!u) forgetOrgs()
+})
+const slug = computed(() => (route.path.startsWith('/orgs/') ? route.path.split('/')[2] : undefined))
+const org = useOrgDetail(() => (user.value ? slug.value : undefined))
+const home = computed(() => '/orgs/' + (org.value?.slug ?? ''))
+</script>
+
+<template>
+  <template v-if="org">
+    <HeaderLink :href="home" :label="org.name" :current="route.path === home" />
+    <NavLink :to="home + '/members'" :label="t('orgs.nav.members')" />
+    <NavLink :to="home + '/teams'" :label="t('orgs.nav.teams')" />
+    <NavLink :to="home + '/settings'" :label="t('orgs.nav.settings')" />
+    <!-- Not marked current: every org page's path is under /orgs. -->
+    <HeaderLink href="/orgs" :label="t('orgs.nav.switch')" :current="false" />
+  </template>
+  <template v-else>
+    <NavLink to="/" :label="t('nav.home')" />
+    <NavLink v-if="user" to="/orgs" :label="t('orgs.nav.orgs')" />
+  </template>
+</template>

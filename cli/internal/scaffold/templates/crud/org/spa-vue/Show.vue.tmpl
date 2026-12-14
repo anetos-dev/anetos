@@ -1,0 +1,102 @@
+[[- $o := .Org -]]
+<script setup lang="ts">
+// [[.Plural]]/Show shows [[.AWords]][[if $o.Resource]], who has a role on it,[[end]] and the buttons and forms
+// the user's roles allow (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]).
+import { computed } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { api } from '../../api'
+[[- if $o.Resource]]
+import ResourceCards from '../../components/ResourceCards.vue'
+[[- end]]
+import { [[if .HasBool]]Badge, [[end]]Button, Card, Cluster, Detail, Details, Flash, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader } from '../../components/ui'
+import { useFormat, useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { useAction, useData, useOrg } from '../../orgs'
+import { useTitle } from '../../title'
+import NotFound from '../NotFound.vue'
+import type { [[if $o.Resource]]Api[[.Plural]]PeopleGiveInput, [[end]][[.Model]]Response } from '../../types/api'
+
+const t = useT()
+const f = useFormat()
+const { show } = useNotice()
+const { failure: problem, busy, run } = useAction()
+const { org, path } = useOrg()
+const params = useRoute().params
+const id = Number(params.id)
+const { data: item, failure, notFound } = useData(() => api.[[.Client]].show({ org: org.value.slug[[$o.SPAOwnArgs]], id }))
+[[- if .TitleF]]
+const title = computed(() => item.value?.[[.TitleF.Name]] ?? '')
+[[- else]]
+const title = computed(() => (item.value ? t('[[.Key]].one', { id: item.value.id }) : ''))
+[[- end]]
+useTitle(() => title.value)
+// back is the page of the list (of the item's value).
+const back = computed(() => backOf(item.value))
+function backOf(item: [[.Model]]Response | undefined) {
+  return item ? [[$o.SPABackURL]] : ''
+}
+[[- if $o.Resource]]
+
+type Role = Api[[.Plural]]PeopleGiveInput['role']
+const resource = {
+  people: () => api.[[.Client]].people({ org: org.value.slug, id }),
+  give: (who: string, role: string) => api.[[.Client]].peopleGive({ org: org.value.slug, id, who, role: role as Role }),
+  remove: (who: string) => api.[[.Client]].peopleRemove({ org: org.value.slug, id, who }),
+  invite: (email: string, role: string) => api.[[.Client]].invite({ org: org.value.slug, id, email, role: role as Role }),
+  token: (name: string, password: string, code: string) => api.[[.Client]].tokens.create({ org: org.value.slug, id, name, password, code }),
+}
+[[- end]]
+
+const destroy = () =>
+  run(async () => {
+    const to = back.value
+    await api.[[.Client]].delete({ org: org.value.slug[[$o.SPAOwnArgs]], id })
+    await show(t('[[.Key]].deleted'), to)
+  })
+</script>
+
+<template>
+  <NotFound v-if="notFound" />
+  <Flash v-else-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="item">
+    <PageHeader :title="title">
+      <Cluster>
+        <LinkButton v-if="item.can.update" :href="[[$o.SPAOwnPre]]id) + '/edit'" variant="secondary">{{ t('[[.Key]].edit') }}</LinkButton>
+        <Button v-if="item.can.delete" type="button" variant="danger" :disabled="busy" @click="destroy">{{ t('[[.Key]].delete') }}</Button>
+      </Cluster>
+    </PageHeader>
+    <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+    <Card>
+      <Details>
+[[- range .Fields]]
+        <Detail :term="t('[[$.Key]].fields.[[.Name]]')">
+[[- if eq .Kind "text"]]
+          <Multiline :text="item.[[.Name]]" />
+[[- else if eq .Kind "email"]]
+          <a :href="'mailto:' + item.[[.Name]]">{{ item.[[.Name]] }}</a>
+[[- else if eq .Kind "bool"]]
+          <Badge v-if="item.[[.Name]]" tone="success">{{ t('[[$.Key]].answer_yes') }}</Badge>
+          <Badge v-else>{{ t('[[$.Key]].answer_no') }}</Badge>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+          {{ f.number(item.[[.Name]]) }}
+[[- else if eq .Kind "date"]]
+          {{ item.[[.Name]] && f.date(item.[[.Name]]) }}
+[[- else]]
+          {{ item.[[.Name]] }}
+[[- end]]
+        </Detail>
+[[- end]]
+        <Detail :term="t('[[.Key]].created_at')">{{ f.dateTime(item.created_at) }}</Detail>
+      </Details>
+    </Card>
+[[- if not $o.Shared]]
+    [[$o.Marker]]
+[[- end]]
+[[- if $o.Resource]]
+    <ResourceCards :resource="resource" />
+[[- end]]
+    <p>
+      <RouterLink :to="back">{{ t('[[.Key]].back') }}</RouterLink>
+    </p>
+  </template>
+</template>

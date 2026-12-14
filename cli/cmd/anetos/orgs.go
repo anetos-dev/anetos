@@ -149,7 +149,7 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	switch {
 	case res.SPAPages:
 		fmt.Fprint(stdout, `
-The SPA's org pages are in frontend/src (pages/Orgs, pages/Org, orgs`+scaffold.SPAExt(res.SPA)+`),
+The SPA's org pages are in frontend/src (pages/Orgs, pages/Org, `+scaffold.SPAOrgsModule(res.SPA)+`),
 at /orgs/<slug>/…: they take ORGS_STRATEGY=path only, the default.
 `)
 	case res.SPA != "":

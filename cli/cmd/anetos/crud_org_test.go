@@ -167,16 +167,21 @@ func TestMakeCrudOrg(t *testing.T) {
 		goIn(t, dir, nil, "vet", "./...")
 		goIn(t, dir, nil, "test", "-count=1", "./...")
 	})
-	// The API stack's React SPA: make:orgs' and make:crud --org's pages
-	// in it (built and type-checked by TestOrgsFrontend, with Node), the
+	// The API stack's SPAs: make:orgs' and make:crud --org's pages in
+	// them (built and type-checked by TestOrgsFrontend, with Node), the
 	// route table, the nav and the parents' pages linking to their
-	// children.
-	t.Run("spa-react", func(t *testing.T) {
-		dir := orgCrudProject(t, "spa-react", "")
-		for file, want := range map[string]string{
-			"locales/en/orgs.yaml":                      "switch: \"Switch organization\"",
-			"locales/en/projects.yaml":                  `"project-manager": "Project manager"`,
-			"locales/en/org_resources.yaml":             "give: \"Give the role\"",
+	// children; a full child of the resource, one whose row names the
+	// two ids above its parent, and the route table and the nav with
+	// CRLF line ends.
+	for _, spa := range []struct {
+		name       string
+		table, nav string            // the route table, MainNav
+		files      map[string]string // after the kinds of orgKinds
+		more       map[string]string // after Milestone, Item, Step and Label
+		first      string            // a kind's route, before the members'
+		post       string            // a plain make:crud's link, in MainNav
+	}{
+		{"spa-react", "frontend/src/routes.tsx", "frontend/src/components/MainNav.tsx", map[string]string{
 			"frontend/src/Layout.tsx":                   "<MainNav />",
 			"frontend/src/auth.tsx":                     "state?.from ?? '/orgs'",
 			"frontend/src/routes.tsx":                   "{ path: 'projects/:project/tasks/:task/subtasks/:subtask/comments/:comment/replies/:id', element: <RepliesShow /> },",
@@ -187,63 +192,96 @@ func TestMakeCrudOrg(t *testing.T) {
 			"frontend/src/pages/Cards/Show.tsx":         "const back = path('/boards/' + item.board_id + '/cards')",
 			"frontend/src/pages/Tasks/Index.tsx":        "api.tasks.index({ org: org.slug, project: Number(params.project), page: number })",
 			"frontend/src/components/ResourceCards.tsx": "resource.token(",
-		} {
-			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
-				t.Errorf("%s lacks %q", file, want)
-			}
-		}
-		routes := read(t, filepath.Join(dir, "frontend/src/routes.tsx"))
-		if strings.Index(routes, "<CardsIndex />") > strings.Index(routes, "<OrgMembers />") {
-			t.Error("the kinds' routes aren't among the org's, before the members'")
-		}
-
-		// A full child of the resource, one whose row names the two ids
-		// above its parent, and the route table and the nav with CRLF
-		// line ends.
-		for _, f := range []string{"frontend/src/routes.tsx", "frontend/src/components/MainNav.tsx"} {
-			full := filepath.Join(dir, f)
-			if err := os.WriteFile(full, []byte(strings.ReplaceAll(read(t, full), "\n", "\r\n")), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		// In-process, as orgCrudProject's (the files are what's checked;
-		// the project builds below).
-		later := time.Now().Add(time.Hour)
-		for i, k := range []struct {
-			name, field string
-			opts        scaffold.OrgCrudOptions
-		}{
-			{"Milestone", "title:string", scaffold.OrgCrudOptions{Parent: "Project", Nesting: "full"}},
-			{"Item", "name:string", scaffold.OrgCrudOptions{Parent: "Task"}},
-			{"Step", "name:string", scaffold.OrgCrudOptions{Parent: "Item", Nesting: "full"}},
-			{"Label", "name:string", scaffold.OrgCrudOptions{Kind: "shared"}},
-		} {
-			res, err := scaffold.MakeOrgCrud(dir, k.name, []string{k.field}, k.opts, later.Add(time.Duration(i)*time.Minute))
-			if err != nil || len(res.Manual) > 0 || !res.SPAPages {
-				t.Fatalf("make:crud %s: %v %v", k.name, err, res.Manual)
-			}
-		}
-		changes, err := modelgen.Generate(dir, "./app/models")
-		if err == nil {
-			err = modelgen.Apply(changes)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		goIn(t, dir, nil, "run", ".", "openapi")
-		for file, want := range map[string]string{
+		}, map[string]string{
 			"frontend/src/pages/Projects/Show.tsx": "<MilestonesSection to={path('/projects/' + item.id + '/milestones')} />",
 			"frontend/src/pages/Items/Show.tsx":    "<StepsSection to={path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')} />",
 			"frontend/src/routes.tsx":              "{ path: 'labels', element: <LabelsIndex /> },\r\n",
 			"frontend/src/components/MainNav.tsx":  "<NavLink to={home + '/labels'} label={t('labels.title')} />\r\n",
-		} {
-			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
-				t.Errorf("%s lacks %q", file, want)
+		}, "<CardsIndex />", `<NavLink to="/posts" label={t('posts.title')} />`},
+		{"spa-vue", "frontend/src/router.ts", "frontend/src/components/MainNav.vue", map[string]string{
+			"frontend/src/Layout.vue":                   "<MainNav />",
+			"frontend/src/auth.ts":                      "if (to.meta.guest && user.value) return '/orgs'",
+			"frontend/src/router.ts":                    "{ path: 'projects/:project/tasks/:task/subtasks/:subtask/comments/:comment/replies/:id', component: RepliesShow },",
+			"frontend/src/components/MainNav.vue":       `<NavLink :to="home + '/projects'" :label="t('projects.title')" />`,
+			"frontend/src/pages/Projects/Show.vue":      `<NotesSection :to="path('/projects/' + item.id + '/notes')" />`,
+			"frontend/src/pages/Tasks/Show.vue":         `<SubtasksSection :to="path('/projects/' + item.project_id + '/tasks/' + item.id + '/subtasks')" />`,
+			"frontend/src/pages/Comments/Show.vue":      `<RepliesSection :to="path('/projects/' + params.project + '/tasks/' + params.task + '/subtasks/' + params.subtask + '/comments/' + item.id + '/replies')" />`,
+			"frontend/src/pages/Cards/Show.vue":         "return item ? path('/boards/' + item.board_id + '/cards') : ''",
+			"frontend/src/pages/Tasks/Index.vue":        "api.tasks.index({ org: org.value.slug, project: Number(params.project), page: number.value })",
+			"frontend/src/components/ResourceCards.vue": "resource.token(",
+		}, map[string]string{
+			"frontend/src/pages/Projects/Show.vue": `<MilestonesSection :to="path('/projects/' + item.id + '/milestones')" />`,
+			"frontend/src/pages/Items/Show.vue":    `<StepsSection :to="path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')" />`,
+			"frontend/src/router.ts":               "{ path: 'labels', component: LabelsIndex },\r\n",
+			"frontend/src/auth.ts":                 ": '/orgs')",
+			"frontend/src/components/MainNav.vue":  `<NavLink :to="home + '/labels'" :label="t('labels.title')" />` + "\r\n",
+		}, "component: CardsIndex", `<NavLink to="/posts" :label="t('posts.title')" />`},
+	} {
+		t.Run(spa.name, func(t *testing.T) {
+			dir := orgCrudProject(t, spa.name, "")
+			for file, want := range spa.files {
+				if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+					t.Errorf("%s lacks %q", file, want)
+				}
 			}
-		}
-		goIn(t, dir, nil, "vet", "./...")
-		goIn(t, dir, nil, "test", "-count=1", "./...")
-	})
+			for file, want := range map[string]string{
+				"locales/en/orgs.yaml":          "switch: \"Switch organization\"",
+				"locales/en/projects.yaml":      `"project-manager": "Project manager"`,
+				"locales/en/org_resources.yaml": "give: \"Give the role\"",
+			} {
+				if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+					t.Errorf("%s lacks %q", file, want)
+				}
+			}
+			routes := read(t, filepath.Join(dir, spa.table))
+			if strings.Index(routes, spa.first) > strings.Index(routes, "path: 'members'") {
+				t.Error("the kinds' routes aren't among the org's, before the members'")
+			}
+			for _, f := range []string{spa.table, spa.nav} {
+				full := filepath.Join(dir, f)
+				if err := os.WriteFile(full, []byte(strings.ReplaceAll(read(t, full), "\n", "\r\n")), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// In-process, as orgCrudProject's (the files are what's checked;
+			// the project builds below).
+			later := time.Now().Add(time.Hour)
+			for i, k := range []struct {
+				name, field string
+				opts        scaffold.OrgCrudOptions
+			}{
+				{"Milestone", "title:string", scaffold.OrgCrudOptions{Parent: "Project", Nesting: "full"}},
+				{"Item", "name:string", scaffold.OrgCrudOptions{Parent: "Task"}},
+				{"Step", "name:string", scaffold.OrgCrudOptions{Parent: "Item", Nesting: "full"}},
+				{"Label", "name:string", scaffold.OrgCrudOptions{Kind: "shared"}},
+			} {
+				res, err := scaffold.MakeOrgCrud(dir, k.name, []string{k.field}, k.opts, later.Add(time.Duration(i)*time.Minute))
+				if err != nil || len(res.Manual) > 0 || !res.SPAPages {
+					t.Fatalf("make:crud %s: %v %v", k.name, err, res.Manual)
+				}
+			}
+			// A plain kind after make:orgs: its link in MainNav.
+			res, err := scaffold.MakeCrud(dir, "Post", []string{"title:string"}, later.Add(time.Hour))
+			if err != nil || len(res.SPAManual) > 0 || !strings.Contains(read(t, filepath.Join(dir, spa.nav)), spa.post) {
+				t.Fatalf("make:crud Post: %v %v", err, res.SPAManual)
+			}
+			changes, err := modelgen.Generate(dir, "./app/models")
+			if err == nil {
+				err = modelgen.Apply(changes)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			goIn(t, dir, nil, "run", ".", "openapi")
+			for file, want := range spa.more {
+				if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+					t.Errorf("%s lacks %q", file, want)
+				}
+			}
+			goIn(t, dir, nil, "vet", "./...")
+			goIn(t, dir, nil, "test", "-count=1", "./...")
+		})
+	}
 	// The react stack: make:orgs' and make:crud --org's Go is the web
 	// stack's with Inertia's renders, and their pages React's (built and
 	// type-checked by TestOrgsFrontend, with Node).

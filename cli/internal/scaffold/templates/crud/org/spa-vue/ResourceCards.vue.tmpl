@@ -1,0 +1,124 @@
+<script setup lang="ts">
+// ResourceCards are the cards of an org resource's page, written with
+// the first resource kind (anetos make:crud --org): who has a role on it,
+// the invitation to it, and API tokens limited to it, each shown to those
+// whose roles allow it (can). Their text is in
+// locales/en/org_resources.yaml. The page passes the resource's
+// endpoints (resource).
+import { computed, ref } from 'vue'
+import { text } from '../form'
+import { useT } from '../i18n'
+import { useNotice } from '../notice'
+import { useAction, useData, useOrgText } from '../orgs'
+import type { ResourcePeopleResponse, TokenCreated } from '../types/api'
+import SendForm from './Form.vue'
+import ProofFields from './ProofFields.vue'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Flash, Input, Note, Select, Table } from './ui'
+
+const { resource } = defineProps<{
+  resource: {
+    people: () => Promise<ResourcePeopleResponse>
+    give: (who: string, role: string) => Promise<unknown>
+    remove: (who: string) => Promise<unknown>
+    invite: (email: string, role: string) => Promise<unknown>
+    token: (name: string, password: string, code: string) => Promise<TokenCreated>
+  }
+}>()
+const t = useT()
+const words = useOrgText()
+const { show } = useNotice()
+const { failure: problem, busy, run } = useAction()
+const token = ref('') // shown once, never kept
+const { data: people, failure, reload, version } = useData(() => resource.people())
+// The narrowest role first: the forms' default.
+const roles = computed(() => [...(people.value?.roles ?? [])].reverse().map((r) => ({ value: r, label: words.roleName(r) })))
+const name = (p: { name: string; team: boolean }) => (p.team ? t('orgs.members.team', { team: p.name }) : p.name)
+const choices = computed(() => (people.value?.choices ?? []).map((c) => ({ value: c.who, label: name(c) })))
+
+const remove = (who: string) =>
+  run(async () => {
+    await resource.remove(who)
+    reload()
+    void show(t('org_resources.status.removed'))
+  })
+
+async function give(v: FormData) {
+  await resource.give(text(v, 'who'), text(v, 'role'))
+  reload()
+  void show(t('org_resources.status.given'))
+}
+
+async function invite(v: FormData) {
+  const email = text(v, 'email')
+  await resource.invite(email, text(v, 'role'))
+  reload()
+  void show(t('orgs.status.invited', { email }))
+}
+
+async function create(v: FormData) {
+  const created = await resource.token(text(v, 'name'), text(v, 'password'), text(v, 'code'))
+  token.value = created.token
+}
+</script>
+
+<template>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="people">
+    <Card :title="t('org_resources.people.title')">
+      <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+      <Empty v-if="people.people.length === 0" :text="t('org_resources.people.empty')" />
+      <Table v-else>
+        <tbody>
+          <tr v-for="p in people.people" :key="p.who">
+            <td>{{ name(p) }}</td>
+            <td>{{ words.roleName(p.role) }}</td>
+            <ActionsCell>
+              <Button v-if="people.can.give && (!p.team || people.can.give_teams)" type="button" variant="danger" small :disabled="busy" @click="remove(p.who)">
+                {{ t('org_resources.people.remove') }}
+              </Button>
+            </ActionsCell>
+          </tr>
+        </tbody>
+      </Table>
+      <SendForm v-if="people.can.give" :key="version" v-slot="{ errors, processing }" :send="give">
+        <Field name="who" :label="t('org_resources.fields.who')" :error="errors.who">
+          <Select :options="choices" />
+        </Field>
+        <Field name="role" :label="t('org_resources.fields.role')" :error="errors.role">
+          <Select :options="roles" />
+        </Field>
+        <Actions>
+          <Button :disabled="processing">{{ t('org_resources.people.give') }}</Button>
+        </Actions>
+      </SendForm>
+    </Card>
+    <Card v-if="people.can.invite" :title="t('org_resources.invite.title')">
+      <SendForm v-slot="{ errors, processing }" :send="invite" reset>
+        <Field name="email" :label="t('orgs.fields.email')" :error="errors.email">
+          <Input type="email" />
+        </Field>
+        <Field name="role" :label="t('org_resources.fields.role')" :error="errors.role">
+          <Select :options="roles" />
+        </Field>
+        <Actions>
+          <Button :disabled="processing">{{ t('org_resources.invite.send') }}</Button>
+        </Actions>
+      </SendForm>
+    </Card>
+    <Card v-if="people.can.token" :title="t('org_resources.token.title')">
+      <Note v-if="token">
+        {{ t('org_resources.token.shown_once') }} <code>{{ token }}</code>
+      </Note>
+      <p>{{ t('org_resources.token.text') }}</p>
+      <SendForm v-slot="{ errors, processing }" :send="create" reset>
+        <Field name="name" :label="t('org_resources.fields.token')" :error="errors.name">
+          <Input />
+        </Field>
+        <ProofFields :errors="errors" />
+        <Actions>
+          <Button variant="secondary" :disabled="processing">{{ t('org_resources.token.create') }}</Button>
+        </Actions>
+      </SendForm>
+    </Card>
+  </template>
+</template>

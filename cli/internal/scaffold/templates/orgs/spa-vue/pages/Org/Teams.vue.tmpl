@@ -1,0 +1,46 @@
+<script setup lang="ts">
+// Org/Teams lists the org's teams, with the form of a new one to those
+// who manage them (anetos make:orgs).
+import { RouterLink, useRouter } from 'vue-router'
+import { api } from '../../api'
+import SendForm from '../../components/Form.vue'
+import { Actions, Button, Card, Empty, Field, Flash, Input, PageHeader } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useData, useOrg } from '../../orgs'
+import { useTitle } from '../../title'
+
+const t = useT()
+const router = useRouter()
+const { org, path } = useOrg()
+const { data: teams, failure } = useData(() => api.teams.index({ org: org.value.slug }))
+useTitle(() => t('teams.title'))
+
+async function create(v: FormData) {
+  const team = await api.teams.create({ org: org.value.slug, name: text(v, 'name') })
+  await router.push(path('/teams/' + team.id))
+}
+</script>
+
+<template>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="teams">
+    <PageHeader :title="t('teams.title')" :lead="org.name" />
+    <Empty v-if="teams.length === 0" :text="t('teams.empty')" />
+    <ul v-else>
+      <li v-for="team in teams" :key="team.id">
+        <RouterLink :to="path('/teams/' + team.id)">{{ team.name }}</RouterLink>
+      </li>
+    </ul>
+    <Card v-if="org.can.manage_teams" :title="t('teams.new')">
+      <SendForm v-slot="{ errors, processing }" :send="create">
+        <Field name="name" :label="t('teams.fields.name')" :error="errors.name">
+          <Input />
+        </Field>
+        <Actions>
+          <Button :disabled="processing">{{ t('teams.create') }}</Button>
+        </Actions>
+      </SendForm>
+    </Card>
+  </template>
+</template>

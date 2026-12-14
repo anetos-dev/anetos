@@ -1,0 +1,99 @@
+<script setup lang="ts">
+// Org/Team shows a team's members, with the forms to add and remove them,
+// rename the team and delete it (anetos make:orgs).
+import { computed } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { api } from '../../api'
+import SendForm from '../../components/Form.vue'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Flash, Input, PageHeader, Select, Table } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { useAction, useData, useOrg } from '../../orgs'
+import { useTitle } from '../../title'
+import NotFound from '../NotFound.vue'
+
+const t = useT()
+const { show } = useNotice()
+const { failure: problem, busy, run } = useAction()
+const { org, path } = useOrg()
+const id = Number(useRoute().params.id)
+const { data, failure, notFound, reload, version } = useData(() =>
+  Promise.all([api.teams.show({ org: org.value.slug, id }), api.members.index({ org: org.value.slug })]),
+)
+const team = computed(() => data.value?.[0])
+const onTeam = computed(() => team.value?.members ?? [])
+const name = (user: string) => data.value?.[1].find((m) => m.user_id === user)?.name ?? user
+const candidates = computed(() => (data.value?.[1] ?? []).filter((m) => !onTeam.value.includes(m.user_id)).map((m) => ({ value: m.user_id, label: m.name })))
+useTitle(() => team.value?.name ?? '')
+
+const remove = (user: string) =>
+  run(async () => {
+    await api.teams.members.remove({ org: org.value.slug, id, user })
+    reload()
+  })
+
+const destroy = () =>
+  run(async () => {
+    await api.teams.delete({ org: org.value.slug, id })
+    await show(t('teams.deleted'), path('/teams'))
+  })
+
+async function add(v: FormData) {
+  await api.teams.members.add({ org: org.value.slug, id, user: text(v, 'user') })
+  reload()
+}
+
+async function rename(v: FormData) {
+  await api.teams.update({ org: org.value.slug, id, name: text(v, 'name') })
+  reload()
+  void show(t('orgs.status.renamed'))
+}
+</script>
+
+<template>
+  <NotFound v-if="notFound" />
+  <Flash v-else-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="team">
+    <PageHeader :title="team.name" :lead="t('teams.lead')">
+      <Button v-if="org.can.manage_teams" type="button" variant="danger" :disabled="busy" @click="destroy">{{ t('teams.delete') }}</Button>
+    </PageHeader>
+    <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+    <Empty v-if="onTeam.length === 0" :text="t('teams.no_members')" />
+    <Table v-else>
+      <tbody>
+        <tr v-for="user in onTeam" :key="user">
+          <td>{{ name(user) }}</td>
+          <ActionsCell>
+            <Button v-if="org.can.manage_teams" type="button" variant="danger" small :disabled="busy" @click="remove(user)">{{ t('teams.remove') }}</Button>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+    <template v-if="org.can.manage_teams">
+      <Card :title="t('teams.add')">
+        <SendForm :key="version" v-slot="{ errors, processing }" :send="add">
+          <Field name="user" :label="t('teams.fields.member')" :error="errors.user">
+            <Select :options="candidates" />
+          </Field>
+          <Actions>
+            <Button :disabled="processing || candidates.length === 0">{{ t('teams.add') }}</Button>
+          </Actions>
+        </SendForm>
+      </Card>
+      <Card :title="t('teams.rename')">
+        <SendForm v-slot="{ errors, processing }" :send="rename">
+          <Field name="name" :label="t('teams.fields.name')" :error="errors.name">
+            <Input :defaultValue="team.name" />
+          </Field>
+          <Actions>
+            <Button variant="secondary" :disabled="processing">{{ t('teams.save') }}</Button>
+          </Actions>
+        </SendForm>
+      </Card>
+    </template>
+    <p>
+      <RouterLink :to="path('/teams')">{{ t('teams.back') }}</RouterLink>
+    </p>
+  </template>
+</template>

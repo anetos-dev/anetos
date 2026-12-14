@@ -1,0 +1,108 @@
+<script setup lang="ts">
+// Orgs/InvitationLink is the page an invitation's email links to
+// (/invitations#<token>, anetos make:orgs): it takes the token out of
+// the address bar (browsers don't send what follows # either, so it
+// stays out of logs), shows the invitation (POST
+// /api/v1/invitations/lookup), and accepts it, logged in as the invited
+// address, or declines it.
+import { onMounted, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { api, isStatus } from '../../api'
+import { useAuth } from '../../auth'
+import { Actions, Button, Card, Flash, Narrow } from '../../components/ui'
+import { useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { useAction, useData, useOrgText } from '../../orgs'
+import { useTitle } from '../../title'
+
+// The invitation's token, kept while the invited user logs in or
+// registers (the session's storage: the tab's own), so it comes back.
+const key = 'invitation'
+
+function keep(token: string) {
+  try {
+    sessionStorage.setItem(key, token)
+  } catch {
+    // no storage: the link opens it again
+  }
+}
+
+function kept(): string {
+  try {
+    return sessionStorage.getItem(key) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function forget() {
+  try {
+    sessionStorage.removeItem(key)
+  } catch {
+    // no storage
+  }
+}
+
+const t = useT()
+const words = useOrgText()
+const { user } = useAuth()
+const { show } = useNotice()
+const { failure: problem, busy, run } = useAction()
+const route = useRoute()
+const router = useRouter()
+const token = route.hash.slice(1) || kept()
+onMounted(() => {
+  // Through the router, which would put back an address it didn't make.
+  if (route.hash) void router.replace({ path: route.path, query: route.query, hash: '' })
+  if (token) keep(token)
+})
+const { data: invitation, failure, notFound } = useData(() => (token ? api.orgs.invitations.lookup({ token }) : Promise.resolve(null)))
+watch(notFound, (gone) => {
+  if (gone) forget() // not offered again
+})
+useTitle(() => t('orgs.link.title'))
+
+const accept = () =>
+  run(async () => {
+    const org = await api.orgs.invitations.accept({ token })
+    forget()
+    await show(t('orgs.status.joined', { org: org.name }), '/orgs/' + org.slug)
+  })
+
+const decline = () =>
+  run(async () => {
+    try {
+      await api.orgs.invitations.decline({ token })
+    } catch (err) {
+      if (!isStatus(err, 404)) throw err // gone already: nothing to decline
+    }
+    forget()
+    await show(t('orgs.status.invitation_declined'), user.value ? '/orgs' : '/')
+  })
+</script>
+
+<template>
+  <Narrow v-if="!token || notFound">
+    <h1>{{ t('orgs.link.title') }}</h1>
+    <p>{{ token ? t('orgs.errors.invitation_invalid') : t('orgs.link.no_token') }}</p>
+  </Narrow>
+  <Flash v-else-if="failure" tone="error">{{ failure }}</Flash>
+  <Narrow v-else-if="invitation">
+    <h1>{{ t('orgs.link.join', { org: invitation.org.name }) }}</h1>
+    <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+    <Card>
+      <p>{{ words.invited(invitation) }}</p>
+      <p>{{ t('orgs.link.for', { email: invitation.email }) }}</p>
+      <Actions v-if="user">
+        <Button type="button" :disabled="busy" @click="accept">{{ t('orgs.index.accept') }}</Button>
+      </Actions>
+      <p v-else>
+        {{ t('orgs.link.log_in') }}
+        <RouterLink :to="{ path: '/login', state: { from: '/invitations' } }">{{ t('orgs.link.login') }}</RouterLink>
+        ·
+        <RouterLink :to="{ path: '/register', state: { from: '/invitations' } }">{{ t('orgs.link.register') }}</RouterLink>
+      </p>
+      <Button type="button" variant="secondary" small :disabled="busy" @click="decline">{{ t('orgs.index.decline') }}</Button>
+    </Card>
+  </Narrow>
+</template>

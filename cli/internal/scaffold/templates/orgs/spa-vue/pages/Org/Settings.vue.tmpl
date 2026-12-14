@@ -1,0 +1,132 @@
+<script setup lang="ts">
+// Org/Settings shows the org's name, and to its owners its transfer and
+// deletion: the pending one's step and the forms of the next, or the
+// forms to start one (anetos make:orgs). Each step takes the password
+// (and the two-factor code) in its own request.
+import { api } from '../../api'
+import SendForm from '../../components/Form.vue'
+import ProofFields from '../../components/ProofFields.vue'
+import { Actions, Button, Card, Field, Flash, Input, PageHeader } from '../../components/ui'
+import { text } from '../../form'
+import { useT } from '../../i18n'
+import { useNotice } from '../../notice'
+import { forgetOrgs, useAction, useData, useOrg, useOrgText } from '../../orgs'
+import { useTitle } from '../../title'
+import type { PendingResponse } from '../../types/api'
+
+const t = useT()
+const words = useOrgText()
+const { show } = useNotice()
+const { failure: problem, busy, run } = useAction()
+const { org, reload: reloadOrg } = useOrg()
+const owner = () => org.value.can.transfer || org.value.can.delete
+const { data, failure, reload, version } = useData(
+  () => (owner() ? api.orgs.change({ org: org.value.slug }) : Promise.resolve<PendingResponse>({ change: null })),
+  () => (owner() ? 'owner' : ''),
+)
+useTitle(() => t('orgs.settings.title'))
+
+// stepped follows a step of the transfer or deletion: the org's list
+// once it is deleted, otherwise the step's notice here.
+async function stepped(res: PendingResponse, notice: string) {
+  if (res.deleted) {
+    const name = org.value.name
+    forgetOrgs()
+    await show(t('orgs.status.deleted', { org: name }), '/orgs')
+    return
+  }
+  reload()
+  void show(notice)
+}
+
+const proof = (v: FormData) => ({ password: text(v, 'password'), code: text(v, 'code') })
+
+async function rename(v: FormData) {
+  await api.orgs.update({ org: org.value.slug, name: text(v, 'name') })
+  await reloadOrg()
+  void show(t('orgs.status.renamed'))
+}
+
+const approve = async (v: FormData) => stepped(await api.orgs.changeApprove({ org: org.value.slug, ...proof(v) }), t('orgs.status.approved'))
+const confirm = async (v: FormData) => stepped(await api.orgs.transferConfirm({ org: org.value.slug, ...proof(v) }), t('orgs.status.transfer_confirmed'))
+const transfer = async (v: FormData) =>
+  stepped(await api.orgs.transfer({ org: org.value.slug, email: text(v, 'email'), slug: text(v, 'slug'), ...proof(v) }), t('orgs.status.transfer_started'))
+const destroy = async (v: FormData) => stepped(await api.orgs.delete({ org: org.value.slug, slug: text(v, 'slug'), ...proof(v) }), t('orgs.status.deletion_started'))
+
+const cancel = () =>
+  run(async () => {
+    await api.orgs.changeCancel({ org: org.value.slug })
+    reload()
+    void show(t('orgs.status.change_canceled'))
+  })
+</script>
+
+<template>
+  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <template v-else-if="data">
+    <PageHeader :title="t('orgs.settings.title')" :lead="org.name" />
+    <Flash v-if="problem" tone="error">{{ problem }}</Flash>
+    <Card v-if="org.can.rename" :title="t('orgs.settings.name')">
+      <SendForm v-slot="{ errors, processing }" :send="rename">
+        <Field name="name" :label="t('orgs.fields.name')" :hint="t('orgs.settings.slug_stays', { slug: org.slug })" :error="errors.name">
+          <Input :defaultValue="org.name" />
+        </Field>
+        <Actions>
+          <Button :disabled="processing">{{ t('orgs.settings.save') }}</Button>
+        </Actions>
+      </SendForm>
+    </Card>
+    <Card v-if="data.change" :title="t('orgs.settings.' + data.change.kind)">
+      <p>
+        {{ t('orgs.settings.started_by', { name: data.change.started_by_name || data.change.started_by }) }}
+        <template v-if="data.change.to">{{ t('orgs.settings.to', { name: data.change.to_name || data.change.to }) }}</template>
+      </p>
+      <p>
+        <strong>{{ words.step(data.change.kind, data.change.state) }}</strong>
+      </p>
+      <p v-if="data.change.due_at">{{ t('orgs.settings.due', { date: words.dateTime(data.change.due_at) }) }}</p>
+      <SendForm v-if="data.change.can.approve" :key="'approve' + version" v-slot="{ errors, processing }" :send="approve">
+        <ProofFields :errors="errors" />
+        <Actions>
+          <Button variant="danger" :disabled="processing">{{ t('orgs.settings.approve') }}</Button>
+        </Actions>
+      </SendForm>
+      <SendForm v-if="data.change.can.confirm" :key="'confirm' + version" v-slot="{ errors, processing }" :send="confirm">
+        <ProofFields :errors="errors" />
+        <Actions>
+          <Button variant="danger" :disabled="processing">{{ t('orgs.settings.confirm') }}</Button>
+        </Actions>
+      </SendForm>
+      <Button type="button" variant="secondary" :disabled="busy" @click="cancel">{{ t('orgs.settings.cancel') }}</Button>
+    </Card>
+    <template v-else>
+      <Card v-if="org.can.transfer" :title="t('orgs.settings.transfer')">
+        <p>{{ t('orgs.settings.transfer_text') }}</p>
+        <SendForm :key="'transfer' + version" v-slot="{ errors, processing }" :send="transfer">
+          <Field name="email" :label="t('orgs.fields.recipient')" :error="errors.email">
+            <Input type="email" />
+          </Field>
+          <Field name="slug" :label="t('orgs.settings.type_slug', { slug: org.slug })" :error="errors.slug">
+            <Input autocomplete="off" />
+          </Field>
+          <ProofFields :errors="errors" />
+          <Actions>
+            <Button variant="danger" :disabled="processing">{{ t('orgs.settings.start_transfer') }}</Button>
+          </Actions>
+        </SendForm>
+      </Card>
+      <Card v-if="org.can.delete" :title="t('orgs.settings.delete')">
+        <p>{{ t('orgs.settings.delete_text') }}</p>
+        <SendForm :key="'delete' + version" v-slot="{ errors, processing }" :send="destroy">
+          <Field name="slug" :label="t('orgs.settings.type_slug', { slug: org.slug })" :error="errors.slug">
+            <Input autocomplete="off" />
+          </Field>
+          <ProofFields :errors="errors" />
+          <Actions>
+            <Button variant="danger" :disabled="processing">{{ t('orgs.settings.delete_org') }}</Button>
+          </Actions>
+        </SendForm>
+      </Card>
+    </template>
+  </template>
+</template>
