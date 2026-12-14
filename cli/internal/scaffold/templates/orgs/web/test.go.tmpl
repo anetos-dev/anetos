@@ -1,8 +1,14 @@
 package main
 
 import (
+[[- if .Inertia]]
+	"encoding/json"
+[[- end]]
 	"net/http"
 	"net/url"
+[[- if .Inertia]]
+	"slices"
+[[- end]]
 	"strconv"
 	"strings"
 	"testing"
@@ -96,6 +102,35 @@ func actAs(t *testing.T, app *anetostest.App, u models.User) *anetostest.App {
 }
 
 func orgID(n int64) string { return strconv.FormatInt(n, 10) }
+[[- if .Inertia]]
+
+// orgSees fails the test unless the props of res's Inertia page hold
+// each text (holds), or none of them: the props as JSON, without the page
+// text (the messages prop), each object's keys sorted.
+func orgSees(t *testing.T, res *anetostest.Response, holds bool, texts ...string) {
+	t.Helper()
+	var props map[string]any // decoded, then encoded again without the page's escapes (\/)
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	raw, err := json.Marshal(res.InertiaPage().Props)
+	if err == nil {
+		err = json.Unmarshal(raw, &props)
+	}
+	delete(props, "messages")
+	if err == nil {
+		err = enc.Encode(props)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range texts {
+		if strings.Contains(b.String(), s) != holds {
+			t.Errorf("%s: the page's props hold %q: %v, want %v", res.Request.URL.Path, s, !holds, holds)
+		}
+	}
+}
+[[- end]]
 
 // orgRoute is a route of an org's: how to call it, who lacks the
 // permission it needs (and gets deny), and who has it (and gets allow).
@@ -210,7 +245,7 @@ func TestOrgRoutes(t *testing.T) {
 
 // outsideOrgRoutes are the routes of routes/orgs.go outside any org, each
 // tested by TestOutsideOrgRoutes and the flows (orgs_flows_test.go).
-var outsideOrgRoutes = []string{"orgs.index", "orgs.enter", "orgs.create", "invitations.link", "invitations.open",
+var outsideOrgRoutes = []string{"orgs.index", "orgs.enter", "orgs.create", "invitations.link", "invitations.open",[[if .Inertia]] "invitations.reopen",[[end]]
 	"invitations.decline-link", "invitations.accept-link", "invitations.accept", "invitations.decline",
 	"transfers.accept", "transfers.cancel", "orgs.restore"}
 
@@ -218,7 +253,13 @@ var outsideOrgRoutes = []string{"orgs.index", "orgs.enter", "orgs.create", "invi
 // the user's own orgs, invitations and offers only, whatever ID is given.
 func TestOutsideOrgRoutes(t *testing.T) {
 	app, w := newOrgsWorld(t)
+[[- if .Inertia]]
+	res := actAs(t, app, w.Carl).Get("/orgs").AssertOK().AssertInertia("Orgs/Index")
+	orgSees(t, res, true, `"name":"Globex"`)
+	orgSees(t, res, false, "Acme")
+[[- else]]
 	actAs(t, app, w.Carl).Get("/orgs").AssertOK().AssertSee("Globex").AssertDontSee("Acme")
+[[- end]]
 [[- if .Personal]]
 	personal, err := orgs.Personal(app.Context(), w.Carl.AuthID())
 	if err != nil {
@@ -239,9 +280,28 @@ func TestOutsideOrgRoutes(t *testing.T) {
 	app.PostForm("/invitations/accept", url.Values{"token": {token}}).AssertRedirect("/orgs").
 		AssertSessionHas("error", "This invitation is for another email address: log in with that one.")
 	// Its link's page opens for anyone with it, and declines with it.
+[[- if .Inertia]]
 	app.Get("/invitations").AssertOK().AssertHeader("Cache-Control", "no-store").AssertHeader("Referrer-Policy", "no-referrer")
+	// It gives a first visitor (an app of their own: no cookies yet) the
+	// XSRF-TOKEN cookie, which Inertia's client sends back with the
+	// token's post.
+	link := anetostest.New(t, setup[[if not .Personal]], noPersonalOrgs[[end]]).Get("/invitations").AssertOK()
+	if !slices.ContainsFunc(link.Header.Values("Set-Cookie"), func(c string) bool { return strings.HasPrefix(c, "XSRF-TOKEN=") }) {
+		t.Errorf("the invitation's page sets no XSRF-TOKEN cookie: %q", link.Header.Values("Set-Cookie"))
+	}
+[[- else]]
+	app.Get("/invitations").AssertOK().AssertHeader("Cache-Control", "no-store").AssertHeader("Referrer-Policy", "no-referrer")
+[[- end]]
+[[- if .Inertia]]
+	if p := app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK().AssertInertia("Orgs/Invitation").AssertInertiaProp("invitation.org", "Acme").InertiaPage(); !p.EncryptHistory {
+		t.Error("the invitation's page doesn't encrypt its history, which holds the token")
+	}
+	app.Get("/invitations/open").AssertRedirect("/invitations") // the invitation's page reloaded
+	app.PostForm("/invitations/open", url.Values{"token": {"not-a-token"}}).AssertOK().AssertInertiaProp("invitation", nil)
+[[- else]]
 	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK().AssertSee("Join Acme")
 	app.PostForm("/invitations/open", url.Values{"token": {"not-a-token"}}).AssertOK().AssertSee("expired, or was used or revoked")
+[[- end]]
 	app.PostForm("/invitations/decline", url.Values{"token": {token}}).AssertRedirect("/")
 	// A transfer offered to someone else, a deleted org someone else owns.
 	withCoOwner(t, app, w)

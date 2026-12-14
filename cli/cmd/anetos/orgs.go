@@ -85,11 +85,18 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if res.Scheduled {
 		fmt.Fprintln(stdout, "updated main.go: schedules prunes expired invitations")
 	}
+	layout, mainNav := "views/layout.templ", "@mainNav"
+	if res.Framework != "" {
+		layout, mainNav = scaffold.InertiaLayout(res.Framework), "MainNav"
+	}
+	if res.Shared {
+		fmt.Fprintln(stdout, "updated app/handlers/pages.go: every page gets the request's org and error message")
+	}
 	if res.Nav {
-		fmt.Fprintln(stdout, "updated views/layout.templ: the nav is the org's (@mainNav)")
+		fmt.Fprintf(stdout, "updated %s: the nav is the org's (%s)\n", layout, mainNav)
 	}
 	if res.Flash {
-		fmt.Fprintln(stdout, "updated views/layout.templ: it shows error messages")
+		fmt.Fprintf(stdout, "updated %s: it shows error messages\n", layout)
 	}
 	for _, f := range res.Env {
 		fmt.Fprintf(stdout, "updated %s: ORGS_* settings\n", f)
@@ -98,6 +105,9 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		steps := "go tool templ generate && go build ./..."
 		if res.API {
 			steps = "go build ./... && go run . openapi"
+		}
+		if res.Framework != "" {
+			steps += " && go run . types"
 		}
 		printOrgsManual(stdout, res.Manual)
 		fmt.Fprintf(stderr, "anetos make:orgs: %v\nThe files are written; once fixed, finish with:\n\t%s\n", err, steps)
@@ -116,6 +126,7 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if res.API {
 		updateOpenAPI(ctx, root, stdout, stderr)
 	}
+	updateTypes(ctx, root, stdout, stderr)
 	printOrgsManual(stdout, res.Manual)
 	if res.SPA != "" {
 		fmt.Fprint(stdout, `

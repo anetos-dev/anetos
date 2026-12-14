@@ -5,7 +5,7 @@ import (
 [[- if not $o.Shared]]
 	"context"
 [[- end]]
-[[- if not $o.Child]]
+[[- if and (not $o.Child) (not .Inertia)]]
 	"net/http"
 [[- end]]
 [[if .HasDate]]
@@ -24,7 +24,9 @@ import (
 
 	"[[.Module]]/app/access"
 	"[[.Module]]/app/models"
+[[- if not .Inertia]]
 	"[[.Module]]/views"
+[[- end]]
 )
 [[if $o.Resource]]
 // [[.Plural]] serves an org's [[.PluralW]] (anetos make:crud --org[[if $o.Open]]=open[[end]]): the list, [[.A]]
@@ -61,8 +63,8 @@ type [[.Plural]] struct{}
 // [[$o.ParentsOf]] finds the [[if $o.Full]][[.Words]]'s chain in its URL, each in the one before it[[else]][[$o.Parent.Words]] of [[.AWords]]'s list[[end]],
 // among those the user sees: any other is not found (404). A parent that is
 // a child takes its own view permission too (403 without).
-func [[$o.ParentsOf]](ctx context.Context, [[$o.LoaderParams]]) (views.[[$o.Parents]], error) {
-	var p views.[[$o.Parents]]
+func [[$o.ParentsOf]](ctx context.Context, [[$o.LoaderParams]]) ([[if not .Inertia]]views.[[end]][[$o.Parents]], error) {
+	var p [[if not .Inertia]]views.[[end]][[$o.Parents]]
 	var err error
 [[- range $i, $a := $o.Chain]]
 [[- if eq $i 0]]
@@ -148,7 +150,11 @@ func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]IndexPage.Responder([[.Helper]]IndexProps(c, page)), nil
+[[- else]]
 	return web.Render(views.[[.Plural]]Page(page)), nil
+[[- end]]
 }
 
 // New shows the form for a new [[.Words]].
@@ -160,7 +166,11 @@ func ([[.Plural]]) New(c *web.Ctx) error {
 	if err := rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PCreate]]); err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]FormPage.Render(c, [[.Helper]]FormProps(c, models.[[.Model]]{}))
+[[- else]]
 	return c.Render(http.StatusOK, views.[[.Model]]Form(models.[[.Model]]{}))
+[[- end]]
 }
 
 // Create saves a new [[.Words]] in the org (package db fills org_id) and
@@ -203,7 +213,13 @@ func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	props := [[.Helper]]Props(c, row, people)
+	[[$o.LoadMarker]]
+	return [[.Helper]]ShowPage.Responder(props), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Page(row, people)), nil
+[[- end]]
 }
 
 // Edit shows the form to edit [[.AWords]].
@@ -212,7 +228,11 @@ func ([[.Plural]]) Edit(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]FormPage.Responder([[.Helper]]FormProps(c, row)), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Form(row)), nil
+[[- end]]
 }
 
 // Update saves the changes to [[.AWords]].
@@ -367,7 +387,7 @@ func (h [[.Plural]]) CreateToken(c *web.Ctx, in [[.Model]]Token) (web.Responder,
 // checks that they may do perm on it[[if $o.Full]] (on the chain of its URL, each in
 // the one before it)[[end]]: found first (one of another org, or that they can't
 // see, is a 404), then checked (403). It returns its parents too.
-func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models.[[.Model]], views.[[$o.Parents]], error) {
+func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models.[[.Model]], [[if not .Inertia]]views.[[end]][[$o.Parents]], error) {
 [[- if $o.Full]]
 	p, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
 	if err != nil {
@@ -378,7 +398,7 @@ func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models
 		return row, p, err
 	}
 [[- else]]
-	var p views.[[$o.Parents]]
+	var p [[if not .Inertia]]views.[[end]][[$o.Parents]]
 	row, err := db.Find[models.[[.Model]]](c, in.ID)
 	if err != nil {
 		return row, p, err
@@ -392,7 +412,7 @@ func [[.Helper]]For(c *web.Ctx, in [[.Model]]Path, perm rbac.Permission) (models
 
 // parents finds the parents in a new [[.Words]]'s URL, and checks that the
 // user may do perm on them.
-func (in [[.Model]]Input) parents(c *web.Ctx, perm rbac.Permission) (views.[[$o.Parents]], error) {
+func (in [[.Model]]Input) parents(c *web.Ctx, perm rbac.Permission) ([[if not .Inertia]]views.[[end]][[$o.Parents]], error) {
 	p, err := [[$o.ParentsOf]](c, [[range $i, $a := $o.Chain]][[if $i]], [[end]]in.[[$a.Model]]ID[[end]])
 	if err != nil {
 		return p, err
@@ -415,7 +435,11 @@ func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]IndexPage.Responder([[.Helper]]IndexProps(c, p, page)), nil
+[[- else]]
 	return web.Render(views.[[.Plural]]Page(p, page)), nil
+[[- end]]
 }
 
 // New shows the form for a new [[.Words]] of the [[$o.Parent.Words]].
@@ -427,7 +451,11 @@ func ([[.Plural]]) New(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
 	if err := rbac.AuthorizeIn(c, p.[[$o.Parent.Model]].Scope(), access.[[$o.PCreate]]); err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]FormPage.Responder([[.Helper]]FormProps(c, p, models.[[.Model]]{})), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Form(p, models.[[.Model]]{})), nil
+[[- end]]
 }
 [[- end]]
 
@@ -463,7 +491,13 @@ func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]Path) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	props := [[.Helper]]Props(c, p, row)
+	[[$o.LoadMarker]]
+	return [[.Helper]]ShowPage.Responder(props), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Page(p, row)), nil
+[[- end]]
 }
 [[- end]]
 
@@ -473,7 +507,11 @@ func ([[.Plural]]) Edit(c *web.Ctx, in [[.Model]]Path) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]FormPage.Responder([[.Helper]]FormProps(c, p, row)), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Form(p, row)), nil
+[[- end]]
 }
 
 // Update saves the changes to [[.AWords]].
@@ -527,7 +565,11 @@ func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]IndexPage.Responder([[.Helper]]IndexProps(c, page)), nil
+[[- else]]
 	return web.Render(views.[[.Plural]]Page(page)), nil
+[[- end]]
 }
 
 // Show shows [[.AWords]]; another org's is a 404.
@@ -536,7 +578,11 @@ func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]ShowPage.Responder([[.Helper]]Props(c, row)), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Page(row)), nil
+[[- end]]
 }
 
 // New shows the form for a new [[.Words]].
@@ -544,7 +590,11 @@ func ([[.Plural]]) New(c *web.Ctx) error {
 	if err := manage[[.Plural]](c); err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]FormPage.Render(c, [[.Helper]]FormProps(c, models.[[.Model]]{}))
+[[- else]]
 	return c.Render(http.StatusOK, views.[[.Model]]Form(models.[[.Model]]{}))
+[[- end]]
 }
 
 // Create saves a new [[.Words]] in the org (package db fills org_id).
@@ -570,7 +620,11 @@ func ([[.Plural]]) Edit(c *web.Ctx, in [[.Model]]ID) (web.Responder, error) {
 	if err := manage[[.Plural]](c); err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return [[.Helper]]FormPage.Responder([[.Helper]]FormProps(c, row)), nil
+[[- else]]
 	return web.Render(views.[[.Model]]Form(row)), nil
+[[- end]]
 }
 
 // Update saves the changes to [[.AWords]].

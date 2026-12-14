@@ -1,0 +1,45 @@
+import { Form, Head, Link, usePage } from '@inertiajs/react'
+import { Actions, Button, Card, Empty, Field, Input, PageHeader } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { PageProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+// Org/Teams lists the org's teams, with the form of a new one to those
+// who manage them (anetos make:orgs).
+export default function Teams({ teams, canManage }: PageProps<'Org/Teams'>) {
+  const t = useT()
+  const { org } = usePage().props
+  return (
+    <>
+      <Head title={t('teams.title')} />
+      <PageHeader title={t('teams.title')} lead={org?.name} />
+      {teams.length === 0 ? (
+        <Empty text={t('teams.empty')} />
+      ) : (
+        <ul>
+          {teams.map((team) => (
+            <li key={team.id}>
+              <Link href={route('teams.show', { id: team.id })}>{team.name}</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      {canManage && (
+        <Card title={t('teams.new')}>
+          <Form action={route('teams.create')} method="post" resetOnSuccess>
+            {({ errors, processing }) => (
+              <>
+                <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+                  <Input />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('teams.create')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+    </>
+  )
+}

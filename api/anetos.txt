@@ -3032,6 +3032,7 @@ pkg anetos.dev/anetos/web, type ResponderFunc func(*Ctx) error
 pkg anetos.dev/anetos/web, type Route struct
 pkg anetos.dev/anetos/web, type RouteInfo struct
 pkg anetos.dev/anetos/web, type RouteInfo struct, File string
+pkg anetos.dev/anetos/web, type RouteInfo struct, Filled []string
 pkg anetos.dev/anetos/web, type RouteInfo struct, Handler string
 pkg anetos.dev/anetos/web, type RouteInfo struct, Host string
 pkg anetos.dev/anetos/web, type RouteInfo struct, Input reflect.Type

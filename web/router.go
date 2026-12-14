@@ -621,6 +621,10 @@ type RouteInfo struct {
 	// Public is the reason [Route.Public] gave, "" for a route that
 	// isn't public on purpose.
 	Public string
+	// Filled are the wildcards of Pattern that URLs built with a
+	// request's context fill from it ([Router.ParamFromContext]), sorted:
+	// ["org"] for package orgs' routes; nil for none.
+	Filled []string
 	// Middleware describes the route's middleware, outermost first (not
 	// the router's global middleware: [Router.GlobalMiddleware]): each
 	// one's name, and what it asks of requests and may answer, as its
@@ -641,6 +645,12 @@ func (r *Router) Routes() []RouteInfo {
 		if p := rt.public.Load(); p != nil {
 			out[i].Public = *p
 		}
+		for name := range rt.fills {
+			if strings.Contains(rt.pattern, "{"+name+"}") || strings.Contains(rt.pattern, "{"+name+"...}") {
+				out[i].Filled = append(out[i].Filled, name)
+			}
+		}
+		slices.Sort(out[i].Filled)
 	}
 	return out
 }

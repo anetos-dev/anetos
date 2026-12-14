@@ -235,11 +235,11 @@ func TestMakeOrgsRefusesInertia(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "team")
-	if code, out, errOut := runCmd(t, "new", dir, "--stack=react", "--skip-install", "--replace", repo); code != 0 {
+	if code, out, errOut := runCmd(t, "new", dir, "--stack=vue", "--skip-install", "--replace", repo); code != 0 {
 		t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
 	}
 	t.Chdir(dir)
-	if code, _, errOut := runCmd(t, "make:orgs"); code != 1 || !strings.Contains(errOut, "react, vue and svelte") {
+	if code, _, errOut := runCmd(t, "make:orgs"); code != 1 || !strings.Contains(errOut, "the vue stack's come with v0.9's GEN2") {
 		t.Errorf("make:orgs: %d %s", code, errOut)
 	}
 }

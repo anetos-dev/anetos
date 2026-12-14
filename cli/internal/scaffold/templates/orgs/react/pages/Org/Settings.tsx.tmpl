@@ -1,0 +1,128 @@
+import { Form, Head, usePage } from '@inertiajs/react'
+import ProofFields from '../../components/ProofFields'
+import { Actions, Button, Card, Field, Input, PageHeader, PostButton } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { PageProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+// Org/Settings shows the org's name, and to its owners its transfer and
+// deletion: the pending one's step and the forms of the next, or the
+// forms to start one (anetos make:orgs). Each step takes the password
+// (and the two-factor code) in its own request.
+export default function Settings({ canRename, canTransfer, canDelete, change }: PageProps<'Org/Settings'>) {
+  const t = useT()
+  const org = usePage().props.org
+  const name = org?.name ?? ''
+  const slug = org?.slug ?? ''
+  return (
+    <>
+      <Head title={t('orgs.settings.title')} />
+      <PageHeader title={t('orgs.settings.title')} lead={name} />
+      {canRename && (
+        <Card title={t('orgs.settings.name')}>
+          <Form action={route('orgs.rename')} method="put">
+            {({ errors, processing }) => (
+              <>
+                <Field name="name" label={t('orgs.fields.name')} hint={t('orgs.settings.slug_stays', { slug })} error={errors.name}>
+                  <Input defaultValue={name} />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('orgs.settings.save')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+      {change ? (
+        <Card title={t('orgs.settings.' + change.kind)}>
+          <p>
+            {t('orgs.settings.started_by', { name: change.startedBy })}
+            {change.to && ' ' + t('orgs.settings.to', { name: change.to })}
+          </p>
+          <p>
+            <strong>{change.step}</strong>
+          </p>
+          {change.due && <p>{t('orgs.settings.due', { date: change.due })}</p>}
+          {change.canApprove && (
+            <Form action={route('orgs.change.approve')} method="post" resetOnError resetOnSuccess>
+              {({ errors, processing }) => (
+                <>
+                  <ProofFields errors={errors} />
+                  <Actions>
+                    <Button variant="danger" disabled={processing}>
+                      {t('orgs.settings.approve')}
+                    </Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          )}
+          {change.canConfirm && (
+            <Form action={route('orgs.transfer.confirm')} method="post" resetOnError resetOnSuccess>
+              {({ errors, processing }) => (
+                <>
+                  <ProofFields errors={errors} />
+                  <Actions>
+                    <Button variant="danger" disabled={processing}>
+                      {t('orgs.settings.confirm')}
+                    </Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          )}
+          <PostButton href={route('orgs.change.cancel')} variant="secondary">
+            {t('orgs.settings.cancel')}
+          </PostButton>
+        </Card>
+      ) : (
+        <>
+          {canTransfer && (
+            <Card title={t('orgs.settings.transfer')}>
+              <p>{t('orgs.settings.transfer_text')}</p>
+              <Form action={route('orgs.transfer')} method="post" resetOnError={['password', 'code']}>
+                {({ errors, processing }) => (
+                  <>
+                    <Field name="email" label={t('orgs.fields.recipient')} error={errors.email}>
+                      <Input type="email" />
+                    </Field>
+                    <Field name="slug" label={t('orgs.settings.type_slug', { slug })} error={errors.slug}>
+                      <Input autoComplete="off" />
+                    </Field>
+                    <ProofFields errors={errors} />
+                    <Actions>
+                      <Button variant="danger" disabled={processing}>
+                        {t('orgs.settings.start_transfer')}
+                      </Button>
+                    </Actions>
+                  </>
+                )}
+              </Form>
+            </Card>
+          )}
+          {canDelete && (
+            <Card title={t('orgs.settings.delete')}>
+              <p>{t('orgs.settings.delete_text')}</p>
+              <Form action={route('orgs.delete')} method="post" resetOnError={['password', 'code']}>
+                {({ errors, processing }) => (
+                  <>
+                    <Field name="slug" label={t('orgs.settings.type_slug', { slug })} error={errors.slug}>
+                      <Input autoComplete="off" />
+                    </Field>
+                    <ProofFields errors={errors} />
+                    <Actions>
+                      <Button variant="danger" disabled={processing}>
+                        {t('orgs.settings.delete_org')}
+                      </Button>
+                    </Actions>
+                  </>
+                )}
+              </Form>
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  )
+}

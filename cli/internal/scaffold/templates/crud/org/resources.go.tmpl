@@ -15,7 +15,9 @@ import (
 	"anetos.dev/anetos/web"
 
 	"[[.Module]]/app/models"
+[[- if not .Inertia]]
 	"[[.Module]]/views"
+[[- end]]
 )
 
 // The helpers of the org resources' pages (anetos make:crud --org): who
@@ -29,8 +31,8 @@ const tokenTTLResource = 90 * 24 * time.Hour
 // resourcePeople returns who has a role in scope, a resource's chain, and
 // to whom one may be given: the org's members, and its teams for those
 // who manage them.
-func resourcePeople(c *web.Ctx, scope rbac.Scope) (views.ResourcePeople, error) {
-	var p views.ResourcePeople
+func resourcePeople(c *web.Ctx, scope rbac.Scope) ([[.V]]ResourcePeople, error) {
+	var p [[.V]]ResourcePeople
 	org, err := currentOrg(c)
 	if err != nil {
 		return p, err
@@ -60,21 +62,21 @@ func resourcePeople(c *web.Ctx, scope rbac.Scope) (views.ResourcePeople, error) 
 		return p, err
 	}
 	for _, g := range grants {
-		p.Grants = append(p.Grants, views.Grant{Who: "user:" + g.UserID, Name: users[g.UserID].Name, Role: g.Role})
+		p.Grants = append(p.Grants, [[.V]]Grant{Who: "user:" + g.UserID, Name: users[g.UserID].Name, Role: g.Role})
 	}
 	for _, g := range teamGrants {
 		for _, t := range teams {
 			if t.ID == g.GroupID {
-				p.Grants = append(p.Grants, views.Grant{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Role: g.Role, Team: true})
+				p.Grants = append(p.Grants, [[.V]]Grant{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Role: g.Role, Team: true})
 			}
 		}
 	}
 	for _, m := range members {
-		p.Choices = append(p.Choices, views.PersonChoice{Who: "user:" + m.UserID, Name: users[m.UserID].Name})
+		p.Choices = append(p.Choices, [[.V]]PersonChoice{Who: "user:" + m.UserID, Name: users[m.UserID].Name})
 	}
 	if rbac.CanIn(c, org.Scope(), orgs.ManageTeams) {
 		for _, t := range teams {
-			p.Choices = append(p.Choices, views.PersonChoice{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Team: true})
+			p.Choices = append(p.Choices, [[.V]]PersonChoice{Who: "team:" + strconv.FormatInt(t.ID, 10), Name: t.Name, Team: true})
 		}
 	}
 	return p, nil

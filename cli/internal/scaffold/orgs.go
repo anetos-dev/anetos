@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,48 @@ var orgsNames = map[string][]string{
 	"views":        {"OrgsHome", "MembersData", "MemberRow", "OrgSettingsData", "can", "currentOrg", "loggedIn", "overviewLead", "roleName", "roleOptions", "orgRoles", "inviteTargets", "memberOptions", "invitationTarget", "invitedTarget", "changeStep", "userName", "OrgsPage", "orgURL", "InvitationLinkPage", "InvitationGone", "InvitationPage", "proofFields", "optionalProofFields", "mainNav", "orgNav", "orgLink", "OrgOverviewPage", "MembersPage", "TeamsPage", "TeamPage", "OrgSettingsPage", "changeCard", "inlineProof"},
 	"routes":       {"Orgs", "noStore"},
 	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "noPersonalOrgs", "actAs", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInForms", "orgProof", "withFields", "lastOrgInvitation", "registerUser", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgInvitationsDeclinedWrongAndRevoked", "TestOrgInvitationIntoATeam", "TestOrgOwners", "TestOrgAdminsDontMakeOwners", "TestOrgTransfer", "TestOrgTransferCanceled", "TestOrgStepsTakeThePassword", "TestOrgChangesLapse", "TestOrgDeletion", "TestOrgDeletionApprovedAndPurged", "TestOrgDeletionCanceled", "TestDeleteAccountLeavesOrgs"},
+}
+
+// orgsInertiaFiles are the files make:orgs writes in a project of an
+// Inertia stack: the web stack's Go, with Inertia's renders (the pages'
+// props in app/handlers/org_pages.go), besides the framework's pages
+// (orgsPages).
+var orgsInertiaFiles = [][2]string{
+	{"setup.go.tmpl", "orgs.go"},
+	{"web/test.go.tmpl", "orgs_test.go"},
+	{"web/flows_test.go.tmpl", "orgs_flows_test.go"},
+	{"access.go.tmpl", "app/access/access.go"},
+	{"web/common.go.tmpl", "app/handlers/orgs_common.go"},
+	{"web/orgs.go.tmpl", "app/handlers/orgs.go"},
+	{"web/members.go.tmpl", "app/handlers/members.go"},
+	{"web/teams.go.tmpl", "app/handlers/teams.go"},
+	{"web/settings.go.tmpl", "app/handlers/org_settings.go"},
+	{"inertia/pages.go.tmpl", "app/handlers/org_pages.go"},
+	{"web/routes.go.tmpl", "routes/orgs.go"},
+	{"locale.yaml.tmpl", "locales/en/orgs.yaml"},
+}
+
+// orgsPages are the pages and components make:orgs writes in a project
+// of an Inertia stack, under templates/orgs/<framework> and the
+// project's frontend/src, without the framework's extension.
+var orgsPages = []string{
+	"components/MainNav", "components/ProofFields",
+	"pages/Orgs/Index", "pages/Orgs/InvitationLink", "pages/Orgs/Invitation",
+	"pages/Org/Overview", "pages/Org/Members", "pages/Org/Teams", "pages/Org/Team", "pages/Org/Settings",
+}
+
+// orgsInertiaNames are orgsNames in a project of an Inertia stack.
+var orgsInertiaNames = map[string][]string{
+	"app/access": orgsNames["app/access"],
+	"app/handlers": append(append([]string(nil), orgsNames["app/handlers"]...),
+		"orgsIndexPage", "invitationLinkPage", "invitationPage", "orgOverviewPage", "membersPage", "teamsPage", "teamPage", "orgSettingsPage",
+		"SharedOrg", "sharedOrg", "toOrg", "OrgOption", "OrgsHome", "OrgsIndexProps", "OrgLink", "InvitedItem", "OfferItem", "DeletedOrgItem",
+		"orgsIndexProps", "InvitationLinkProps", "InvitationProps", "InvitationItem", "invitationProps", "OrgOverviewProps", "orgOverviewProps",
+		"MembersData", "MemberRow", "MembersProps", "MemberItem", "InvitationLine", "membersProps", "TeamsProps", "TeamItem", "teamsProps",
+		"TeamProps", "TeamMember", "teamProps", "canManageTeams", "OrgSettingsData", "OrgSettingsProps", "ChangeItem", "orgSettingsProps",
+		"roleName", "orgRoleOptions", "inviteTargets", "invitationTarget", "invitedText", "userName"),
+	"routes": orgsNames["routes"],
+	"":       append([]string{"orgSees"}, orgsNames[""]...),
 }
 
 // orgsAPIFiles are the files make:orgs writes in an API project.
@@ -86,9 +129,14 @@ type OrgsResult struct {
 	AdminRoles bool
 	// Scheduled says main.go's schedules now prunes expired invitations.
 	Scheduled bool
-	// Nav says the layout's nav is now mainNav, and Flash that it shows
-	// error messages (the web stack).
+	// Nav says the layout's nav is now mainNav (an Inertia stack's
+	// MainNav), and Flash that it shows error messages.
 	Nav, Flash bool
+	// Shared says, in a project of an Inertia stack, that every page gets
+	// the request's org and error message (app/handlers/pages.go).
+	Shared bool
+	// Framework is the Inertia stack's framework, "" for another stack.
+	Framework string
 	// Env are the settings files the ORGS_* settings were added to.
 	Env []string
 	// API says the project is an API project ([IsAPI]): JSON endpoints.
@@ -116,7 +164,7 @@ const accountsHook = "app/handlers/accounts.go"
 // adds the ORGS_* settings to the settings files, each where the file is
 // as the generators wrote it; Manual lists the edits it couldn't make.
 func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
-	res := OrgsResult{API: IsAPI(root)}
+	res := OrgsResult{API: IsAPI(root), Framework: InertiaFramework(root)}
 	b, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return res, err
@@ -125,8 +173,9 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 	if mod == "" {
 		return res, errors.New("go.mod has no module line")
 	}
-	if InertiaFramework(root) != "" {
-		return res, errors.New("make:orgs writes the web and api stacks' organizations; the react, vue and svelte stacks' aren't ready yet: add package orgs by hand (the guide \"Add organizations\")")
+	framework := InertiaFramework(root)
+	if framework != "" && framework != "react" {
+		return res, fmt.Errorf("make:orgs writes the web, api and react stacks' organizations; the %s stack's come with v0.9's GEN2: add package orgs by hand (the guide \"Add organizations\")", framework)
 	}
 	if !mainCalls(root, "setupAuth(") {
 		return res, errors.New("main.go doesn't call setupAuth: run go tool anetos make:auth first (organizations need accounts)")
@@ -137,6 +186,14 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		files, names = orgsAPIFiles, orgsAPINames
 		dirs = []string{"app/handlers", "app/models", "routes", "locales"}
 		res.SPA = SPAFramework(root)
+	}
+	if framework != "" {
+		files, names = slices.Clone(orgsInertiaFiles), orgsInertiaNames
+		dirs = []string{"app/handlers", "app/models", "routes", "locales", "frontend/src"}
+		ext := inertiaStacks[framework].ext
+		for _, p := range orgsPages {
+			files = append(files, [2]string{framework + "/" + p + ext + ".tmpl", "frontend/src/" + p + ext})
+		}
 	}
 	for _, dir := range dirs {
 		if _, err := os.Stat(filepath.Join(root, dir)); err != nil {
@@ -167,9 +224,13 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		return res, err
 	}
 	data := struct {
-		Module              string
-		API, Personal, RBAC bool
-	}{mod, res.API, !opts.NoPersonal, !rbacTaken}
+		Module                       string
+		API, Personal, RBAC, Inertia bool
+		V                            string // where the pages' data types are: "views." in the web stack
+	}{mod, res.API, !opts.NoPersonal, !rbacTaken, framework != "", "views."}
+	if framework != "" {
+		data.V = ""
+	}
 	out := make([][]byte, len(files))
 	for i, f := range files {
 		if out[i], err = render("templates/orgs/"+f[0], "", data); err != nil {
@@ -177,7 +238,10 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		}
 	}
 	// The files make:orgs edits, as they are, so a failure puts them back.
-	edited := []string{"main.go", "admin.go", accountsHook, "views/layout.templ", ".env", ".env.example", "deploy/production.env.example"}
+	edited := []string{"main.go", "admin.go", accountsHook, "views/layout.templ", "app/handlers/pages.go", ".env", ".env.example", "deploy/production.env.example"}
+	if framework != "" {
+		edited = append(edited, inertiaStacks[framework].layout())
+	}
 	before := map[string][]byte{}
 	for _, name := range edited {
 		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
@@ -260,7 +324,33 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 	s.Add(schedule.DailyAt("03:00"), "prune-invitations", pruneInvitations, schedule.OnOneServer())`)
 	}
 
-	if !res.API {
+	if framework != "" {
+		if res.Shared, err = shareOrg(filepath.Join(root, "app", "handlers", "pages.go")); err != nil {
+			return undo(err)
+		}
+		if !res.Shared {
+			res.Manual = append(res.Manual, `app/handlers/pages.go: give every page the request's org and error message, in Shared:
+	Org   *SharedOrg `+"`json:\"org\"`"+`
+	Error string     `+"`json:\"error\"`"+`
+and in SharedProps:
+	Org:   sharedOrg(c),
+	Error: view.Flash(c, "error"),`)
+		}
+		stack := inertiaStacks[framework]
+		layout := filepath.Join(root, filepath.FromSlash(stack.layout()))
+		if res.Nav, err = addMainNav(layout, stack); err != nil {
+			return undo(err)
+		}
+		if !res.Nav {
+			res.Manual = append(res.Manual, stack.layout()+": put "+stack.mainNav+" (components/MainNav) in the header's nav, for the org's links,\nand give route() the org's slug, which the org pages' links need: import setRouteParams with setRoutePrefix, and call it after setRoutePrefix:\n\t"+stack.routeParams)
+		}
+		if res.Flash, err = addErrorFlashTo(layout, stack); err != nil {
+			return undo(err)
+		}
+		if !res.Flash {
+			res.Manual = append(res.Manual, stack.layout()+": show the error prop's message, as it shows the notice (the org pages flash errors)")
+		}
+	} else if !res.API {
 		layout := filepath.Join(root, "views", "layout.templ")
 		if res.Nav, err = replaceLine(layout, `@navLink("home", i18n.T(ctx, "nav.home"))`, "@mainNav()", "@mainNav()"); err != nil {
 			return undo(err)
@@ -592,4 +682,114 @@ ORGS_INVITE_URL=` + client + "/invitations#{token}\n"
 # ORGS_TRANSFER_WAIT=24h
 # ORGS_DELETE_GRACE=720h
 ` + invite
+}
+
+// sharedUserField is the field of an Inertia project's Shared
+// (app/handlers/pages.go) that shareOrg adds the org's and the error's
+// after, and sharedUserValue its value in SharedProps.
+var (
+	sharedUserField = regexp.MustCompile("(?m)^\tUser \\*SharedUser +`json:\"user\"`[ \t]*\r?\n")
+	sharedUserValue = regexp.MustCompile(`(?m)^\t\tUser: +u,[ \t]*\r?\n`)
+)
+
+// shareOrg gives every page of an Inertia project the request's org and
+// the error message a handler flashed (Shared's Org and Error, in
+// app/handlers/pages.go), as anetos new writes the file, and reports
+// whether they have them.
+func shareOrg(pages string) (bool, error) {
+	src, err := os.ReadFile(pages)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if bytes.Contains(src, []byte("sharedOrg(c)")) {
+		return true, nil
+	}
+	f, v := sharedUserField.FindIndex(src), sharedUserValue.FindIndex(src)
+	if f == nil || v == nil || !bytes.Contains(src, []byte(`"anetos.dev/anetos/view"`)) {
+		return false, nil
+	}
+	nl := string(newline(src))
+	field := "\t// Org is the request's org (anetos make:orgs: app/handlers/org_pages.go)," + nl +
+		"\t// null outside one." + nl +
+		"\tOrg *SharedOrg `json:\"org\"`" + nl +
+		"\t// Error is the error message a handler flashed (c.Session().Flash(\"error\"," + nl +
+		"\t// …)): the org pages' refusals." + nl +
+		"\tError string `json:\"error\"`" + nl
+	value := "\t\tOrg: sharedOrg(c)," + nl + "\t\tError: view.Flash(c, \"error\")," + nl
+	var out []byte
+	out = append(append(append(out, src[:f[1]]...), field...), src[f[1]:v[1]]...)
+	out = append(append(out, value...), src[v[1]:]...)
+	formatted, err := formatGo(out)
+	if err != nil {
+		return false, nil //nolint:nilerr // Go that doesn't format is the app's: make:orgs lists the change instead
+	}
+	return true, os.WriteFile(pages, formatted, 0o644)
+}
+
+// addMainNav puts the stack's MainNav in an Inertia project's layout in
+// place of the home page's link, as anetos new writes it, and imports it;
+// it reports whether the layout shows it.
+func addMainNav(layout string, stack inertiaStack) (bool, error) {
+	src, err := os.ReadFile(layout)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if bytes.Contains(src, []byte(stack.mainNav)) {
+		return true, nil
+	}
+	if stack.homeNav.FindIndex(src) == nil || stack.uiImport.FindIndex(src) == nil ||
+		stack.prefixLine.FindIndex(src) == nil || stack.routesImport.FindIndex(src) == nil {
+		return false, nil
+	}
+	// route() fills {org} with the org's slug, given after the prefix.
+	if m := stack.routesImport.FindSubmatchIndex(src); !bytes.Contains(src[m[0]:m[1]], []byte("setRouteParams")) {
+		src = append(append(append(append([]byte(nil), src[:m[3]]...), ", setRouteParams"...), src[m[4]:m[5]]...), src[m[1]:]...)
+	}
+	p := stack.prefixLine.FindSubmatchIndex(src)
+	line := string(newline(src)) + string(src[p[2]:p[3]]) + stack.routeParams
+	src = append(append(append([]byte(nil), src[:p[4]]...), line...), src[p[4]:]...)
+	if !bytes.Contains(src, []byte(stack.mainNavImport)) {
+		imp := stack.uiImport.FindSubmatchIndex(src)
+		line := string(src[imp[2]:imp[3]]) + stack.mainNavImport + string(newline(src))
+		src = append(append(append([]byte(nil), src[:imp[0]]...), line...), src[imp[0]:]...)
+	}
+	m := stack.homeNav.FindSubmatchIndex(src)
+	var out []byte
+	out = append(append(append(out, src[:m[0]]...), src[m[2]:m[3]]...), stack.mainNav...)
+	out = append(append(out, src[m[4]:m[5]]...), src[m[1]:]...)
+	return true, os.WriteFile(layout, out, 0o644)
+}
+
+// addErrorFlashTo makes an Inertia project's layout show the error prop's
+// message after the notice's, as anetos new writes it, and reports
+// whether it does.
+func addErrorFlashTo(layout string, stack inertiaStack) (bool, error) {
+	src, err := os.ReadFile(layout)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if bytes.Contains(src, []byte(stack.errorFlash)) {
+		return true, nil
+	}
+	if stack.noticeLine.FindIndex(src) == nil || stack.errorProp != "" && stack.noticeProp.FindIndex(src) == nil {
+		return false, nil
+	}
+	if stack.errorProp != "" {
+		m := stack.noticeProp.FindSubmatchIndex(src)
+		src = append(append(append(append([]byte(nil), src[:m[3]]...), stack.errorProp...), src[m[4]:m[5]]...), src[m[1]:]...)
+	}
+	m := stack.noticeLine.FindSubmatchIndex(src)
+	// A line as indented after the notice's (before its line end).
+	line := string(newline(src)) + string(src[m[2]:m[3]]) + stack.errorFlash
+	out := append(append(append([]byte(nil), src[:m[4]]...), line...), src[m[4]:]...)
+	return true, os.WriteFile(layout, out, 0o644)
 }

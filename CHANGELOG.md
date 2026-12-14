@@ -50,6 +50,18 @@ All notable changes to this project are documented here. The format follows
   (failing for one it doesn't call), then who sees and changes what. In
   an API project, the resources' routes take tokens limited to them.
   Guide "Generate an org's data".
+- `make:orgs` and `make:crud --org`/`--parent` in the react stack
+  (GEN2a): the web stack's Go with Inertia's renders (the pages' props
+  in `app/handlers/org_pages.go` and `<table>_pages.go`, carrying the
+  URLs the user's roles allow), and React pages: the user's orgs, the
+  invitation, an org's overview, members, teams and settings, a kind's
+  list, page and form, a resource's people, invitation and token cards,
+  a child's section on its parent's page; `MainNav` and the shared `org`
+  and `error` props. The vue and svelte stacks follow (GEN2b, GEN2c).
+- `routes.ts` (`web/typescript`) makes optional the parameters the
+  server fills from the request (an org's `{org}`), and
+  `setRouteParams` gives `route()` their values (GEN2a);
+  `web.RouteInfo.Filled` lists them.
 
 ### Changed
 - `plugins/postmark` works with Anetos v0.9 too (`Requires`:

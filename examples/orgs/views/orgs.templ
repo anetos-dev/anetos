@@ -83,7 +83,7 @@ templ OrgsPage(home OrgsHome) {
 					@ui.Input("name", "", view.Old(ctx, "name", ""), nil)
 				}
 				@ui.Field("slug", i18n.T(ctx, "orgs.fields.slug"), i18n.T(ctx, "orgs.index.slug_hint")) {
-					@ui.Input("slug", "", view.Old(ctx, "slug", ""), templ.Attributes{"pattern": "[a-z][a-z0-9-]*"})
+					@ui.Input("slug", "", view.Old(ctx, "slug", ""), templ.Attributes{"pattern": "[a-z][a-z0-9\\-]*"})
 				}
 				@ui.Actions() {
 					@ui.Button(ui.Primary, nil) {

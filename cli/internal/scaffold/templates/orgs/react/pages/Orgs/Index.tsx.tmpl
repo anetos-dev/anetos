@@ -1,0 +1,118 @@
+import { Form, Head } from '@inertiajs/react'
+import ProofFields from '../../components/ProofFields'
+import { Actions, ActionsCell, Badge, Button, Card, Empty, ErrorText, Field, Input, PageHeader, PostButton, Table } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { PageProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+// Orgs/Index lists the user's orgs, the invitations and transfers offered
+// to them, the deleted orgs they may restore, and the form of a new org
+// (anetos make:orgs). Its text is in locales/en/orgs.yaml.
+export default function Index({ orgs, invitations, offers, deleted }: PageProps<'Orgs/Index'>) {
+  const t = useT()
+  return (
+    <>
+      <Head title={t('orgs.index.title')} />
+      <PageHeader title={t('orgs.index.title')} />
+      {invitations.length > 0 && (
+        <Card title={t('orgs.index.invitations')}>
+          <Table>
+            <tbody>
+              {invitations.map((inv) => (
+                <tr key={inv.id}>
+                  <td>{inv.text}</td>
+                  <ActionsCell>
+                    <PostButton href={route('invitations.accept', { id: inv.id })} small>
+                      {t('orgs.index.accept')}
+                    </PostButton>{' '}
+                    <PostButton href={route('invitations.decline', { id: inv.id })} variant="secondary" small>
+                      {t('orgs.index.decline')}
+                    </PostButton>
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+      {offers.map((o) => (
+        <Card key={o.id} title={t('orgs.index.offer', { org: o.org })}>
+          <p>{t('orgs.index.offer_text')}</p>
+          <Form action={route('transfers.accept', { id: o.id })} method="post" resetOnError resetOnSuccess>
+            {({ errors, processing }) => (
+              <>
+                <ProofFields errors={errors} />
+                <Actions>
+                  <Button disabled={processing}>{t('orgs.index.accept_transfer')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+          <PostButton href={route('transfers.cancel', { id: o.id })} variant="secondary" small>
+            {t('orgs.index.decline_transfer')}
+          </PostButton>
+        </Card>
+      ))}
+      <Card title={t('orgs.index.yours')}>
+        {orgs.length === 0 ? (
+          <Empty text={t('orgs.index.none')} />
+        ) : (
+          <ul>
+            {orgs.map((o) => (
+              <li key={o.url}>
+                {/* A plain link: with ORGS_STRATEGY=subdomain the org is on its own host. */}
+                <a href={o.url}>{o.name}</a>
+                {o.personal && (
+                  <>
+                    {' '}
+                    <Badge>{t('orgs.index.personal')}</Badge>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Card title={t('orgs.index.new')}>
+        <Form action={route('orgs.create')} method="post">
+          {({ errors, processing }) => (
+            <>
+              <Field name="name" label={t('orgs.fields.name')} error={errors.name}>
+                <Input />
+              </Field>
+              <Field name="slug" label={t('orgs.fields.slug')} hint={t('orgs.index.slug_hint')} error={errors.slug}>
+                <Input pattern="[a-z][a-z0-9\-]*" />
+              </Field>
+              {/* An address not verified yet: orgs needs a verified one to create an org. */}
+              {errors.email && <ErrorText text={errors.email} />}
+              <Actions>
+                <Button disabled={processing}>{t('orgs.index.create')}</Button>
+              </Actions>
+            </>
+          )}
+        </Form>
+      </Card>
+      {deleted.length > 0 && (
+        <Card title={t('orgs.index.deleted')}>
+          <Table>
+            <tbody>
+              {deleted.map((o) => (
+                <tr key={o.id}>
+                  <td>
+                    {o.name}
+                    {o.purgeDate && ' · ' + t('orgs.index.purge_at', { date: o.purgeDate })}
+                  </td>
+                  <ActionsCell>
+                    <PostButton href={route('orgs.restore', { id: o.id })} variant="secondary" small>
+                      {t('orgs.index.restore')}
+                    </PostButton>
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </Card>
+      )}
+    </>
+  )
+}

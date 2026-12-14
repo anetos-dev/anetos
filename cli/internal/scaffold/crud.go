@@ -244,6 +244,9 @@ type crudData struct {
 	Client string
 	// Org is set by make:crud --org and --parent (MakeOrgCrud).
 	Org *orgCrud
+	// V is where make:crud --org's pages' types are: "views." in the web
+	// stack, "" in an Inertia stack's (app/handlers).
+	V string
 }
 
 // HasText reports whether a field is a text (a textarea in the form).

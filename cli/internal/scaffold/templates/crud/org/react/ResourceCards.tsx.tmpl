@@ -1,0 +1,106 @@
+import { Form } from '@inertiajs/react'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Input, Note, Select, Table } from './ui'
+import { useT } from '../i18n'
+import type { ResourcePeopleProps } from '../types/api'
+
+// ResourceCards are the cards of an org resource's page, written with
+// the first resource kind (anetos make:crud --org): who has a role on it,
+// the invitation to it, and API tokens limited to it, each shown to those
+// whose roles allow it. Their text is in locales/en/org_resources.yaml.
+export default function ResourceCards({ people }: { people: ResourcePeopleProps }) {
+  const t = useT()
+  return (
+    <>
+      <Card title={t('org_resources.people.title')}>
+        {people.grants.length === 0 ? (
+          <Empty text={t('org_resources.people.empty')} />
+        ) : (
+          <Table>
+            <tbody>
+              {people.grants.map((g) => (
+                <tr key={g.who}>
+                  <td>{g.name}</td>
+                  <td>{g.roleName}</td>
+                  <ActionsCell>
+                    {g.canRemove && (
+                      <Form action={people.removeUrl} method="post">
+                        {({ processing }) => (
+                          <>
+                            <input type="hidden" name="who" value={g.who} />
+                            <Button variant="danger" small disabled={processing}>
+                              {t('org_resources.people.remove')}
+                            </Button>
+                          </>
+                        )}
+                      </Form>
+                    )}
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        {people.canGive && (
+          <Form action={people.giveUrl} method="post">
+            {({ errors, processing }) => (
+              <>
+                <Field name="who" label={t('org_resources.fields.who')} error={errors.who}>
+                  <Select options={people.choices} />
+                </Field>
+                <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+                  <Select options={people.roles} />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('org_resources.people.give')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        )}
+      </Card>
+      {people.canInvite && (
+        <Card title={t('org_resources.invite.title')}>
+          <Form action={people.inviteUrl} method="post" resetOnSuccess>
+            {({ errors, processing }) => (
+              <>
+                <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+                  <Input type="email" />
+                </Field>
+                <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+                  <Select options={people.roles} />
+                </Field>
+                <Actions>
+                  <Button disabled={processing}>{t('org_resources.invite.send')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+      {people.canToken && (
+        <Card title={t('org_resources.token.title')}>
+          {people.token && (
+            <Note>
+              {t('org_resources.token.shown_once')} <code>{people.token}</code>
+            </Note>
+          )}
+          <p>{t('org_resources.token.text')}</p>
+          <Form action={people.tokenUrl} method="post" resetOnSuccess>
+            {({ errors, processing }) => (
+              <>
+                <Field name="name" label={t('org_resources.fields.token')} error={errors.name}>
+                  <Input />
+                </Field>
+                <Actions>
+                  <Button variant="secondary" disabled={processing}>
+                    {t('org_resources.token.create')}
+                  </Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        </Card>
+      )}
+    </>
+  )
+}

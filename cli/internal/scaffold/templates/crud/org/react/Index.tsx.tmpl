@@ -1,0 +1,113 @@
+[[- define "cells"]]
+[[- if not .TitleF]]
+                  <td>
+                    <Link href={row.url}>{row.id}</Link>
+                  </td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+                  <td>
+                    <Link href={row.url}>{row.[[.Name]]}</Link>
+                  </td>
+[[- else if eq .Kind "bool"]]
+                  <td>
+                    <YesNo yes={row.[[.Name]]} />
+                  </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+                  <td>{f.number(row.[[.Name]])}</td>
+[[- else if eq .Kind "date"]]
+                  <td>{row.[[.Name]] && f.date(row.[[.Name]])}</td>
+[[- else]]
+                  <td>{row.[[.Name]]}</td>
+[[- end]]
+[[- end]]
+[[- end -]]
+[[- $o := .Org -]]
+import { Head, Link, usePage } from '@inertiajs/react'
+import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, LinkButton, PageHeader, Pagination, PostButton, SROnly, Table } from '../../components/ui'
+import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+import type { PageProps } from '../../types/pages'
+
+// [[.Plural]]/Index lists a page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]]
+// --parent=[[$o.Parent.Model]][[end]]): yours to change. Its links are the props' URLs, empty
+// for those the user's roles don't allow. Its text is in
+// locales/en/[[.Key]].yaml.
+export default function Index({ page, newUrl[[if $o.Child]], backUrl[[end]] }: PageProps<'[[.Plural]]/Index'>) {
+  const t = useT()
+[[- if .HasListFormat]]
+  const f = useFormat()
+[[- end]]
+  const path = usePage().url.split('?')[0]
+  const at = (n: number) => (n >= 1 && n <= page.last_page ? path + '?page=' + n : undefined)
+  return (
+    <>
+      <Head title={t('[[.Key]].title')} />
+      <PageHeader title={t('[[.Key]].title')}[[if not $o.Child]] lead={usePage().props.org?.name}[[end]]>
+        {newUrl && <LinkButton href={newUrl}>{t('[[.Key]].new')}</LinkButton>}
+      </PageHeader>
+      {page.total === 0 ? (
+        <Empty text={t('[[.Key]].empty')} />
+      ) : (
+        <>
+          <Table>
+            <thead>
+              <tr>
+[[- if not .TitleF]]
+                <th>#</th>
+[[- end]]
+[[- range .ListFields]]
+                <th>{t('[[$.Key]].fields.[[.Name]]')}</th>
+[[- end]]
+                <th>
+                  <SROnly text={t('[[.Key]].actions')} />
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {page.data.map((row) => (
+                <tr key={row.id}>
+[[- template "cells" .]]
+                  <ActionsCell>
+                    {row.editUrl && (
+                      <LinkButton href={row.editUrl} variant="secondary" small>
+                        {t('[[.Key]].edit')}
+                      </LinkButton>
+                    )}{' '}
+                    {row.deleteUrl && (
+                      <PostButton href={row.deleteUrl} method="delete" variant="danger" small>
+                        {t('[[.Key]].delete')}
+                      </PostButton>
+                    )}
+                  </ActionsCell>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+          {page.last_page > 1 && (
+            <Pagination
+              label={t('[[.Key]].pages')}
+              prev={at(page.current_page - 1)}
+              prevLabel={t('[[.Key]].previous')}
+              status={t('[[.Key]].page', { page: page.current_page, pages: page.last_page })}
+              next={at(page.current_page + 1)}
+              nextLabel={t('[[.Key]].next')}
+            />
+          )}
+        </>
+      )}
+[[- if $o.Child]]
+      <p>
+        <Link href={backUrl}>{t('[[.Key]].back_parent')}</Link>
+      </p>
+[[- end]]
+    </>
+  )
+}
+[[- if .HasBool]]
+
+// YesNo shows a yes-or-no field.
+function YesNo({ yes }: { yes: boolean }) {
+  const t = useT()
+  return yes ? <Badge tone="success">{t('[[.Key]].answer_yes')}</Badge> : <Badge>{t('[[.Key]].answer_no')}</Badge>
+}
+[[- end]]

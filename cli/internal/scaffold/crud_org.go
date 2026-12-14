@@ -138,8 +138,13 @@ type orgCrud struct {
 	// them, from LoaderParams.
 	Parents, ParentsOf, LoaderParams string
 	// Marker is the line of a show page before which a child's link or
-	// list goes (childMarker).
+	// list goes (childMarker; in an Inertia stack, its page's).
 	Marker string
+	// In an Inertia stack, a parent's page props get a child's section at
+	// PropsMarker (as PropField), loaded at LoadMarker by its handler;
+	// InertiaUpLines are UpLines returning (nil, err).
+	PropsMarker, LoadMarker, PropField string
+	InertiaUpLines                     []string
 }
 
 // orgTestSwap is an ancestor in a full child's URL, for its tests.
@@ -156,6 +161,14 @@ func (o orgCrud) HasLoaderPath() bool { return o.Full }
 // childMarker is the line of an org show page before which make:crud
 // --parent adds its children's link or list.
 const childMarker = "// make:crud --parent adds the children's links and lists here."
+
+// In an Inertia stack, childPropsMarker is the line of an org kind's page
+// props before which make:crud --parent adds a child's section, and
+// childLoadMarker the line of its Show handler before which it loads it.
+const (
+	childPropsMarker = "// make:crud --parent adds the children's props here."
+	childLoadMarker  = "// make:crud --parent loads the children here."
+)
 
 // orgModel is a model of app/models as make:crud --parent reads it.
 type orgModel struct {
@@ -185,8 +198,9 @@ type orgModel struct {
 // D504–D508.
 func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time.Time) (OrgCrudResult, error) {
 	res := OrgCrudResult{API: IsAPI(root)}
-	if fw := InertiaFramework(root); fw != "" {
-		return res, fmt.Errorf("make:crud --org and --parent write the web and api stacks' code; the %s stack's comes with v0.9's GEN2", fw)
+	fw := InertiaFramework(root)
+	if fw != "" && fw != "react" {
+		return res, fmt.Errorf("make:crud --org and --parent write the web, api and react stacks' code; the %s stack's comes with v0.9's GEN2", fw)
 	}
 	if opts.Parent != "" && opts.Kind != "" {
 		return res, errors.New("--org and --parent don't go together: a child's kind is its parent's (--parent alone makes one)")
@@ -222,10 +236,18 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 	if err != nil {
 		return res, err
 	}
+	d.Inertia, d.Framework, d.Ext = fw != "", fw, inertiaStacks[fw].ext
+	d.V = "views."
+	if d.Inertia {
+		d.V = ""
+	}
 	if spa := SPAFramework(root); res.API && spa != "" {
 		res.SPA = spa
 	}
-	o := orgCrud{Kind: opts.Kind, Marker: childMarker}
+	o := orgCrud{Kind: opts.Kind, Marker: childMarker, PropsMarker: childPropsMarker, LoadMarker: childLoadMarker}
+	if d.Inertia {
+		o.Marker = inertiaStacks[fw].childMarker
+	}
 	if opts.Parent != "" {
 		o.Kind = "child"
 	}
@@ -326,12 +348,30 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 		{"migration.go.tmpl", "database/migrations/" + d.ID + ".go"},
 		{"access.go.tmpl", "app/access/" + d.Table + ".go"},
 	}
-	if res.API {
+	switch {
+	case res.API:
 		files = append(files,
 			[2]string{"api/handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
 			[2]string{"api/routes.go.tmpl", "routes/" + d.Table + ".go"},
 			[2]string{"api/test.go.tmpl", d.Table + "_test.go"})
-	} else {
+	case d.Inertia:
+		files = append(files,
+			[2]string{"handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
+			[2]string{"inertia.go.tmpl", "app/handlers/" + d.Table + "_pages.go"},
+			[2]string{"routes.go.tmpl", "routes/" + d.Table + ".go"},
+			[2]string{"test.go.tmpl", d.Table + "_test.go"},
+			[2]string{"locale.yaml.tmpl", "locales/en/" + d.Table + ".yaml"})
+		pages := []string{"Index", "Show", "Form"}
+		if o.Inline {
+			pages = []string{"Form"}
+		}
+		for _, page := range pages {
+			files = append(files, [2]string{fw + "/" + page + d.Ext + ".tmpl", "frontend/src/pages/" + d.Plural + "/" + page + d.Ext})
+		}
+		if o.Child {
+			files = append(files, [2]string{fw + "/Section" + d.Ext + ".tmpl", "frontend/src/components/" + d.Plural + "Section" + d.Ext})
+		}
+	default:
 		files = append(files,
 			[2]string{"handlers.go.tmpl", "app/handlers/" + d.Table + ".go"},
 			[2]string{"views.templ.tmpl", "views/" + d.Table + ".templ"},
@@ -346,9 +386,16 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 		shared = [][2]string{{"api/routes_test.go.tmpl", "org_routes_test.go"}}
 	}
 	if o.Resource {
-		if res.API {
+		switch {
+		case res.API:
 			shared = append(shared, [2]string{"api/resources.go.tmpl", "app/handlers/org_resources.go"})
-		} else {
+		case d.Inertia:
+			shared = append(shared,
+				[2]string{"resources.go.tmpl", "app/handlers/org_resources.go"},
+				[2]string{"resources_inertia.go.tmpl", "app/handlers/org_resource_pages.go"},
+				[2]string{"resources.yaml.tmpl", "locales/en/org_resources.yaml"},
+				[2]string{fw + "/ResourceCards" + d.Ext + ".tmpl", "frontend/src/components/ResourceCards" + d.Ext})
+		default:
 			shared = append(shared,
 				[2]string{"resources.go.tmpl", "app/handlers/org_resources.go"},
 				[2]string{"resources_views.go.tmpl", "views/org_resources.go"},
@@ -427,6 +474,7 @@ func (o *orgCrud) names(d crudData) {
 		o.Roles = d.Model + "Roles"
 	}
 	if o.Child {
+		o.PropField = lowerCamel(d.Table) + "Section" // not a field the parent has (people)
 		o.Parents, o.ParentsOf = d.Model+"Parents", d.Helper+"ParentsOf"
 		var params []string
 		for _, a := range o.Chain {
@@ -597,6 +645,7 @@ func (o *orgCrud) upLines(d crudData) {
 		v := "up" + strconv.Itoa(i+1)
 		find := fmt.Sprintf("%s, err := db.Find[models.%s](ctx, %s)", v, o.Chain[i+1].Model, ids[i+1])
 		o.UpLines = append(o.UpLines, find, "if err != nil {", "\treturn err", "}")
+		o.InertiaUpLines = append(o.InertiaUpLines, find, "if err != nil {", "\treturn nil, err", "}")
 		o.TestUpLines = append(o.TestUpLines, find, "if err != nil {", "\tt.Fatal(err)", "}")
 		ids[i] = v + "." + o.Chain[i+1].Link
 	}
@@ -833,7 +882,19 @@ func (o *orgCrud) checkNames(root string, d crudData, api bool, files [][2]strin
 		"routes":       {plural},
 		"":             {"Test" + plural, "Test" + model + "Routes", "Test" + plural + "WithoutView", "Test" + plural + "WithoutParentView", "new" + plural + "World", d.Helper + "Form", d.Helper + "OtherForm", d.Helper + "Body", d.Helper + "OtherBody", "last" + model, d.Helper + "Paths", d.Helper + "ListPath"},
 	}
-	if !api {
+	switch {
+	case d.Inertia:
+		names["app/handlers"] = append(names["app/handlers"], d.Helper+"FormPage", model+"Item", d.Helper+"Item", model+"FormProps", d.Helper+"FormProps")
+		if !o.Inline {
+			names["app/handlers"] = append(names["app/handlers"], d.Helper+"IndexPage", d.Helper+"ShowPage", plural+"IndexProps", d.Helper+"IndexProps", model+"Props", d.Helper+"Props")
+		}
+		if o.Child {
+			names["app/handlers"] = append(names["app/handlers"], o.Parents, plural+"Section", o.Parent.Model+plural)
+		}
+		if o.Shared {
+			names["app/handlers"] = append(names["app/handlers"], "canManage"+plural)
+		}
+	case !api:
 		names["views"] = []string{plural + "Page", model + "Page", model + "Form", d.Helper + "Fields", d.Helper + "YesNo"}
 		if o.Child {
 			names["views"] = append(names["views"], o.Parents, o.Parent.Model+plural, d.Helper+"Card", d.Helper+"Inputs")
@@ -859,6 +920,9 @@ func (o *orgCrud) checkNames(root string, d crudData, api bool, files [][2]strin
 	}
 	if writes["app/handlers/org_resources.go"] {
 		names["app/handlers"] = append(names["app/handlers"], "resourcePeople", "setResourceRole", "resourceToken", "RoleHolderResponse", "TokenCreated", "tokenTTLResource")
+	}
+	if writes["app/handlers/org_resource_pages.go"] {
+		names["app/handlers"] = append(names["app/handlers"], "ResourcePeople", "Grant", "PersonChoice", "ResourcePeopleProps", "GrantItem", "resourcePeopleProps")
 	}
 	if writes["views/org_resources.go"] {
 		names["views"] = append(names["views"], "ResourcePeople", "Grant", "PersonChoice", "choiceOptions", "teamLabel", "resourcePeopleCard", "resourceInviteCard", "resourceTokenCard")
@@ -996,6 +1060,10 @@ func (o *orgCrud) edits(root string, d crudData, api bool) ([]orgEdit, []string,
 	}
 	if api {
 		return edits, manual, nil
+	}
+	if d.Inertia {
+		manual, err := o.inertiaEdits(d, manual, read, put)
+		return edits, manual, err
 	}
 
 	// The org's nav links to a kind's list; a parent's page to its
@@ -1310,4 +1378,128 @@ func localeKeys(dir string) (map[string]bool, error) {
 		}
 	}
 	return keys, nil
+}
+
+// inertiaEdits are edits' last ones in an Inertia stack: the org's nav
+// (components/MainNav) links to a kind's list; a child's section joins
+// its parent's page props, handler and page.
+func (o *orgCrud) inertiaEdits(d crudData, manual []string, read func(string) ([]byte, error), put func(f, what string, src []byte)) ([]string, error) {
+	stack := inertiaStacks[d.Framework]
+	if !o.Child {
+		file := "frontend/src/components/MainNav" + d.Ext
+		link := stack.navLink(d.Path+".index", d.Key+".title")
+		src, err := read(file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if out, ok := insertBeforeLine(src, stack.orgNavMembers, []string{link}, false); ok {
+			put(file, "the org's nav links to the "+d.PluralW, out)
+		} else {
+			manual = append(manual, fmt.Sprintf("In %s's OrgNav, link to the %s: %s", file, d.PluralW, link))
+		}
+		return manual, nil
+	}
+	section := d.Plural + "Section"
+	// The parent's props, in its pages file.
+	propsFile := "app/handlers/" + o.Parent.Table + "_pages.go"
+	field := fmt.Sprintf("%s *%s `json:%q`", section, section, o.PropField)
+	src, err := read(propsFile)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if out, ok := insertBeforeLine(src, markerLine(childPropsMarker), []string{field}, true); ok {
+		put(propsFile, o.Parent.Model+"Props has its "+d.PluralW, out)
+	} else {
+		manual = append(manual, fmt.Sprintf("In %s's %sProps, add its %s: %s", propsFile, o.Parent.Model, d.PluralW, field))
+	}
+	// Its Show handler loads them.
+	handlerFile := "app/handlers/" + o.Parent.Table + ".go"
+	load := []string{
+		fmt.Sprintf("if props.%s, err = %s%s(c, row); err != nil {", section, o.Parent.Model, d.Plural),
+		"\treturn nil, err",
+		"}",
+	}
+	if src, err = read(handlerFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if out, ok := insertBeforeLine(src, markerLine(childLoadMarker), load, true); ok {
+		put(handlerFile, o.Parent.Plural+".Show loads its "+d.PluralW, out)
+	} else {
+		manual = append(manual, fmt.Sprintf("In %s's %s.Show, load its %s into the props:\n\t%s", handlerFile, o.Parent.Plural, d.PluralW, strings.Join(load, "\n\t")))
+	}
+	// Its page shows them.
+	pageFile := "frontend/src/pages/" + o.Parent.Plural + "/Show" + d.Ext
+	use := stack.sectionUse(section, o.PropField)
+	imp := stack.sectionImport(section)
+	if src, err = read(pageFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	out, ok := insertBeforeLine(src, markerLine(o.Marker), []string{use}, false)
+	if ok && !bytes.Contains(out, []byte(imp)) {
+		out, ok = insertBeforeLine(out, stack.pagePropsImport, []string{imp}, false)
+	}
+	if ok {
+		put(pageFile, "its page shows its "+d.PluralW, out)
+	} else {
+		manual = append(manual, fmt.Sprintf("In %s, show its %s: %s (%s)", pageFile, d.PluralW, use, imp))
+	}
+	return manual, nil
+}
+
+// markerLine matches the line of marker, capturing its indentation.
+func markerLine(marker string) *regexp.Regexp {
+	return regexp.MustCompile(`(?m)^([ \t]*)` + regexp.QuoteMeta(marker) + `[ \t]*\r?$`)
+}
+
+// insertBeforeLine inserts lines before the first line line matches (its
+// first group: the indentation, which each line gets), unless src has
+// them already; goSrc formats the result as Go. It reports false when
+// nothing matches, or the Go doesn't format.
+func insertBeforeLine(src []byte, line *regexp.Regexp, lines []string, goSrc bool) ([]byte, bool) {
+	if src == nil {
+		return nil, false
+	}
+	if containsFields(src, lines[0]) {
+		return src, true
+	}
+	m := line.FindSubmatchIndex(src)
+	if m == nil {
+		return nil, false
+	}
+	indent, nl := src[m[2]:m[3]], newline(src)
+	var ins []byte
+	for _, l := range lines {
+		ins = append(append(append(ins, indent...), l...), nl...)
+	}
+	out := append(append(append([]byte(nil), src[:m[0]]...), ins...), src[m[0]:]...)
+	if goSrc {
+		formatted, err := formatGo(out)
+		if err != nil {
+			return nil, false
+		}
+		out = formatted
+	}
+	return out, true
+}
+
+// containsFields reports whether src has a line whose words are line's,
+// however spaced (gofmt aligns a struct's fields).
+func containsFields(src []byte, line string) bool {
+	want := strings.Join(strings.Fields(line), " ")
+	for l := range strings.Lines(string(src)) {
+		if strings.Join(strings.Fields(l), " ") == want {
+			return true
+		}
+	}
+	return false
+}
+
+// formatGo is format.Source, keeping a file's CRLF line ends.
+func formatGo(src []byte) ([]byte, error) {
+	crlf := bytes.Contains(src, []byte("\r\n"))
+	out, err := format.Source(src)
+	if err != nil || !crlf {
+		return out, err
+	}
+	return bytes.ReplaceAll(out, []byte("\n"), []byte("\r\n")), nil
 }

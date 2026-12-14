@@ -8,6 +8,9 @@ import (
 	"anetos.dev/anetos/session"
 	"anetos.dev/anetos/web"
 	"anetos.dev/anetos/web/ratelimit"
+[[- if .Inertia]]
+	"anetos.dev/anetos/web/inertia"
+[[- end]]
 
 	"[[.Module]]/app/handlers"
 	"[[.Module]]/app/models"
@@ -18,7 +21,11 @@ import (
 // (/orgs/{org}/…, o.Group), its overview, members, teams and settings.
 // orgs_test.go calls every route of this file.
 func Orgs(r *web.Router, sessions *session.Manager, a *auth.Auth[*models.User], o *orgs.Orgs) {
+[[- if .Inertia]]
+	pages := r.Group("", sessions.Middleware, web.CSRF(web.WithXSRFCookie()), inertia.Middleware, a.Middleware)
+[[- else]]
 	pages := r.Group("", sessions.Middleware, web.CSRF(), a.Middleware)
+[[- end]]
 
 	// An invitation's link: the page reads the token after # and posts
 	// it, so it stays out of logs. The routes taking a token are
@@ -29,6 +36,9 @@ func Orgs(r *web.Router, sessions *session.Manager, a *auth.Auth[*models.User], 
 	tokens := links.With(ratelimit.Middleware("invitations", ratelimit.PerMinute(10), ratelimit.PerHour(100)))
 	links.Get("/invitations", invite.LinkPage).Name("invitations.link")
 	tokens.Post("/invitations/open", web.H(invite.Open)).Name("invitations.open")
+[[- if .Inertia]]
+	links.Get("/invitations/open", invite.Reopen).Name("invitations.reopen") // a reload of the invitation's page
+[[- end]]
 	tokens.Post("/invitations/decline", web.H(invite.DeclineLink)).Name("invitations.decline-link")
 	tokens.With(a.Require).Post("/invitations/accept", web.H(invite.AcceptLink)).Name("invitations.accept-link")
 

@@ -19,12 +19,12 @@ model org-owned by hand.
 
 ## Before you start
 
-- A web or API project with organizations: `go tool anetos make:auth`,
-  then `go tool anetos make:orgs` ([Generate
+- A web, API or React project with organizations: `go tool anetos
+  make:auth`, then `go tool anetos make:orgs` ([Generate
   organizations](organizations-generated.md)).
-- The react, vue and svelte stacks don't get these pages yet:
-  `make:crud --org` refuses them. In an API project with a single-page
-  app, it writes the endpoints, not the app's pages.
+- The vue and svelte stacks don't get these pages yet: `make:crud --org`
+  refuses them. In an API project with a single-page app, it writes the
+  endpoints, not the app's pages.
 
 ## Steps
 
@@ -171,6 +171,19 @@ way (lead, contributor, viewer) and its tasks on the project's page.
 - Deleting a resource deletes its children (their foreign keys
   cascade), and its roles, invitations and limited tokens
   (`orgs.RemoveResource`), in one transaction.
+- In the react stack, the handlers are the web stack's with Inertia's
+  renders, and each kind's pages are in `frontend/src/pages/<Models>`.
+  Their props, in `app/handlers/<table>_pages.go`, carry the URLs of the
+  links and buttons the user's roles allow (`editUrl`, `deleteUrl`,
+  `newUrl`: empty for those they don't), so a page shows a button only
+  when the server would accept it. A resource's page shows
+  `frontend/src/components/ResourceCards.tsx` (people, invitation,
+  token). A parent's page gets each child's section through its props:
+  `make:crud --parent` adds a field to the parent's props, its loading
+  to the parent's `Show` handler, and `<TasksSection section={p.tasksSection} />`
+  (`frontend/src/components/TasksSection.tsx`) to its page, each before
+  the line `make:crud --parent adds … here`. The org's nav is
+  `frontend/src/components/MainNav.tsx`, which each kind's list joins.
 
 ### Change who may do what
 
@@ -184,8 +197,8 @@ Edit `app/access`:
   `projects.go`. Its children are out of sight too: loading a child's
   URL checks each parent's own view permission.
 
-In the web stack, a resource's token card gives a token for the org's
-API routes; make those routes yourself (the endpoints of an API
+In the web and react stacks, a resource's token card gives a token for
+the org's API routes; make those routes yourself (the endpoints of an API
 project's `make:crud --org` show how), or remove the card from the
 resource's page.
 
@@ -202,9 +215,11 @@ parent's world function.
 
 - **"Change by hand (the app's own edits moved what make:crud looks
   for)"**: `make:crud` edits `orgs.go`, `routes/orgs.go`,
-  `views/org.templ`, the parent's page and `app/access` only where they
-  are as the generators wrote them, and says what to add where you
-  changed them.
+  `views/org.templ`, the parent's page and `app/access` (in the react
+  stack, `frontend/src/components/MainNav.tsx` in place of
+  `views/org.templ`, and the parent's `app/handlers/<table>_pages.go`,
+  its `Show` handler and its `Show.tsx`) only where they are as the
+  generators wrote them, and says what to add where you changed them.
 - **"`<Parent>` has no page of its own"**: an `inline` child has no page
   for children to go on; make it `shallow` or `full`.
 - **"`<Parent>`'s pages are under its chain: its children's are too,

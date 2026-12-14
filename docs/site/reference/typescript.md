@@ -104,9 +104,11 @@ subdomain's, nor those `ExcludeRoutes` leaves out); a pattern's `{$}`
 is no parameter, and no part of the path:
 
 - `RouteParams`: each route's name and its path's parameters, each a
-  `string | number` (`'posts.show': { id: string | number }`);
-  `RouteName`, the names, and `PlainRouteName`, those without
-  parameters.
+  `string | number` (`'posts.show': { id: string | number }`); since
+  v0.9, a parameter the server fills from the request
+  (`web.Router.ParamFromContext`: an org's `{org}`) is optional
+  (`org?: string | number`). `RouteName`, the names, and
+  `PlainRouteName`, those that need no parameters.
 - `route(name, params, query)`: the route's path with its parameters
   encoded (a rest parameter, `{path...}`, keeps its slashes), and the
   query (`Query`: strings, numbers or booleans, a list of them repeating
@@ -115,3 +117,11 @@ is no parameter, and no part of the path:
   check.
 - `setRoutePrefix(prefix)`: a path put before every path `route` makes,
   such as the locale's (`/bn`) with `APP_LOCALE_STRATEGY=prefix`.
+- `setRouteParams(params)` (since v0.9): the values `route` gives the
+  optional parameters a call leaves out, as `web.URL` fills them from
+  the request in Go: the layout, as `make:orgs` edits it, sets
+  `{ org: slug }` from the shared `org` prop, so `route('members.index')`
+  is the current org's `/orgs/acme/members`. A parameter given as
+  `undefined` or `null` keeps that value. The paths are the router's when
+  `go run . types` ran: with `ORGS_STRATEGY=subdomain` an org's routes
+  have no `{org}`, so generate the file with the strategy you deploy.

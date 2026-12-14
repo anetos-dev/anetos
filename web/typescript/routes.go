@@ -19,15 +19,20 @@ var routeParam = regexp.MustCompile(`\{([^}.]+)(\.\.\.)?\}`)
 // named route of r (not those of a Host router, which a path can't
 // reach, nor those whose names start with one of exclude), with the
 // names and their parameters typed. A pattern's {$} (the path ends
-// there) is no parameter, and no part of the path.
+// there) is no parameter, and no part of the path. A parameter the
+// server fills from the request (web.Router.ParamFromContext: the
+// current org's slug) is optional: route() fills it from
+// setRouteParams, as web.URL fills it from the request.
 func routesFile(r *web.Router, exclude []string) []byte {
 	paths := map[string]string{}
+	filled := map[string][]string{}
 	for _, rt := range r.Routes() {
 		if rt.Name == "" || rt.Host != "" || slices.ContainsFunc(exclude, func(p string) bool { return strings.HasPrefix(rt.Name, p) }) {
 			continue
 		}
 		if _, ok := paths[rt.Name]; !ok {
 			paths[rt.Name] = strings.ReplaceAll(rt.Pattern, "{$}", "")
+			filled[rt.Name] = rt.Filled
 		}
 	}
 	names := slices.Sorted(mapsKeys(paths))
@@ -37,13 +42,17 @@ func routesFile(r *web.Router, exclude []string) []byte {
 	for _, name := range names {
 		var params []string
 		for _, m := range routeParam.FindAllStringSubmatch(paths[name], -1) {
-			params = append(params, m[1]+": string | number")
+			opt := ""
+			if slices.Contains(filled[name], m[1]) {
+				opt = "?"
+			}
+			params = append(params, m[1]+opt+": string | number")
 		}
 		fmt.Fprintf(&b, "  %s: {%s}\n", quoteTS(name), braced(params))
 	}
 	b.WriteString("}\n\n/** A named route's name. */\nexport type RouteName = keyof RouteParams\n\n")
-	b.WriteString("/** The names of the routes whose paths have no parameters: links of a menu. */\n" +
-		"export type PlainRouteName = { [N in RouteName]: keyof RouteParams[N] extends never ? N : never }[RouteName]\n\n")
+	b.WriteString("/** The names of the routes whose paths need no parameters: links of a menu. */\n" +
+		"export type PlainRouteName = { [N in RouteName]: {} extends RouteParams[N] ? N : never }[RouteName]\n\n")
 	b.WriteString("const paths: Record<RouteName, string> = {\n")
 	for _, name := range names {
 		fmt.Fprintf(&b, "  %s: %s,\n", quoteTS(name), quoteTS(paths[name]))
@@ -65,11 +74,12 @@ func braced(params []string) string {
 const routeTS = `/** A query's values: undefined and null leave a name out, arrays repeat it. */
 export type Query = Record<string, string | number | boolean | null | undefined | (string | number | boolean)[]>
 
-type RouteArgs<N extends RouteName> = keyof RouteParams[N] extends never
+type RouteArgs<N extends RouteName> = {} extends RouteParams[N]
   ? [params?: RouteParams[N], query?: Query]
   : [params: RouteParams[N], query?: Query]
 
 let prefix = ''
+let filled: Record<string, string | number> = {}
 
 /**
  * setRoutePrefix sets what route() puts before every path: the locale's
@@ -80,6 +90,18 @@ export function setRoutePrefix(p: string): void {
 }
 
 /**
+ * setRouteParams sets the values route() gives the parameters the server
+ * fills from the request, which a call may leave out: the current org's
+ * slug ({ org: 'acme' }), as its pages' links take it from the page.
+ */
+export function setRouteParams(params: Record<string, string | number | null | undefined>): void {
+  filled = {}
+  for (const [key, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') filled[key] = v
+  }
+}
+
+/**
  * route returns the path of a named route, with its parameters and a
  * query:
  *
@@ -87,7 +109,11 @@ export function setRoutePrefix(p: string): void {
  *	route('posts.index', {}, { page: 2 })      // "/posts?page=2"
  */
 export function route<N extends RouteName>(name: N, ...[params, query]: RouteArgs<N>): string {
-  const values = (params ?? {}) as Record<string, string | number>
+  // A parameter given as undefined or null keeps setRouteParams' value.
+  const values: Record<string, string | number> = { ...filled }
+  for (const [key, v] of Object.entries((params ?? {}) as Record<string, string | number | null | undefined>)) {
+    if (v !== undefined && v !== null) values[key] = v
+  }
   const path = paths[name].replace(/\{([^}.]+)(\.\.\.)?\}/g, (_, key: string, rest?: string) => {
     const v = String(values[key] ?? '')
     return rest ? v.split('/').map(encodeURIComponent).join('/') : encodeURIComponent(v)

@@ -16,7 +16,9 @@ import (
 
 	"[[.Module]]/app/access"
 	"[[.Module]]/app/models"
+[[- if not .Inertia]]
 	"[[.Module]]/views"
+[[- end]]
 )
 
 // Members serves an org's members page: their roles on the org, and the
@@ -44,9 +46,9 @@ func (Members) Index(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	page := views.MembersData{Users: users}
+	page := [[.V]]MembersData{Users: users}
 	for _, m := range members {
-		page.Members = append(page.Members, views.MemberRow{Member: m, OrgRole: orgRole(m.Roles)})
+		page.Members = append(page.Members, [[.V]]MemberRow{Member: m, OrgRole: orgRole(m.Roles)})
 	}
 	if rbac.CanIn(c, org.Scope(), orgs.InviteMembers) {
 		if page.Invitations, err = orgs.Invitations(c, org); err != nil {
@@ -56,7 +58,11 @@ func (Members) Index(c *web.Ctx) error {
 			return err
 		}
 	}
+[[- if .Inertia]]
+	return membersPage.Render(c, membersProps(c, page))
+[[- else]]
 	return c.Render(http.StatusOK, views.MembersPage(page))
+[[- end]]
 }
 
 // orgRole is the highest of the app's org roles in roles ("" for none):

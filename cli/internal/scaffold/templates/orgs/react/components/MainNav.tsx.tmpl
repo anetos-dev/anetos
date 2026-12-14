@@ -1,0 +1,44 @@
+import { usePage } from '@inertiajs/react'
+import { NavLink } from '../Layout'
+import { HeaderLink } from './ui'
+import { useT } from '../i18n'
+import { route } from '../types/routes'
+
+// MainNav is the header's nav (anetos make:orgs): in an org, its name,
+// its pages and a link to the user's other orgs; elsewhere, the home page
+// and, to a logged-in user, their orgs. Its links, as the org pages',
+// fill {org} with the org's slug, which the layout gives route()
+// (setRouteParams), as web.URL does in Go.
+export default function MainNav() {
+  const { org, user } = usePage().props
+  const t = useT()
+  if (!org) {
+    return (
+      <>
+        <NavLink route="home" label={t('nav.home')} />
+        {user && <NavLink route="orgs.index" label={t('orgs.nav.orgs')} />}
+      </>
+    )
+  }
+  return (
+    <>
+      <NavLink route="orgs.home" label={org.name} />
+      <OrgNav />
+      {/* Not marked current: every org page's path is under /orgs. */}
+      <HeaderLink href={route('orgs.index')} label={t('orgs.nav.switch')} current={false} />
+    </>
+  )
+}
+
+// OrgNav links to the org's pages: make:crud --org adds its kinds' lists
+// before the members.
+function OrgNav() {
+  const t = useT()
+  return (
+    <>
+      <NavLink route="members.index" label={t('orgs.nav.members')} />
+      <NavLink route="teams.index" label={t('orgs.nav.teams')} />
+      <NavLink route="orgs.settings" label={t('orgs.nav.settings')} />
+    </>
+  )
+}

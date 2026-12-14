@@ -3717,6 +3717,80 @@ Samiul's choices unless marked):
   too; a child's parent column is the one marked `// its parent` (a
   field naming another model's id is refused, as are `owned`, `scope`,
   `scope_kind` and a table whose catalog key exists) (D513).
+- GEN2 (designed 2026-12-14) gives the react, vue and svelte stacks
+  `make:orgs` and org-owned `make:crud`, in three parts by framework:
+  GEN2a React (with the Go changes), GEN2b Vue, GEN2c Svelte, as V3 and
+  the SPAs went (Samiul's choice) (D515).
+- CI gets an `orgs` job per framework, side by side as the kits jobs:
+  a project with `make:auth`, `make:orgs` and `make:crud --org` kinds
+  (children shallow, full and inline, open and shared kinds),
+  installed, type-checked and built, its Go tests run; the frontend
+  job's time stays as it was (Samiul's choice) (D516).
+- Claude's calls: the Go is GEN1's (handlers, routes, `app/access`,
+  tests), from the same templates with Inertia's renders (pages
+  declared with `page[P]` and their props) in place of templ's, as
+  `make:auth` and `make:crud` do (D371); the generated tests assert the
+  page and its props where the web stack's assert HTML (D517).
+- Claude's calls: an Inertia page for each templ page, at the same
+  URLs: the user's orgs, an org's overview, members, teams, a team,
+  settings (transfer and deletion, each step with the password in its
+  request), the invitation link's page (its token read from the URL's
+  fragment by the page), and a kind's pages; a resource's page keeps its
+  card creating tokens limited to it (as D509) (D518).
+- Claude's calls: in an org, the shared props carry it (`org`: its
+  slug, name and whether it is personal); `make:orgs` patches the Layout
+  to show the org's nav (`MainNav`) as the web stack's `@mainNav` does,
+  and `make:crud --org` adds a kind's link to it (D519).
+- Claude's calls: a parent's page gets its children through props:
+  `make:crud --parent` adds a field to the parent's page props and its
+  loading to the parent's handler (at marker lines the parent's
+  generated code has), and the child's component to the parent's page
+  (D520).
+- Claude's calls: the pages use the framework's existing `ui`
+  components, so every CSS kit styles them; a component a page can't
+  do without is added to all six kits, which the kits jobs build
+  (D521).
+- Claude's calls: the cli tests generate a react project with
+  `make:auth`, `make:orgs` and `make:crud --org` kinds and run its Go
+  tests without Node (the Go is the same for the three stacks); the
+  frameworks' pages are type-checked and built in the `orgs` jobs, and
+  checked in a browser before each part's commit (D522).
+- Built (GEN2a, Claude's calls): `routes.ts` makes optional the
+  parameters a route's URLs fill from the request
+  (`web.RouteInfo.Filled`, from `ParamFromContext`), and
+  `setRouteParams` gives `route()` their values, which the Layout sets
+  from the shared `org` after `setRoutePrefix`, so the pages' links fill
+  `{org}` as `web.URL` does. The paths are the router's when `go run .
+  types` runs: an org's routes depend on `ORGS_STRATEGY` there, which
+  the docs say to set to the deployed one (a known limit) (D523).
+- Built (Claude's calls): the pages' props carry what they show in the
+  page's language (role names, what an invitation gives, a pending
+  step, dates) and the URLs of the links and buttons the user's roles
+  allow, computed with the server's own checks (`editUrl`, `deleteUrl`,
+  `newUrl`, the people cards' URLs; empty for those it would refuse);
+  links into an org from outside it come from `orgs.URL`, and a
+  redirect to another host (`ORGS_STRATEGY=subdomain`) goes through
+  `inertia.Location` (`toOrg`) (D524).
+- Built (Claude's calls): the shared props get `error` (the `error`
+  flash the org handlers set), and the org routes' group has
+  `web.CSRF(web.WithXSRFCookie())` and `inertia.Middleware`, so a first
+  visitor's invitation link posts; `GET /invitations/open` (a reload of
+  the invitation's page) goes back to `/invitations`; pages holding a
+  token (the invitation's, a token just created) encrypt their history
+  entry (`inertia.EncryptHistory`), which browsers allow over HTTPS or on
+  `localhost` (the guide says so), and the generated tests check it (D525).
+- Built (Claude's calls): a child's section is the parent's props field
+  `<Models>Section` (`json:"<models>Section"`, never a field the parent
+  has, such as a resource's `people`), added before the line
+  `make:crud --parent adds the children's props here.` of the parent's
+  `<table>_pages.go`, loaded before `make:crud --parent loads the
+  children here.` in its `Show`, and shown before the page's marker; Go
+  edits are gofmt'd keeping CRLF (D526).
+- Built (Claude's calls): the generated tests' Inertia assertions read
+  the page's props (`orgSees`: as JSON, keys sorted, without the
+  `messages` prop, which holds every catalog string); the cli tests run a
+  react org project's Go tests, and `TestOrgsFrontend` (`make
+  test-orgs`, CI's `orgs` jobs) builds and type-checks its pages (D527).
 
 ---
 
@@ -4803,6 +4877,19 @@ unless new information arrives), **Open**, **Superseded**.
 | D512 | api: the kinds in `routes/orgs.go`'s `res` group, which takes limited tokens; people, invitations and tokens take `fullTokens`; a token's creation takes the password in its body; no ability check on the routes (rbac caps permissions by abilities) | Accepted | A limited token reaches its resource's data and nothing that manages access |
 | D513 | API reads of open and shared kinds take the token ability `<table>.view`; a child's URL checks each parent child's own view permission; the parent column is the one marked `// its parent`; fields naming a model's id, `owned`, `scope`, `scope_kind`, and tables whose catalog key exists are refused | Accepted (review112) | Reads that check no permission escaped rbac's cap on abilities; a guessed parent column could bind rows to the wrong resource |
 | D514 | The queue and cache conformance suites check a window (a delay, lease or ttl) with `internal/windowtest`: a check that something lasts for its window counts only when it ran before the window could have ended; when the window had already passed by then (the machine stalled), the step runs again on fresh state with a window twice as long, four tries in all (300 ms to 2.4 s), then the test fails. Each window is also checked halfway through, so a store that ends one early fails; `Late` allows 5 ms for the stores' millisecond clocks | Accepted (review113) | MySQL's Lease test failed in CI's coverage job (2026-12-13): on a busy runner more than 300 ms passed between reserving a job and checking it was still leased. Longer windows would slow every run and only move the threshold; checking the elapsed time keeps the suites quick and still fails a store that ends a window early. Samiul's choices: elapsed time, both suites |
+| D515 | GEN2 in three parts by framework: GEN2a React (with the Go changes), GEN2b Vue, GEN2c Svelte | Accepted | V3 and the SPAs went so: React proves the Go side, the others are mostly pages. Samiul's choice |
+| D516 | CI: an `orgs` job per framework (a project with `make:auth`, `make:orgs` and `make:crud --org` kinds, type-checked, built and tested) | Accepted | Keeps the frontend job at its 14 of 40 minutes; frameworks fail apart. Samiul's choice |
+| D517 | The Inertia stacks' org Go is GEN1's, from the same templates with Inertia's renders; the tests assert pages and props | Accepted | One set of handlers to keep right (D371); the security-critical code is tested once, on every database |
+| D518 | An Inertia page per templ page, at the same URLs; the invitation page reads its token from the fragment; a resource's page keeps its token card | Accepted | The stacks behave alike, so the guides and tests carry over |
+| D519 | The current org in the shared props; `make:orgs` patches the Layout with the org's nav, `make:crud --org` adds a kind's link | Accepted | The web stack's `@mainNav`, the Inertia way |
+| D520 | A parent's page gets its children through props added at marker lines of the parent's handler and page | Accepted | Inertia's components can't query, as templ's inline component did (D511) |
+| D521 | Org pages use the existing `ui` components; a needed new one goes to all six kits | Accepted | Every CSS kit keeps styling every page (K5) |
+| D522 | The cli tests run a react org project's Go tests without Node; the `orgs` jobs build each framework's pages; a browser check before each part's commit | Accepted | The Go is the same for the three stacks; the pages are what differs |
+| D523 | `routes.ts` makes request-filled parameters optional (`RouteInfo.Filled`); `setRouteParams`, set by the Layout from the shared `org`, fills them in `route()` | Accepted | The pages' links fill `{org}` as `web.URL` does; the paths follow `ORGS_STRATEGY` when `types` runs (documented) |
+| D524 | Inertia org props carry display text and the URLs the user's roles allow, computed with the server's checks; cross-host org links and redirects through `orgs.URL` and `inertia.Location` | Accepted (review114) | A page offers what the server would accept; nothing permission-related is decided in the browser |
+| D525 | Shared `error` prop; org routes with the XSRF cookie and `inertia.Middleware`; `GET /invitations/open` redirects; token pages encrypt their history | Accepted (review114) | Found in the browser check and the review: a first visitor's invitation failed CSRF, a reload answered 405, tokens sat in history |
+| D526 | A child's section is the parent's props field `<Models>Section`, added at marker lines of the parent's props, `Show` and page | Accepted (review114) | `People` as a child's plural clashed with a resource's people cards |
+| D527 | Inertia assertions read the props without the `messages` prop; `TestOrgsFrontend` builds each stack's org pages | Accepted (review114) | The catalog in `messages` made text assertions trivially true |
 
 ---
 
@@ -4960,3 +5047,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-13 | GEN1a (`make:orgs`, `make:auth`'s hooks) built (D503 added); GEN1b designed: D504–D508 (Samiul's choices: configurable child nesting, shallow by default, flag only; permissions per child kind; shared data by an org permission; resources created by owners and admins only) |
 | 2026-12-13 | GEN1b (`make:crud --org`, `--parent`, `--nesting`) built: D509 (Samiul's choice: the web stack keeps the token card), D510–D512; review112's findings fixed, D513 |
 | 2026-12-14 | The queue and cache conformance suites' window checks made stall-tolerant after a flaky MySQL Lease failure in CI's coverage job: D514; review113's findings fixed (a lock test's late release, mid-window checks, clock slack, `FailedAt` after a stall) |
+| 2026-12-14 | GEN2 (the Inertia stacks' organizations) designed: D515, D516 (Samiul's choices: by framework, an `orgs` CI job per framework), D517–D522 |
+| 2026-12-14 | GEN2a (the react stack's `make:orgs` and `make:crud --org`) built: D523–D527; review114's findings fixed; the slug field's `pattern` fixed in the web stack and `examples/orgs` |

@@ -1,0 +1,58 @@
+import { Form, Head, Link } from '@inertiajs/react'
+import { Actions, Button, Card, Narrow } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { PageProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+// Orgs/Invitation shows an invitation opened from its link, with the
+// buttons to accept it (logged in as the invited address) and decline it;
+// or that it expired, was used or was revoked (anetos make:orgs).
+export default function Invitation({ invitation, loggedIn }: PageProps<'Orgs/Invitation'>) {
+  const t = useT()
+  if (!invitation) {
+    return (
+      <Narrow>
+        <Head title={t('orgs.link.title')} />
+        <h1>{t('orgs.link.title')}</h1>
+        <p>{t('orgs.errors.invitation_invalid')}</p>
+      </Narrow>
+    )
+  }
+  return (
+    <Narrow>
+      <Head title={t('orgs.link.title')} />
+      <h1>{t('orgs.link.join', { org: invitation.org })}</h1>
+      <Card>
+        <p>{invitation.text}</p>
+        <p>{t('orgs.link.for', { email: invitation.email })}</p>
+        {loggedIn ? (
+          <Form action={route('invitations.accept-link')} method="post">
+            {({ processing }) => (
+              <>
+                <input type="hidden" name="token" value={invitation.token} />
+                <Actions>
+                  <Button disabled={processing}>{t('orgs.index.accept')}</Button>
+                </Actions>
+              </>
+            )}
+          </Form>
+        ) : (
+          <p>
+            {t('orgs.link.log_in')} <Link href={route('login')}>{t('orgs.link.login')}</Link> ·{' '}
+            <Link href={route('register')}>{t('orgs.link.register')}</Link>
+          </p>
+        )}
+        <Form action={route('invitations.decline-link')} method="post">
+          {({ processing }) => (
+            <>
+              <input type="hidden" name="token" value={invitation.token} />
+              <Button variant="secondary" small disabled={processing}>
+                {t('orgs.index.decline')}
+              </Button>
+            </>
+          )}
+        </Form>
+      </Card>
+    </Narrow>
+  )
+}

@@ -13,7 +13,9 @@ import (
 	"anetos.dev/anetos/web"
 
 	"[[.Module]]/app/models"
+[[- if not .Inertia]]
 	"[[.Module]]/views"
+[[- end]]
 )
 
 // OrgSettings serves an org's settings: its name, and its transfer and
@@ -32,7 +34,7 @@ func (OrgSettings) Show(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	data := views.OrgSettingsData{}
+	data := [[.V]]OrgSettingsData{}
 	if rbac.CanIn(c, org.Scope(), orgs.Transfer) || rbac.CanIn(c, org.Scope(), orgs.Delete) {
 		data.Change, err = orgs.PendingChange(c, org)
 		if errors.Is(err, orgs.ErrNoChange) {
@@ -54,7 +56,11 @@ func (OrgSettings) Show(c *web.Ctx) error {
 	if data.Me, err = auth.CurrentID(c); err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return orgSettingsPage.Render(c, orgSettingsProps(c, data))
+[[- else]]
 	return c.Render(http.StatusOK, views.OrgSettingsPage(data))
+[[- end]]
 }
 
 // OrgName is the org's new name; its slug never changes.

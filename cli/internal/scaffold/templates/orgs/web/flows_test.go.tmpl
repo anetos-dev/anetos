@@ -101,8 +101,13 @@ func TestPersonalOrg(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Get("/orgs/enter").AssertRedirect("/orgs/" + personal.Slug + "/overview")
+[[- if .Inertia]]
+	orgSees(t, app.Get("/orgs").AssertOK(), true, `"personal":true`)
+	app.Get("/orgs/"+personal.Slug+"/settings").AssertOK().AssertInertiaProp("canTransfer", false).AssertInertiaProp("canDelete", false)
+[[- else]]
 	app.Get("/orgs").AssertOK().AssertSee("Personal")
 	app.Get("/orgs/"+personal.Slug+"/settings").AssertOK().AssertDontSee("Transfer the organization", "Delete the organization")
+[[- end]]
 }
 [[- end]]
 
@@ -117,8 +122,13 @@ func TestOrgInvitations(t *testing.T) {
 
 	// The link's page, logged out: the token is posted, never in a URL.
 	app.PostForm("/logout", nil)
+[[- if .Inertia]]
+	app.Get("/invitations").AssertOK().AssertInertia("Orgs/InvitationLink")
+	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK().AssertInertiaProp("invitation.org", "Acme").AssertInertiaProp("loggedIn", false)
+[[- else]]
 	app.Get("/invitations").AssertOK().AssertSee("invitation.js")
 	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK().AssertSee("Join Acme", "Log in")
+[[- end]]
 
 	// Accepting takes the invited address, verified.
 	registerUser(t, app, "Gina", "gina@example.com", false)
@@ -127,9 +137,13 @@ func TestOrgInvitations(t *testing.T) {
 	sent := anetostest.Mailables[mailers.VerifyEmail](app)
 	app.Get(authLink(t, sent[len(sent)-1].URL))
 	app.PostForm("/invitations/accept", url.Values{"token": {token}}).AssertRedirect("/orgs/acme/overview")
+[[- if .Inertia]]
+	orgSees(t, app.Get("/orgs/acme/members").AssertOK(), true, `"name":"Gina","owner":false,"role":"member"`)
+[[- else]]
 	app.Get("/orgs/acme/members").AssertOK().AssertSee("Gina")
+[[- end]]
 	// Used once.
-	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK().AssertSee("expired, or was used or revoked")
+	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertOK()[[if .Inertia]].AssertInertiaProp("invitation", nil)[[else]].AssertSee("expired, or was used or revoked")[[end]]
 }
 
 // TestOrgInvitationsDeclinedWrongAndRevoked checks the other ends of an
@@ -148,7 +162,7 @@ func TestOrgInvitationsDeclinedWrongAndRevoked(t *testing.T) {
 	app.PostForm("/logout", nil)
 	hal := lastOrgInvitation(t, app, "hal@example.com")
 	app.PostForm("/invitations/decline", url.Values{"token": {hal}}).AssertRedirect("/")
-	app.PostForm("/invitations/open", url.Values{"token": {hal}}).AssertSee("expired, or was used or revoked")
+	app.PostForm("/invitations/open", url.Values{"token": {hal}})[[if .Inertia]].AssertInertiaProp("invitation", nil)[[else]].AssertSee("expired, or was used or revoked")[[end]]
 	// Resending gives a new link; the old one stops working. Revoking
 	// ends it.
 	jay := lastOrgInvitation(t, app, "jay@example.com")
@@ -163,10 +177,10 @@ func TestOrgInvitationsDeclinedWrongAndRevoked(t *testing.T) {
 		}
 	}
 	actAs(t, app, w.Ada).PostForm("/orgs/acme/invitations/"+orgID(jayID)+"/resend", nil).AssertRedirect("/orgs/acme/members")
-	app.PostForm("/invitations/open", url.Values{"token": {jay}}).AssertSee("expired, or was used or revoked")
-	app.PostForm("/invitations/open", url.Values{"token": {lastOrgInvitation(t, app, "jay@example.com")}}).AssertSee("Join Acme")
+	app.PostForm("/invitations/open", url.Values{"token": {jay}})[[if .Inertia]].AssertInertiaProp("invitation", nil)[[else]].AssertSee("expired, or was used or revoked")[[end]]
+	app.PostForm("/invitations/open", url.Values{"token": {lastOrgInvitation(t, app, "jay@example.com")}}).[[if .Inertia]]AssertInertiaProp("invitation.org", "Acme")[[else]]AssertSee("Join Acme")[[end]]
 	app.DeleteForm("/orgs/acme/invitations/"+orgID(jayID), nil).AssertRedirect("/orgs/acme/members")
-	app.PostForm("/invitations/open", url.Values{"token": {lastOrgInvitation(t, app, "jay@example.com")}}).AssertSee("expired, or was used or revoked")
+	app.PostForm("/invitations/open", url.Values{"token": {lastOrgInvitation(t, app, "jay@example.com")}})[[if .Inertia]].AssertInertiaProp("invitation", nil)[[else]].AssertSee("expired, or was used or revoked")[[end]]
 }
 
 // TestOrgInvitationIntoATeam invites someone into a team, accepted from
@@ -175,7 +189,11 @@ func TestOrgInvitationIntoATeam(t *testing.T) {
 	app, w := newOrgsWorld(t)
 	actAs(t, app, w.Ada).PostForm("/orgs/acme/invitations", url.Values{"email": {"carl@example.com"}, "target": {"team:" + orgID(w.Design.ID)}}).
 		AssertNoValidationErrors().AssertRedirect("/orgs/acme/members")
+[[- if .Inertia]]
+	orgSees(t, actAs(t, app, w.Carl).Get("/orgs"), true, "Ada invited you to Acme")
+[[- else]]
 	actAs(t, app, w.Carl).Get("/orgs").AssertSee("Ada invited you to Acme")
+[[- end]]
 	invs, err := orgs.InvitationsFor(app.Context(), w.Carl.AuthID())
 	if err != nil || len(invs) != 1 {
 		t.Fatalf("invitations: %v, %v", invs, err)
@@ -184,7 +202,11 @@ func TestOrgInvitationIntoATeam(t *testing.T) {
 	actAs(t, app, w.Dan).PostForm("/invitations/"+orgID(invs[0].Invitation.ID)+"/accept", nil).AssertRedirect("/orgs").
 		AssertSessionHas("error", "This invitation has expired, or was used or revoked.")
 	actAs(t, app, w.Carl).PostForm("/invitations/"+orgID(invs[0].Invitation.ID)+"/accept", nil).AssertRedirect("/orgs/acme/overview")
+[[- if .Inertia]]
+	orgSees(t, app.Get("/orgs/acme/teams/"+orgID(w.Design.ID)), true, `"name":"Carl","userId":"`+w.Carl.AuthID()+`"`)
+[[- else]]
 	app.Get("/orgs/acme/teams/" + orgID(w.Design.ID)).AssertSee("Carl")
+[[- end]]
 }
 
 // TestOrgOwners checks that making or unmaking an owner takes the
@@ -195,7 +217,11 @@ func TestOrgOwners(t *testing.T) {
 	app.PutForm("/orgs/acme/members/"+w.Fay.AuthID(), url.Values{"role": {"org-owner"}}).AssertValidationErrors("password")
 	app.PutForm("/orgs/acme/members/"+w.Fay.AuthID(), url.Values{"role": {"org-owner"}, "password": {"wrong"}}).AssertValidationErrors("password")
 	app.PutForm("/orgs/acme/members/"+w.Fay.AuthID(), withFields(orgProof, "role", "org-owner")).AssertRedirect("/orgs/acme/members")
+[[- if .Inertia]]
+	anetostest.ActingAs(app, &w.Fay).Get("/orgs/acme/settings").AssertOK().AssertInertiaProp("canDelete", true)
+[[- else]]
 	anetostest.ActingAs(app, &w.Fay).Get("/orgs/acme/settings").AssertOK().AssertSee("Delete the organization")
+[[- end]]
 	// Fay, now an owner, demotes Ada; she can't demote herself, the last
 	// owner.
 	actAs(t, app, w.Fay).PutForm("/orgs/acme/members/"+w.Ada.AuthID(), withFields(orgProof, "role", "member")).AssertRedirect("/orgs/acme/members")
@@ -229,7 +255,11 @@ func TestOrgTransfer(t *testing.T) {
 	actAs(t, app, w.Ada).PostForm("/orgs/acme/transfer", withFields(start, "password", "wrong")).AssertValidationErrors("password")
 	app.PostForm("/orgs/acme/transfer", withFields(start, "slug", "acme-inc")).AssertValidationErrors("slug")
 	app.PostForm("/orgs/acme/transfer", start).AssertRedirect("/orgs/acme/settings")
+[[- if .Inertia]]
+	app.Get("/orgs/acme/settings").AssertInertiaProp("change.step", "Waiting for another owner's approval.")
+[[- else]]
 	app.Get("/orgs/acme/settings").AssertSee("Waiting for another owner's approval.")
+[[- end]]
 	// Ada can't approve her own; Fay does.
 	app.PostForm("/orgs/acme/change/approve", orgProof).AssertStatus(http.StatusForbidden)
 	actAs(t, app, w.Fay).PostForm("/orgs/acme/change/approve", orgProof).AssertRedirect("/orgs/acme/settings")
@@ -237,7 +267,11 @@ func TestOrgTransfer(t *testing.T) {
 		t.Fatalf("after approval: %q", s)
 	}
 	// Carl accepts it from his orgs page.
+[[- if .Inertia]]
+	actAs(t, app, w.Carl).Get("/orgs").AssertInertiaProp("offers.0.org", "Acme")
+[[- else]]
 	actAs(t, app, w.Carl).Get("/orgs").AssertSee("Acme is offered to you")
+[[- end]]
 	offers, err := orgs.TransfersFor(app.Context(), w.Carl.AuthID())
 	if err != nil || len(offers) != 1 {
 		t.Fatalf("offers: %v, %v", offers, err)
@@ -351,7 +385,7 @@ func TestOrgChangesLapse(t *testing.T) {
 	if s := changeState(t, app, w.Acme, w.Ada); s != "" {
 		t.Errorf("after lapsing: %q", s)
 	}
-	app.PostForm("/invitations/open", url.Values{"token": {token}}).AssertSee("expired, or was used or revoked")
+	app.PostForm("/invitations/open", url.Values{"token": {token}})[[if .Inertia]].AssertInertiaProp("invitation", nil)[[else]].AssertSee("expired, or was used or revoked")[[end]]
 	if n, err := orgs.PruneInvitations(app.Context()); err != nil || n != 1 {
 		t.Errorf("pruned %d, %v", n, err)
 	}
@@ -363,7 +397,11 @@ func TestOrgDeletion(t *testing.T) {
 	app, w := newOrgsWorld(t)
 	actAs(t, app, w.Ada).PostForm("/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertRedirect("/orgs")
 	actAs(t, app, w.Dan).Get("/orgs/acme/overview").AssertNotFound()
+[[- if .Inertia]]
+	actAs(t, app, w.Ada).Get("/orgs").AssertInertiaProp("deleted.0.name", "Acme")
+[[- else]]
 	actAs(t, app, w.Ada).Get("/orgs").AssertSee("Deleted organizations")
+[[- end]]
 	// Only its owners restore it.
 	actAs(t, app, w.Dan).PostForm("/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
 	actAs(t, app, w.Ada).PostForm("/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertRedirect("/orgs")
@@ -377,7 +415,11 @@ func TestOrgDeletionApprovedAndPurged(t *testing.T) {
 	app, w := newOrgsWorld(t)
 	withCoOwner(t, app, w)
 	actAs(t, app, w.Ada).PostForm("/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertRedirect("/orgs/acme/settings")
+[[- if .Inertia]]
+	app.Get("/orgs/acme/settings").AssertInertiaProp("change.kind", "deletion")
+[[- else]]
 	app.Get("/orgs/acme/settings").AssertSee("Deletion pending")
+[[- end]]
 	actAs(t, app, w.Fay).PostForm("/orgs/acme/change/approve", orgProof).AssertRedirect("/orgs")
 	actAs(t, app, w.Dan).Get("/orgs/acme/overview").AssertNotFound()
 

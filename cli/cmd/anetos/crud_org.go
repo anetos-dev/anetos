@@ -49,6 +49,9 @@ func makeOrgCrud(ctx context.Context, root string, pos []string, opts scaffold.O
 		if res.API {
 			steps = "go tool anetos generate && go build ./... && go run . openapi"
 		}
+		if scaffold.InertiaFramework(root) != "" {
+			steps += " && go run . types"
+		}
 		fmt.Fprintf(stderr, "anetos make:crud: %v\nThe files are written; once fixed, finish with:\n\t%s\n", err, steps)
 		return 1
 	}
@@ -80,12 +83,16 @@ func makeOrgCrud(ctx context.Context, root string, pos []string, opts scaffold.O
 		if res.API {
 			steps = "go build ./... && go run . openapi && go test ./..."
 		}
+		if scaffold.InertiaFramework(root) != "" {
+			steps = "go build ./... && go run . types && go test ./..."
+		}
 		fmt.Fprintln(stdout, "\nOnce changed:", steps)
 		return 0
 	}
 	if err := runGo(ctx, root, stderr, "build", "./..."); err != nil {
 		return finish(fmt.Errorf("the project doesn't build: %w", err))
 	}
+	updateTypes(ctx, root, stdout, stderr) // an Inertia stack's pages; an SPA's API client
 	if res.API {
 		updateOpenAPI(ctx, root, stdout, stderr)
 		if res.SPA != "" {

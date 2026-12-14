@@ -1,0 +1,121 @@
+import { Form, Head, usePage } from '@inertiajs/react'
+import ProofFields, { InlineProof } from '../../components/ProofFields'
+import { Actions, ActionsCell, Button, Card, Cluster, ErrorText, Field, Input, PageHeader, PostButton, Select, SROnly, Table } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { PageProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+// Org/Members lists the org's members with their roles on it, the forms
+// to change one, the pending invitations and the form to invite (anetos
+// make:orgs). A row's errors (the last owner, a wrong password) show
+// under the table.
+export default function Members({ members, roles, targets, invitations, canManage, canInvite }: PageProps<'Org/Members'>) {
+  const t = useT()
+  const { org, errors } = usePage().props
+  const rowError = errors.role || errors.password || errors.code
+  return (
+    <>
+      <Head title={t('orgs.members.title')} />
+      <PageHeader title={t('orgs.members.title')} lead={org?.name} />
+      <Table>
+        <thead>
+          <tr>
+            <th>{t('orgs.members.name')}</th>
+            <th>{t('orgs.members.role')}</th>
+            <th>{t('orgs.members.joined')}</th>
+            <th>
+              <SROnly text={t('orgs.members.actions')} />
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((m) => (
+            <tr key={m.userId}>
+              <td>{m.name}</td>
+              <td>{m.roleName}</td>
+              <td>{m.joined}</td>
+              <ActionsCell>
+                {canManage && (
+                  <>
+                    <Form action={route('members.update', { user: m.userId })} method="put" resetOnSuccess>
+                      {({ processing }) => (
+                        <Cluster>
+                          <Select name="role" id={'role-' + m.userId} options={roles} defaultValue={m.role} aria-label={t('orgs.members.role')} />
+                          <InlineProof id={'role-' + m.userId} />
+                          <Button variant="secondary" small disabled={processing}>
+                            {t('orgs.members.save')}
+                          </Button>
+                        </Cluster>
+                      )}
+                    </Form>
+                    <Form action={route('members.remove', { user: m.userId })} method="delete">
+                      {({ processing }) => (
+                        <Cluster>
+                          {m.owner && <InlineProof id={'remove-' + m.userId} />}
+                          <Button variant="danger" small disabled={processing}>
+                            {t('orgs.members.remove')}
+                          </Button>
+                        </Cluster>
+                      )}
+                    </Form>
+                  </>
+                )}
+              </ActionsCell>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      {rowError && <ErrorText text={rowError} />}
+      <p>
+        <PostButton href={route('orgs.leave')} variant="secondary" small>
+          {t('orgs.members.leave')}
+        </PostButton>
+      </p>
+      {canInvite && (
+        <>
+          <Card title={t('orgs.members.invite')}>
+            <Form action={route('invitations.create')} method="post" resetOnSuccess>
+              {({ errors, processing }) => (
+                <>
+                  <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+                    <Input type="email" />
+                  </Field>
+                  <Field name="target" label={t('orgs.members.gives')} error={errors.target}>
+                    <Select options={targets} defaultValue="role:member" />
+                  </Field>
+                  <ProofFields errors={errors} optional />
+                  <Actions>
+                    <Button disabled={processing}>{t('orgs.members.send')}</Button>
+                  </Actions>
+                </>
+              )}
+            </Form>
+          </Card>
+          {invitations.length > 0 && (
+            <Card title={t('orgs.members.pending')}>
+              <Table>
+                <tbody>
+                  {invitations.map((inv) => (
+                    <tr key={inv.id}>
+                      <td>{inv.email}</td>
+                      <td>{inv.gives}</td>
+                      <td>{t('orgs.members.expires', { date: inv.expires })}</td>
+                      <ActionsCell>
+                        <PostButton href={route('invitations.resend', { id: inv.id })} variant="secondary" small>
+                          {t('orgs.members.resend')}
+                        </PostButton>{' '}
+                        <PostButton href={route('invitations.revoke', { id: inv.id })} method="delete" variant="danger" small>
+                          {t('orgs.members.revoke')}
+                        </PostButton>
+                      </ActionsCell>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Card>
+          )}
+        </>
+      )}
+    </>
+  )
+}

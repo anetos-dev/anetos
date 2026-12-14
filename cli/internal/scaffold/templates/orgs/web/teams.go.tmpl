@@ -2,15 +2,19 @@ package handlers
 
 import (
 	"errors"
+[[- if not .Inertia]]
 	"net/http"
+[[- end]]
 
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/validate"
 	"anetos.dev/anetos/web"
+[[- if not .Inertia]]
 
 	"[[.Module]]/views"
+[[- end]]
 )
 
 // Teams serves an org's teams: groups of its members, given roles on its
@@ -28,7 +32,11 @@ func (Teams) Index(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return teamsPage.Render(c, teamsProps(c, teams))
+[[- else]]
 	return c.Render(http.StatusOK, views.TeamsPage(teams))
+[[- end]]
 }
 
 // TeamInput is a team's name.
@@ -105,7 +113,11 @@ func (Teams) Show(c *web.Ctx, in TeamID) (web.Responder, error) {
 	if err != nil {
 		return nil, err
 	}
+[[- if .Inertia]]
+	return teamPage.Responder(teamProps(c, *team, onTeam, members, users)), nil
+[[- else]]
 	return web.Render(views.TeamPage(*team, onTeam, members, users)), nil
+[[- end]]
 }
 
 // Rename renames a team.

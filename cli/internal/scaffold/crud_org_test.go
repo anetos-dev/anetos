@@ -130,6 +130,70 @@ func TestAddOrgNavLinkAndChildUse(t *testing.T) {
 	}
 }
 
+// TestInertiaOrgEdits checks the react stack's edits of make:orgs (the
+// layout's nav and route params) and make:crud --parent (a parent's props
+// field) on the files as anetos new and the generators write them, with
+// LF and CRLF: each keeps the file's line endings and, run again, changes
+// nothing.
+func TestInertiaOrgEdits(t *testing.T) {
+	stack := inertiaStacks["react"]
+	layout, err := templates.ReadFile("templates/new/react/frontend/src/Layout.tsx.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := "package handlers\n\ntype ProjectProps struct {\n\tItem    ProjectItem `json:\"item\"`\n\tBackURL string      `json:\"backUrl\"`\n\t" + childPropsMarker + "\n}\n"
+	field := []string{"TasksSection *TasksSection `json:\"tasksSection\"`"}
+	for _, eol := range []string{"\n", "\r\n"} {
+		lf := filepath.Join(t.TempDir(), "Layout.tsx")
+		if err := os.WriteFile(lf, []byte(strings.ReplaceAll(string(layout), "\n", eol)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var once string
+		for run := range 2 {
+			if ok, err := addMainNav(lf, stack); !ok || err != nil {
+				t.Fatalf("%q run %d: addMainNav %v %v", eol, run, ok, err)
+			}
+			if run == 0 {
+				once = read(t, lf)
+			}
+		}
+		out := read(t, lf)
+		if out != once {
+			t.Errorf("%q: the second run changed the layout", eol)
+		}
+		for _, want := range []string{stack.mainNav, stack.routeParams, "setRoutePrefix, setRouteParams"} {
+			if strings.Count(out, want) != 1 {
+				t.Errorf("%q: the layout has %d %q:\n%s", eol, strings.Count(out, want), want, out)
+			}
+		}
+		if eol == "\n" && strings.Contains(out, "\r") || eol == "\r\n" && strings.Count(out, "\n") != strings.Count(out, "\r\n") {
+			t.Errorf("%q: the layout's line endings changed", eol)
+		}
+
+		src := strings.ReplaceAll(props, "\n", eol)
+		first, ok := insertBeforeLine([]byte(src), markerLine(childPropsMarker), field, true)
+		second, ok2 := insertBeforeLine(first, markerLine(childPropsMarker), field, true)
+		if !ok || !ok2 || string(first) != string(second) || strings.Count(string(first), "TasksSection *TasksSection") != 1 {
+			t.Errorf("%q: props %v %v:\n%s\n%s", eol, ok, ok2, first, second)
+		}
+		if eol == "\r\n" && strings.Count(string(first), "\n") != strings.Count(string(first), "\r\n") {
+			t.Errorf("the props' CRLF line endings changed:\n%q", first)
+		}
+	}
+	// An import already holding setRouteParams doesn't get it twice.
+	lf := filepath.Join(t.TempDir(), "Layout.tsx")
+	had := strings.Replace(string(layout), "setRoutePrefix", "setRoutePrefix, setRouteParams", 1)
+	if err := os.WriteFile(lf, []byte(had), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := addMainNav(lf, stack); !ok || err != nil {
+		t.Fatalf("addMainNav %v %v", ok, err)
+	}
+	if out := read(t, lf); strings.Count(out, "setRouteParams") != 2 {
+		t.Errorf("the layout names setRouteParams %d times, not 2 (import, call):\n%s", strings.Count(out, "setRouteParams"), out)
+	}
+}
+
 // TestMakeOrgCrudOptions checks the options make:crud refuses before it
 // reads the project, and that it needs make:orgs.
 func TestMakeOrgCrudOptions(t *testing.T) {

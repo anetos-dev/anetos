@@ -69,7 +69,7 @@ func orgCrudProject(t *testing.T, stack, db string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stack == "web" {
+	if stack != "api" {
 		goIn(t, dir, nil, "tool", "templ", "generate")
 	} else {
 		goIn(t, dir, nil, "run", ".", "openapi")
@@ -77,7 +77,7 @@ func orgCrudProject(t *testing.T, stack, db string) string {
 	return dir
 }
 
-// TestMakeCrudOrg makes a web project and an API project with make:orgs
+// TestMakeCrudOrg makes a web, an API and a react project with make:orgs
 // and every kind of make:crud --org, and runs their tests: each kind's
 // routes, crossing orgs and permissions, and who sees and changes what.
 func TestMakeCrudOrg(t *testing.T) {
@@ -165,13 +165,44 @@ func TestMakeCrudOrg(t *testing.T) {
 		goIn(t, dir, nil, "vet", "./...")
 		goIn(t, dir, nil, "test", "-count=1", "./...")
 	})
+	// The react stack: make:orgs' and make:crud --org's Go is the web
+	// stack's with Inertia's renders, and their pages React's (built and
+	// type-checked by TestOrgsFrontend, with Node).
+	t.Run("react", func(t *testing.T) {
+		dir := orgCrudProject(t, "react", "")
+		for file, want := range map[string]string{
+			"app/handlers/pages.go":                "sharedOrg(c),",
+			"frontend/src/Layout.tsx":              "setRouteParams({ org: usePage().props.org?.slug })",
+			"frontend/src/components/MainNav.tsx":  `<NavLink route="projects.index" label={t('projects.title')} />`,
+			"app/handlers/projects_pages.go":       "NotesSection *NotesSection",
+			"app/handlers/projects.go":             "if props.NotesSection, err = ProjectNotes(c, row); err != nil {",
+			"frontend/src/pages/Projects/Show.tsx": "<NotesSection section={p.notesSection} />",
+			"frontend/src/pages/Tasks/Show.tsx":    "<SubtasksSection section={p.subtasksSection} />",
+			"app/handlers/replies_pages.go":        "db.Find[models.Subtask](ctx, parent.SubtaskID)",
+			"frontend/src/pages/Boards/Show.tsx":   "<CardsSection section={p.cardsSection} />",
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		if !strings.Contains(read(t, filepath.Join(dir, "frontend/src/Layout.tsx")), "<MainNav />") {
+			t.Error("the layout doesn't show MainNav")
+		}
+		for _, f := range []string{"views/projects.templ", "views/org.templ", "public/static/invitation.js"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+				t.Errorf("%s: a templ page in the react stack", f)
+			}
+		}
+		goIn(t, dir, nil, "vet", "./...")
+		goIn(t, dir, nil, "test", "-count=1", "./...")
+	})
 	t.Run("inertia", func(t *testing.T) {
 		repo, err := filepath.Abs("../../..")
 		if err != nil {
 			t.Fatal(err)
 		}
 		dir := filepath.Join(t.TempDir(), "front")
-		if code, out, errOut := runCmd(t, "new", dir, "--stack=react", "--skip-install", "--replace", repo); code != 0 {
+		if code, out, errOut := runCmd(t, "new", dir, "--stack=vue", "--skip-install", "--replace", repo); code != 0 {
 			t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
 		}
 		t.Chdir(dir)

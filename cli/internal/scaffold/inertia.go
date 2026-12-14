@@ -29,6 +29,35 @@ type inertiaStack struct {
 	// security is how the framework writes HTML unescaped, which the
 	// security skill warns of.
 	rawHTML string
+	// make:orgs' edits of the layout: the home NavLink line, which
+	// mainNav takes the place of (with mainNavImport before the
+	// components' import), the line showing the notice, which errorFlash
+	// follows, and noticeProp, the layout's read of the notice prop, which
+	// gets the error prop beside it (errorProp: "" when the layout reads
+	// page.props in the markup).
+	homeNav       *regexp.Regexp
+	mainNav       string
+	mainNavImport string
+	// prefixLine is the layout's call of setRoutePrefix, which
+	// routeParams follows (route() fills {org} from it), with
+	// routesImport, the import of setRoutePrefix, getting setRouteParams.
+	prefixLine   *regexp.Regexp
+	routeParams  string
+	routesImport *regexp.Regexp
+	noticeLine   *regexp.Regexp
+	errorFlash   string
+	noticeProp   *regexp.Regexp
+	errorProp    string
+	// childMarker is the line of an org kind's Show page before which
+	// make:crud --parent adds a child's section (sectionUse, with
+	// sectionImport before the page's pagePropsImport); orgNavMembers
+	// is MainNav's link to the members, which make:crud --org's links go
+	// before.
+	childMarker     string
+	sectionUse      func(component, prop string) string
+	sectionImport   func(component string) string
+	pagePropsImport *regexp.Regexp
+	orgNavMembers   *regexp.Regexp
 }
 
 // layout is the stack's layout, relative to the project.
@@ -48,6 +77,25 @@ var inertiaStacks = map[string]inertiaStack{
 		navLinkLine:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="[^"]*" label=\{t\('[^']*'\)\} />[ \t]*\r?\n`),
 		navLink:       func(route, key string) string { return fmt.Sprintf("<NavLink route=%q label={t('%s')} />", route, key) },
 		rawHTML:       "dangerouslySetInnerHTML",
+		homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="home" label=\{t\('nav\.home'\)\} />[ \t]*(\r?)$`),
+		mainNav:       "<MainNav />",
+		mainNavImport: "import MainNav from './components/MainNav'",
+		prefixLine:    regexp.MustCompile(`(?m)^([ \t]*)setRoutePrefix\(routePrefix\)[^\r\n]*(\r?)$`),
+		routeParams:   "setRouteParams({ org: usePage().props.org?.slug }) // the org's, which route() fills {org} with (anetos make:orgs)",
+		routesImport:  regexp.MustCompile(`(?m)^(import \{[^}\n]*\bsetRoutePrefix)\b([^}\n]*\} from '\./types/routes')`),
+		noticeLine:    regexp.MustCompile(`(?m)^([ \t]*)\{notice && <Flash>\{notice\}</Flash>\}[ \t]*(\r?)$`),
+		errorFlash:    `{error && <Flash tone="error">{error}</Flash>}`,
+		noticeProp:    regexp.MustCompile(`(?m)^([ \t]*const \{[^}\n]*\bnotice)\b([^}\n]*\} = usePage\(\)\.props)`),
+		errorProp:     ", error",
+		childMarker:   "{/* make:crud --parent adds the children's links and lists here. */}",
+		sectionUse: func(component, prop string) string {
+			return fmt.Sprintf("<%s section={p.%s} />", component, prop)
+		},
+		sectionImport: func(component string) string {
+			return fmt.Sprintf("import %s from '../../components/%s'", component, component)
+		},
+		pagePropsImport: regexp.MustCompile(`(?m)^()import type \{ PageProps \} from '\.\./\.\./types/pages'`),
+		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="members\.index" `),
 	},
 	"vue": {
 		name: "Vue", adapter: "@inertiajs/vue3", ext: ".vue", entry: "src/app.ts", ui: "src/components/ui/",

@@ -96,6 +96,10 @@ func apiRouter() *web.Router {
 	r.Get("/docs/{$}", func(c *web.Ctx) error { return nil }).Name("docs")
 	r.Host("admin.example.com").Get("/stats", func(c *web.Ctx) error { return nil }).Name("admin.stats")
 	r.Get("/internal/jobs", func(c *web.Ctx) error { return nil }).Name("internal.jobs")
+	// A parameter the request fills (an org's slug): optional.
+	in := r.Group("/orgs/{org}").ParamFromContext("org", func(context.Context) (string, bool) { return "acme", true })
+	in.Get("/members", func(c *web.Ctx) error { return nil }).Name("members.index")
+	in.Get("/members/{user}", func(c *web.Ctx) error { return nil }).Name("members.show")
 	return r
 }
 

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -341,5 +342,13 @@ func TestParamFromContext(t *testing.T) {
 	}
 	if got, err := r.urlIn(in, "about", nil); err != nil || got != "/about" {
 		t.Errorf("a route without the wildcard: %q, %v", got, err)
+	}
+	// Routes says which wildcards a route's URLs fill, for routes.ts.
+	filled := map[string][]string{}
+	for _, rt := range r.Routes() {
+		filled[rt.Name] = rt.Filled
+	}
+	if !slices.Equal(filled["p.show"], []string{"org"}) || filled["about"] != nil || filled["admin.org"] != nil {
+		t.Errorf("Filled: %v", filled)
 	}
 }

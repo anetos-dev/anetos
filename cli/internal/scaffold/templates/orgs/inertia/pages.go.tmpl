@@ -1,0 +1,440 @@
+package handlers
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/web"
+	"anetos.dev/anetos/web/inertia"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+)
+
+// The org pages (frontend/src/pages/Orgs and Org, anetos make:orgs:
+// yours to change), and their props. Their text is in
+// locales/en/orgs.yaml; what a page says of roles, invitations and
+// pending changes comes from here, in the page's language.
+var (
+	orgsIndexPage      = page[OrgsIndexProps]("Orgs/Index")
+	invitationLinkPage = page[InvitationLinkProps]("Orgs/InvitationLink")
+	invitationPage     = page[InvitationProps]("Orgs/Invitation")
+	orgOverviewPage    = page[OrgOverviewProps]("Org/Overview")
+	membersPage        = page[MembersProps]("Org/Members")
+	teamsPage          = page[TeamsProps]("Org/Teams")
+	teamPage           = page[TeamProps]("Org/Team")
+	orgSettingsPage    = page[OrgSettingsProps]("Org/Settings")
+)
+
+// SharedOrg is the request's org, as every page in it gets it (Shared's
+// org; null outside one): the layout's nav shows its name and pages, and
+// route() fills {org} with its slug.
+type SharedOrg struct {
+	Slug     string `json:"slug"`
+	Name     string `json:"name"`
+	Personal bool   `json:"personal"`
+}
+
+// sharedOrg is the request's org, or nil outside one.
+func sharedOrg(ctx context.Context) *SharedOrg {
+	o, ok := orgs.Current(ctx)
+	if !ok {
+		return nil
+	}
+	return &SharedOrg{Slug: o.Slug, Name: o.Name, Personal: o.IsPersonal()}
+}
+
+// toOrg goes to url, an org's page linked from outside it (orgs.URL):
+// on another host with ORGS_STRATEGY=subdomain, which Inertia's client
+// follows with a whole page load.
+func toOrg(url string) web.Responder {
+	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
+		return web.ResponderFunc(func(c *web.Ctx) error { return inertia.Location(c, url) })
+	}
+	return web.Redirect(url)
+}
+
+// OrgOption is a choice of a select: a role, an invitation's target, a
+// member to add to a team.
+type OrgOption struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// OrgsHome is what the orgs page shows.
+type OrgsHome struct {
+	Orgs        []orgs.Org     // the user's orgs
+	Invitations []orgs.Invited // invitations to their verified address
+	Offers      []orgs.Offer   // transfers offered to them
+	Deleted     []orgs.Org     // deleted orgs they own, to restore
+}
+
+// OrgsIndexProps are the orgs page's.
+type OrgsIndexProps struct {
+	Orgs        []OrgLink        `json:"orgs"`
+	Invitations []InvitedItem    `json:"invitations"`
+	Offers      []OfferItem      `json:"offers"`
+	Deleted     []DeletedOrgItem `json:"deleted"`
+}
+
+// OrgLink is one of the user's orgs, with the URL of its overview (on
+// another host with ORGS_STRATEGY=subdomain: a whole page load).
+type OrgLink struct {
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Personal bool   `json:"personal"`
+}
+
+// InvitedItem is an invitation to the user's verified address: Text
+// says who invited them where, and what it gives.
+type InvitedItem struct {
+	ID   int64  `json:"id"`
+	Text string `json:"text"`
+}
+
+// OfferItem is a transfer offered to the user, by the change's ID.
+type OfferItem struct {
+	ID  int64  `json:"id"`
+	Org string `json:"org"`
+}
+
+// DeletedOrgItem is a deleted org the user may restore until PurgeDate
+// ("" when it isn't set), in the page's language and time zone.
+type DeletedOrgItem struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	PurgeDate string `json:"purgeDate"`
+}
+
+// orgsIndexProps are home's props.
+func orgsIndexProps(ctx context.Context, home OrgsHome) OrgsIndexProps {
+	p := OrgsIndexProps{Orgs: []OrgLink{}, Invitations: []InvitedItem{}, Offers: []OfferItem{}, Deleted: []DeletedOrgItem{}}
+	for i := range home.Orgs {
+		o := &home.Orgs[i]
+		u, err := orgs.URL(ctx, o, "orgs.home")
+		if err != nil {
+			u = "#"
+		}
+		p.Orgs = append(p.Orgs, OrgLink{Name: o.Name, URL: u, Personal: o.IsPersonal()})
+	}
+	for _, inv := range home.Invitations {
+		p.Invitations = append(p.Invitations, InvitedItem{ID: inv.Invitation.ID, Text: invitedText(ctx, inv)})
+	}
+	for _, o := range home.Offers {
+		p.Offers = append(p.Offers, OfferItem{ID: o.Change.ID, Org: o.Org.Name})
+	}
+	for _, o := range home.Deleted {
+		item := DeletedOrgItem{ID: o.ID, Name: o.Name}
+		if o.PurgeAt != nil {
+			item.PurgeDate = i18n.Date(ctx, *o.PurgeAt)
+		}
+		p.Deleted = append(p.Deleted, item)
+	}
+	return p
+}
+
+// InvitationLinkProps are the invitation link's page's: none, as it
+// reads the token after # in the browser.
+type InvitationLinkProps struct{}
+
+// InvitationProps are the invitation's page's: the invitation, null
+// when it expired, was used or was revoked; and whether a user is logged
+// in, to accept it.
+type InvitationProps struct {
+	Invitation *InvitationItem `json:"invitation"`
+	LoggedIn   bool            `json:"loggedIn"`
+}
+
+// InvitationItem is an invitation opened from its link: the org's name,
+// what it says (who invited, and what it gives), the invited address,
+// and the token, which accepting and declining post back.
+type InvitationItem struct {
+	Org   string `json:"org"`
+	Text  string `json:"text"`
+	Email string `json:"email"`
+	Token string `json:"token"`
+}
+
+// invitationProps are an opened invitation's props.
+func invitationProps(ctx context.Context, inv orgs.Invited, token string, loggedIn bool) InvitationProps {
+	return InvitationProps{
+		Invitation: &InvitationItem{Org: inv.Org.Name, Text: invitedText(ctx, inv), Email: inv.Invitation.Email, Token: token},
+		LoggedIn:   loggedIn,
+	}
+}
+
+// OrgOverviewProps are an org's overview's: the line under its name.
+type OrgOverviewProps struct {
+	Lead string `json:"lead"`
+}
+
+// orgOverviewProps are o's overview's props.
+func orgOverviewProps(ctx context.Context, o orgs.Org) OrgOverviewProps {
+	if o.IsPersonal() {
+		return OrgOverviewProps{Lead: i18n.T(ctx, "orgs.overview.personal")}
+	}
+	return OrgOverviewProps{Lead: i18n.T(ctx, "orgs.overview.lead")}
+}
+
+// MembersData is what the members page shows.
+type MembersData struct {
+	Members     []MemberRow
+	Users       map[string]models.User
+	Invitations []orgs.Invitation // to those who may invite
+	Teams       []orgs.Team       // the invitation form's teams
+}
+
+// MemberRow is a member, with their role on the org.
+type MemberRow struct {
+	Member  orgs.Member
+	OrgRole string
+}
+
+// MembersProps are the members page's: the members, and to those who
+// may invite, the pending invitations and what an invitation may give.
+type MembersProps struct {
+	Members     []MemberItem     `json:"members"`
+	Roles       []OrgOption      `json:"roles"`
+	Targets     []OrgOption      `json:"targets"`
+	Invitations []InvitationLine `json:"invitations"`
+	CanManage   bool             `json:"canManage"`
+	CanInvite   bool             `json:"canInvite"`
+}
+
+// MemberItem is a member: their role on the org ("" for none: a guest,
+// through a team or a resource), its name, and when they joined, in the
+// page's language.
+type MemberItem struct {
+	UserID   string `json:"userId"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	RoleName string `json:"roleName"`
+	Owner    bool   `json:"owner"`
+	Joined   string `json:"joined"`
+}
+
+// InvitationLine is a pending invitation into the org: what it gives,
+// in words, and when it expires.
+type InvitationLine struct {
+	ID      int64  `json:"id"`
+	Email   string `json:"email"`
+	Gives   string `json:"gives"`
+	Expires string `json:"expires"`
+}
+
+// membersProps are data's props.
+func membersProps(ctx context.Context, data MembersData) MembersProps {
+	org, _ := orgs.Current(ctx)
+	p := MembersProps{Members: []MemberItem{}, Roles: orgRoleOptions(ctx), Targets: []OrgOption{}, Invitations: []InvitationLine{}}
+	if org != nil {
+		p.CanManage = rbac.CanIn(ctx, org.Scope(), orgs.ManageMembers)
+		p.CanInvite = rbac.CanIn(ctx, org.Scope(), orgs.InviteMembers)
+	}
+	for _, m := range data.Members {
+		item := MemberItem{UserID: m.Member.UserID, Name: userName(data.Users, m.Member.UserID), Role: m.OrgRole,
+			Owner: m.OrgRole == orgs.OwnerRole, Joined: i18n.Date(ctx, m.Member.JoinedAt)}
+		if m.OrgRole != "" {
+			item.RoleName = roleName(ctx, m.OrgRole)
+		} else {
+			item.RoleName = i18n.T(ctx, "orgs.members.guest")
+		}
+		p.Members = append(p.Members, item)
+	}
+	if p.CanInvite {
+		p.Targets = inviteTargets(ctx, data.Teams)
+		for _, inv := range data.Invitations {
+			p.Invitations = append(p.Invitations, InvitationLine{ID: inv.ID, Email: inv.Email, Gives: invitationTarget(ctx, inv, data.Teams), Expires: i18n.Date(ctx, inv.ExpiresAt)})
+		}
+	}
+	return p
+}
+
+// TeamsProps are the teams page's: the org's teams, and whether the user
+// manages them.
+type TeamsProps struct {
+	Teams     []TeamItem `json:"teams"`
+	CanManage bool       `json:"canManage"`
+}
+
+// TeamItem is a team.
+type TeamItem struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// teamsProps are the teams' props.
+func teamsProps(ctx context.Context, teams []orgs.Team) TeamsProps {
+	p := TeamsProps{Teams: []TeamItem{}, CanManage: canManageTeams(ctx)}
+	for _, t := range teams {
+		p.Teams = append(p.Teams, TeamItem{ID: t.ID, Name: t.Name})
+	}
+	return p
+}
+
+// TeamProps are a team's page's: its members, whether the user manages
+// teams, and to those who do, the org's members who aren't on it (to
+// add).
+type TeamProps struct {
+	Team       TeamItem     `json:"team"`
+	Members    []TeamMember `json:"members"`
+	Candidates []OrgOption  `json:"candidates"`
+	CanManage  bool         `json:"canManage"`
+}
+
+// TeamMember is a member of a team.
+type TeamMember struct {
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
+}
+
+// teamProps are a team's props: onTeam are its members' IDs, members the
+// org's.
+func teamProps(ctx context.Context, team orgs.Team, onTeam []string, members []orgs.Member, users map[string]models.User) TeamProps {
+	p := TeamProps{Team: TeamItem{ID: team.ID, Name: team.Name}, Members: []TeamMember{}, Candidates: []OrgOption{}, CanManage: canManageTeams(ctx)}
+	for _, id := range onTeam {
+		p.Members = append(p.Members, TeamMember{UserID: id, Name: userName(users, id)})
+	}
+	for _, m := range members {
+		in := false
+		for _, id := range onTeam {
+			in = in || id == m.UserID
+		}
+		if !in && p.CanManage {
+			p.Candidates = append(p.Candidates, OrgOption{Value: m.UserID, Label: userName(users, m.UserID)})
+		}
+	}
+	return p
+}
+
+// canManageTeams reports whether the user may manage the org's teams.
+func canManageTeams(ctx context.Context) bool {
+	org, ok := orgs.Current(ctx)
+	return ok && rbac.CanIn(ctx, org.Scope(), orgs.ManageTeams)
+}
+
+// OrgSettingsData is what the org's settings page shows.
+type OrgSettingsData struct {
+	Change *orgs.Change           // the pending transfer or deletion, to owners
+	Users  map[string]models.User // its starter and recipient
+	Me     string                 // the user's ID
+}
+
+// OrgSettingsProps are the settings page's: what the user may change,
+// and to owners, the pending transfer or deletion.
+type OrgSettingsProps struct {
+	CanRename   bool        `json:"canRename"`
+	CanTransfer bool        `json:"canTransfer"`
+	CanDelete   bool        `json:"canDelete"`
+	Change      *ChangeItem `json:"change"`
+}
+
+// ChangeItem is a pending transfer or deletion: its kind ("transfer" or
+// "deletion"), who started it and for whom, what it waits for, in
+// words, when it happens ("" until it is due), and the steps the user may
+// take.
+type ChangeItem struct {
+	Kind       string `json:"kind"`
+	StartedBy  string `json:"startedBy"`
+	To         string `json:"to"`
+	Step       string `json:"step"`
+	Due        string `json:"due"`
+	CanApprove bool   `json:"canApprove"`
+	CanConfirm bool   `json:"canConfirm"`
+}
+
+// orgSettingsProps are data's props. A personal org is neither
+// transferred nor deleted (it goes with its user).
+func orgSettingsProps(ctx context.Context, data OrgSettingsData) OrgSettingsProps {
+	var p OrgSettingsProps
+	org, ok := orgs.Current(ctx)
+	if !ok {
+		return p
+	}
+	p.CanRename = rbac.CanIn(ctx, org.Scope(), orgs.Manage)
+	p.CanTransfer = rbac.CanIn(ctx, org.Scope(), orgs.Transfer) && !org.IsPersonal()
+	p.CanDelete = rbac.CanIn(ctx, org.Scope(), orgs.Delete) && !org.IsPersonal()
+	if c := data.Change; c != nil {
+		p.Change = &ChangeItem{
+			Kind:       c.Kind,
+			StartedBy:  userName(data.Users, c.StartedBy),
+			Step:       i18n.T(ctx, "orgs.change."+c.Kind+"."+c.State),
+			CanApprove: c.State == orgs.AwaitingApproval && c.StartedBy != data.Me,
+			CanConfirm: c.State == orgs.AwaitingConfirmation && c.StartedBy == data.Me,
+		}
+		if c.To != "" {
+			p.Change.To = userName(data.Users, c.To)
+		}
+		if c.DueAt != nil {
+			p.Change.Due = i18n.DateTime(ctx, *c.DueAt)
+		}
+	}
+	return p
+}
+
+// roleName is a role's name in the page's language.
+func roleName(ctx context.Context, role string) string {
+	return i18n.T(ctx, "roles."+role)
+}
+
+// orgRoleOptions are the org's roles, for the members page.
+func orgRoleOptions(ctx context.Context) []OrgOption {
+	opts := make([]OrgOption, 0, len(access.OrgRoles))
+	for _, r := range access.OrgRoles {
+		opts = append(opts, OrgOption{Value: r, Label: roleName(ctx, r)})
+	}
+	return opts
+}
+
+// inviteTargets are what an invitation into the org may give: a role on
+// it, or a team.
+func inviteTargets(ctx context.Context, teams []orgs.Team) []OrgOption {
+	opts := []OrgOption{}
+	for _, r := range access.OrgRoles {
+		opts = append(opts, OrgOption{Value: "role:" + r, Label: roleName(ctx, r)})
+	}
+	for _, t := range teams {
+		opts = append(opts, OrgOption{Value: "team:" + strconv.FormatInt(t.ID, 10), Label: i18n.T(ctx, "orgs.members.team", "team", t.Name)})
+	}
+	return opts
+}
+
+// invitationTarget describes what an invitation gives.
+func invitationTarget(ctx context.Context, inv orgs.Invitation, teams []orgs.Team) string {
+	if inv.TeamID != nil {
+		for _, t := range teams {
+			if t.ID == *inv.TeamID {
+				return i18n.T(ctx, "orgs.members.team", "team", t.Name)
+			}
+		}
+		return i18n.T(ctx, "orgs.members.a_team")
+	}
+	names := make([]string, 0, len(inv.Roles))
+	for _, r := range inv.Roles {
+		names = append(names, roleName(ctx, r))
+	}
+	if inv.Scope != "" && rbac.Scope(inv.Scope).Kind() != orgs.Kind {
+		return i18n.T(ctx, "orgs.members.on_resource", "roles", strings.Join(names, ", "))
+	}
+	return strings.Join(names, ", ")
+}
+
+// invitedText says who invited the user where, and what it gives.
+func invitedText(ctx context.Context, inv orgs.Invited) string {
+	what := invitationTarget(ctx, inv.Invitation, nil)
+	if inv.Team != "" {
+		what = i18n.T(ctx, "orgs.members.team", "team", inv.Team)
+	}
+	return i18n.T(ctx, "orgs.index.invited", "inviter", inv.Inviter.Name, "org", inv.Org.Name, "what", what)
+}
+
+// userName is a user's name, or their ID if they are gone.
+func userName(users map[string]models.User, id string) string {
+	if u, ok := users[id]; ok {
+		return u.Name
+	}
+	return id
+}

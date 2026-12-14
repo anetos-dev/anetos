@@ -9,7 +9,7 @@ MODULES  ?= $(patsubst %/go.mod,%,$(shell find . -name go.mod -not -path './.git
 EACH      = for m in $(MODULES); do echo "== $$m"; (cd $$m &&
 DONE      = ) || exit 1; done
 
-.PHONY: all check fmt fmt-check vet lint test test-frontend test-kits test-short cover bench bench-check bench-compare vuln spdx docs-check api-docs api-check api-update gen-check tidy release release-rehearsal help
+.PHONY: all check fmt fmt-check vet lint test test-frontend test-kits test-orgs test-short cover bench bench-check bench-compare vuln spdx docs-check api-docs api-check api-update gen-check tidy release release-rehearsal help
 
 all: check ## Run every check CI runs
 
@@ -58,6 +58,10 @@ test-frontend: ## The cli tests that build frontends, and the examples' frontend
 
 test-kits: ## A framework's Inertia stack and SPA built in each CSS kit (KITS_FRAMEWORK=react, vue or svelte; Node.js 22.22 or later; npm)
 	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestFrontendKits$$/^$(KITS_FRAMEWORK)$$' ./cmd/anetos
+
+ORGS_FRAMEWORK ?= react
+test-orgs: ## An Inertia stack's organization pages: make:auth, make:orgs and make:crud --org kinds, built and tested (ORGS_FRAMEWORK=react; Node.js 22.22 or later; npm)
+	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestOrgsFrontend$$/^$(ORGS_FRAMEWORK)$$' ./cmd/anetos
 
 test-short: ## Fast tests, no race detector
 	@$(EACH) $(GO) test -short -count=1 -timeout=5m ./... $(DONE)

@@ -9,9 +9,14 @@ import (
 	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/web"
+[[- if .Inertia]]
+	"anetos.dev/anetos/web/inertia"
+[[- end]]
 
 	"[[.Module]]/app/models"
+[[- if not .Inertia]]
 	"[[.Module]]/views"
+[[- end]]
 )
 
 // Orgs serves the pages outside any org (anetos make:orgs): the user's
@@ -28,7 +33,7 @@ func (Orgs) Index(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	var home views.OrgsHome
+	var home [[.V]]OrgsHome
 	if home.Orgs, err = orgs.Of(c, id); err != nil {
 		return err
 	}
@@ -41,7 +46,11 @@ func (Orgs) Index(c *web.Ctx) error {
 	if home.Deleted, err = orgs.DeletedOrgs(c, id); err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return orgsIndexPage.Render(c, orgsIndexProps(c, home))
+[[- else]]
 	return c.Render(http.StatusOK, views.OrgsPage(home))
+[[- end]]
 }
 
 // Enter is where logging in leads (HomeURL): the last org the user was
@@ -69,7 +78,11 @@ func (Orgs) Enter(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return toOrg(url).Respond(c)
+[[- else]]
 	return c.Redirect(http.StatusSeeOther, url)
+[[- end]]
 }
 
 // NewOrg is the form of a new org: its slug, in its URLs for good, and
@@ -91,7 +104,7 @@ func (Orgs) Create(c *web.Ctx, in NewOrg) (web.Responder, error) {
 		return nil, err
 	}
 	c.Session().Flash("status", i18n.T(c, "orgs.status.created", "org", org.Name))
-	return web.Redirect(url), nil
+	return [[if .Inertia]]toOrg(url)[[else]]web.Redirect(url)[[end]], nil
 }
 
 // Overview is an org's first page: its name, the user's role and the
@@ -101,7 +114,11 @@ func (Orgs) Overview(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+[[- if .Inertia]]
+	return orgOverviewPage.Render(c, orgOverviewProps(c, *org))
+[[- else]]
 	return c.Render(http.StatusOK, views.OrgOverviewPage(*org))
+[[- end]]
 }
 
 // OfferID is a transfer offered to the user, by its ID.
@@ -199,11 +216,24 @@ type Invitations struct {
 }
 
 // LinkPage is the page an invitation's email links to (ORGS_INVITE_URL,
-// /invitations#<token>): its script posts the token, which browsers don't
+// /invitations#<token>): [[if .Inertia]]it[[else]]its script[[end]] posts the token, which browsers don't
 // send in the URL after #, so it stays out of access logs and referrers.
 func (Invitations) LinkPage(c *web.Ctx) error {
+[[- if .Inertia]]
+	return invitationLinkPage.Render(c, InvitationLinkProps{})
+[[- else]]
 	return c.Render(http.StatusOK, views.InvitationLinkPage())
+[[- end]]
 }
+[[- if .Inertia]]
+
+// Reopen answers a reload of the invitation's page, whose URL is its
+// post's (/invitations/open): the token isn't in it, so back to the link's
+// page, which says to open the link from the email again.
+func (Invitations) Reopen(c *web.Ctx) error {
+	return c.Redirect(http.StatusSeeOther, web.MustURL(c, "invitations.link"))
+}
+[[- end]]
 
 // InvitationToken is an invitation's token, from its link.
 type InvitationToken struct {
@@ -215,14 +245,25 @@ type InvitationToken struct {
 func (Invitations) Open(c *web.Ctx, in InvitationToken) (web.Responder, error) {
 	inv, err := orgs.LookupInvitation(c, in.Token)
 	if errors.Is(err, orgs.ErrInvitationInvalid) {
+[[- if .Inertia]]
+		return invitationPage.Responder(InvitationProps{}), nil
+[[- else]]
 		return web.Render(views.InvitationGone()), nil
+[[- end]]
 	}
 	if err != nil {
 		return nil, err
 	}
 	_, err = auth.CurrentID(c)
 	loggedIn := err == nil
+[[- if .Inertia]]
+	inertia.EncryptHistory(c) // the page's props hold the token: not in the browser's history as they are
+[[- end]]
+[[- if .Inertia]]
+	return invitationPage.Responder(invitationProps(c, *inv, in.Token, loggedIn)), nil
+[[- else]]
 	return web.Render(views.InvitationPage(*inv, in.Token, loggedIn)), nil
+[[- end]]
 }
 
 // AcceptLink accepts the invitation of the link: the logged-in user's
@@ -285,5 +326,5 @@ func joinedOrg(c *web.Ctx, org *orgs.Org, err error) (web.Responder, error) {
 		return nil, err
 	}
 	c.Session().Flash("status", i18n.T(c, "orgs.status.joined", "org", org.Name))
-	return web.Redirect(url), nil
+	return [[if .Inertia]]toOrg(url)[[else]]web.Redirect(url)[[end]], nil
 }

@@ -1,0 +1,105 @@
+package handlers
+
+import (
+	"context"
+
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/i18n"
+	"anetos.dev/anetos/orgs"
+	"anetos.dev/anetos/view"
+	"anetos.dev/anetos/web/inertia"
+)
+
+// The types of the org resources' pages (anetos make:crud --org), which
+// make:crud --org writes with the first resource kind: who has a role on
+// a resource, and what its page's people, invitation and token cards
+// (frontend/src/components/ResourceCards) show.
+
+// ResourcePeople are who has a role on a resource, and to whom its page
+// may give one.
+type ResourcePeople struct {
+	Grants  []Grant
+	Choices []PersonChoice
+}
+
+// Grant is a role a member or a team has on a resource. Who is
+// "user:<id>" or "team:<id>", as the forms send it.
+type Grant struct {
+	Who, Name, Role string
+	Team            bool
+}
+
+// PersonChoice is a member or a team a resource's role may be given to.
+type PersonChoice struct {
+	Who, Name string
+	Team      bool
+}
+
+// ResourcePeopleProps are a resource page's cards: who has a role on it,
+// and to those whose roles show a card (CanGive, CanInvite, CanToken), its
+// form's URL, whom a role may be given to and the resource's roles; Token
+// is a token just created, shown once.
+type ResourcePeopleProps struct {
+	Grants    []GrantItem `json:"grants"`
+	Choices   []OrgOption `json:"choices"`
+	Roles     []OrgOption `json:"roles"`
+	CanGive   bool        `json:"canGive"`
+	CanInvite bool        `json:"canInvite"`
+	CanToken  bool        `json:"canToken"`
+	Token     string      `json:"token"`
+	GiveURL   string      `json:"giveUrl"`
+	RemoveURL string      `json:"removeUrl"`
+	InviteURL string      `json:"inviteUrl"`
+	TokenURL  string      `json:"tokenUrl"`
+}
+
+// GrantItem is a role on the resource: who has it ("user:<id>" or
+// "team:<id>", as the forms send it), their name, the role's name, and
+// whether the user may take it away.
+type GrantItem struct {
+	Who       string `json:"who"`
+	Name      string `json:"name"`
+	RoleName  string `json:"roleName"`
+	CanRemove bool   `json:"canRemove"`
+}
+
+// resourcePeopleProps are people's props, on a resource in scope whose
+// roles are roles: manage gives and takes them (a team's, managing the
+// org's teams too), orgs.InviteMembers invites, token creates API tokens
+// limited to it.
+func resourcePeopleProps(ctx context.Context, scope rbac.Scope, people ResourcePeople, manage rbac.Permission, roles []string, token rbac.Permission) ResourcePeopleProps {
+	p := ResourcePeopleProps{Grants: []GrantItem{}, Choices: []OrgOption{}, Roles: []OrgOption{}}
+	org, ok := orgs.Current(ctx)
+	teams := ok && rbac.CanIn(ctx, org.Scope(), orgs.ManageTeams)
+	p.CanGive = rbac.CanIn(ctx, scope, manage)
+	p.CanInvite = rbac.CanIn(ctx, scope, orgs.InviteMembers)
+	p.CanToken = rbac.CanIn(ctx, scope, token)
+	for _, g := range people.Grants {
+		name := g.Name
+		if g.Team {
+			name = i18n.T(ctx, "orgs.members.team", "team", g.Name)
+		}
+		p.Grants = append(p.Grants, GrantItem{Who: g.Who, Name: name, RoleName: roleName(ctx, g.Role), CanRemove: p.CanGive && (!g.Team || teams)})
+	}
+	if p.CanGive {
+		for _, c := range people.Choices {
+			label := c.Name
+			if c.Team {
+				label = i18n.T(ctx, "orgs.members.team", "team", c.Name)
+			}
+			p.Choices = append(p.Choices, OrgOption{Value: c.Who, Label: label})
+		}
+	}
+	if p.CanGive || p.CanInvite {
+		// The narrowest role first: the forms' default.
+		for i := len(roles) - 1; i >= 0; i-- {
+			p.Roles = append(p.Roles, OrgOption{Value: roles[i], Label: roleName(ctx, roles[i])})
+		}
+	}
+	if p.CanToken {
+		if p.Token = view.Flash(ctx, "token"); p.Token != "" {
+			inertia.EncryptHistory(ctx) // not in the browser's history as it is
+		}
+	}
+	return p
+}

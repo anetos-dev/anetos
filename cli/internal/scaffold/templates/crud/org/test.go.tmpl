@@ -78,7 +78,7 @@ func Test[[.Plural]](t *testing.T) {
 [[- if .Required]]
 	actAs(t, app, w.Fay).PostForm(list, url.Values{}).AssertValidationErrors([[.Required]])
 [[- end]]
-	actAs(t, app, w.Fay).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])
+	actAs(t, app, w.Fay).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().[[if .Inertia]]AssertInertia("[[.Plural]]/Show").AssertInertiaProp("notice", "[[.OneW]] created.")[[with .SeeSample]].AssertInertiaProp("item.[[$.TitleF.Name]]", [[.]])[[end]][[else]]AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])[[end]]
 	row := last[[.Model]](t, app, w)
 	path := list + "/" + orgID(row.ID)
 	acme := orgs.As(app.Context(), w.Acme, w.Ada.AuthID())
@@ -87,12 +87,12 @@ func Test[[.Plural]](t *testing.T) {
 	}
 [[- if $o.Open]]
 	// Every member sees it (an open resource); changing it takes a role.
-	actAs(t, app, w.Dan).Get(list).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
-	app.Get(path).AssertOK()
+	actAs(t, app, w.Dan).Get(list).AssertOK().[[if .Inertia]]AssertInertiaProp("page.total", 1).AssertInertiaProp("newUrl", "")[[else]]AssertDontSee("No [[.PluralW]] yet.")[[end]]
+	app.Get(path).AssertOK()[[if .Inertia]].AssertInertiaProp("item.editUrl", "")[[end]]
 	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
 [[- else]]
 	// Dan, a member with no role on it, doesn't see it.
-	actAs(t, app, w.Dan).Get(list).AssertOK().AssertSee("No [[.PluralW]] yet.")
+	actAs(t, app, w.Dan).Get(list).AssertOK().[[if .Inertia]]AssertInertiaProp("page.total", 0).AssertInertiaProp("newUrl", "")[[else]]AssertSee("No [[.PluralW]] yet.")[[end]]
 	app.Get(path).AssertNotFound()
 [[- end]]
 	// Another org's owner finds it nowhere.
@@ -103,8 +103,14 @@ func Test[[.Plural]](t *testing.T) {
 	// viewers.
 	actAs(t, app, w.Fay).PostForm(path+"/people", url.Values{"who": {"user:" + w.Dan.AuthID()}, "role": {access.[[$o.REditor]]}}).AssertRedirect(path)
 	app.PostForm(path+"/people", url.Values{"who": {"team:" + orgID(w.Design.ID)}, "role": {access.[[$o.RViewer]]}}).AssertRedirect(path)
+[[- if .Inertia]]
+	// The grants, each object's keys sorted: who, and their role.
+	orgSees(t, app.Get(path).AssertOK(), true, `"name":"Dan","roleName":"[[$o.TEditor]]"`, `"name":"the Design team","roleName":"[[$o.TViewer]]"`)
+[[- else]]
 	app.Get(path).AssertOK().AssertSee("Dan", "the Design team", "[[$o.TEditor]]")
-	actAs(t, app, w.Dan).Get(path).AssertOK()
+[[- end]]
+	// Dan, an editor: the page offers editing, not deleting.
+	actAs(t, app, w.Dan).Get(path).AssertOK()[[if .Inertia]].AssertInertiaProp("item.editUrl", path+"/edit").AssertInertiaProp("item.deleteUrl", "")[[end]]
 	app.Get(path + "/edit").AssertOK()
 	app.PutForm(path, [[.Helper]]Form()).AssertRedirect(path)
 	app.DeleteForm(path, nil).AssertStatus(http.StatusForbidden)
@@ -136,6 +142,11 @@ func Test[[.Plural]](t *testing.T) {
 		t.Errorf("no invitation to the [[.Words]]: %+v", invs)
 	}
 	app.PostForm(path+"/tokens", url.Values{"name": {"CI"}}).AssertRedirect(path).AssertSessionHas("token")
+[[- if .Inertia]]
+	if p := app.Get(path).AssertOK().InertiaPage(); !p.EncryptHistory { // the page showing the token
+		t.Error("the page showing the new token doesn't encrypt its history")
+	}
+[[- end]]
 
 	// Deleting it takes its roles, tokens and invitations with it.
 	app.DeleteForm(path, nil).AssertRedirect(list)
@@ -224,11 +235,19 @@ func Test[[.Plural]](t *testing.T) {
 [[- end]]
 [[- if $o.Inline]]
 	// Dan, a viewer of the [[$o.Res.Words]], sees them on the [[$o.Parent.Words]]'s page, and changes none.
+[[- if .Inertia]]
+	actAs(t, app, w.Dan).Get("/orgs/acme/[[$o.Parent.Path]]/" + orgID(row.[[$o.ParentLink]])).AssertOK().AssertInertiaProp("[[$o.PropField]].items.0.id", row.ID)
+[[- else]]
 	actAs(t, app, w.Dan).Get("/orgs/acme/[[$o.Parent.Path]]/" + orgID(row.[[$o.ParentLink]])).AssertOK().AssertSee("[[.TitleW]]"[[with .SeeSample]], [[.]][[end]]).AssertDontSee("No [[.PluralW]] yet.")
+[[- end]]
 [[- else]]
 	// Dan, a viewer of the [[$o.Res.Words]], sees them, and changes none.
+[[- if .Inertia]]
+	orgSees(t, actAs(t, app, w.Dan).Get(acme(list)).AssertOK().AssertInertiaProp("newUrl", ""), false, `"total":0`)
+[[- else]]
 	actAs(t, app, w.Dan).Get(acme(list)).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
-	app.Get(acme(own)).AssertOK()
+[[- end]]
+	app.Get(acme(own)).AssertOK()[[if .Inertia]].AssertInertiaProp("item.editUrl", "").AssertInertiaProp("item.deleteUrl", "")[[end]]
 [[- end]]
 	actAs(t, app, w.Dan).Get(acme(own) + "/edit").AssertStatus(http.StatusForbidden)
 	app.PostForm(acme(list), [[.Helper]]OtherForm()).AssertStatus(http.StatusForbidden)
@@ -277,7 +296,7 @@ func Test[[.Plural]]WithoutView(t *testing.T) {
 		app, w, row := new[[.Plural]]World(t)
 		list, own := [[.Helper]]Paths(t, app, w, row)
 [[- if $o.Inline]]
-		actAs(t, app, w.Dan).Get("/orgs/acme/[[$o.Parent.Path]]/" + orgID(row.[[$o.ParentLink]])).AssertOK().AssertDontSee("[[.TitleW]]")
+		actAs(t, app, w.Dan).Get("/orgs/acme/[[$o.Parent.Path]]/" + orgID(row.[[$o.ParentLink]])).AssertOK().[[if .Inertia]]AssertInertiaProp("[[$o.PropField]]", nil)[[else]]AssertDontSee("[[.TitleW]]")[[end]]
 		_, _ = list, own
 [[- else]]
 		actAs(t, app, w.Dan).Get(strings.ReplaceAll(list, "{org}", "acme")).AssertStatus(http.StatusForbidden)
@@ -342,12 +361,16 @@ func Test[[.Plural]](t *testing.T) {
 [[- if .Required]]
 	actAs(t, app, w.Dan).PostForm(list, url.Values{}).AssertValidationErrors([[.Required]])
 [[- end]]
-	actAs(t, app, w.Dan).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])
+	actAs(t, app, w.Dan).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().[[if .Inertia]]AssertInertia("[[.Plural]]/Show").AssertInertiaProp("notice", "[[.OneW]] created.")[[with .SeeSample]].AssertInertiaProp("item.[[$.TitleF.Name]]", [[.]])[[end]][[else]]AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])[[end]]
 	row := last[[.Model]](t, app, w)
 	path := list + "/" + orgID(row.ID)
 	// Eve, on a team with no role on the org, sees it and changes nothing.
+[[- if .Inertia]]
+	orgSees(t, actAs(t, app, w.Eve).Get(list).AssertOK().AssertInertiaProp("newUrl", ""), false, `"total":0`)
+[[- else]]
 	actAs(t, app, w.Eve).Get(list).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
-	app.Get(path).AssertOK()
+[[- end]]
+	app.Get(path).AssertOK()[[if .Inertia]].AssertInertiaProp("item.editUrl", "").AssertInertiaProp("item.deleteUrl", "")[[end]]
 	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
 	app.DeleteForm(path, nil).AssertStatus(http.StatusForbidden)
 	actAs(t, app, w.Carl).Get(path).AssertNotFound()

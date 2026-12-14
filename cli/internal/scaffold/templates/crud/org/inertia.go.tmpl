@@ -1,0 +1,255 @@
+package handlers
+[[- $o := .Org]]
+
+import (
+	"context"
+	"time"
+[[if .HasDate]]
+	"anetos.dev/anetos"
+[[- end]]
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+[[- if not $o.Child]]
+	"anetos.dev/anetos/orgs"
+[[- end]]
+	"anetos.dev/anetos/web"
+
+	"[[.Module]]/app/access"
+	"[[.Module]]/app/models"
+)
+
+// The [[.PluralW]] pages (frontend/src/pages/[[.Plural]], anetos make:crud --org: yours to
+// change), and their props: what each shows, with the URLs of the links
+// and buttons the user's roles allow ("" for those they don't). Their text
+// is in locales/en/[[.Key]].yaml.
+var (
+[[- if not $o.Inline]]
+	[[.Helper]]IndexPage = page[[print "["]][[.Plural]]IndexProps]("[[.Plural]]/Index")
+	[[.Helper]]ShowPage  = page[[print "["]][[.Model]]Props]("[[.Plural]]/Show")
+[[- end]]
+	[[.Helper]]FormPage  = page[[print "["]][[.Model]]FormProps]("[[.Plural]]/Form")
+)
+[[- if $o.Child]]
+
+// [[$o.Parents]] are the [[if $o.Full]]chain of [[.AWords]]'s URL, from its [[$o.Res.Words]][[else]][[$o.Parent.Words]] of [[.AWords]][[end]], which its pages
+// link to.
+type [[$o.Parents]] struct {
+[[- range $o.Chain]]
+	[[.Model]] models.[[.Model]]
+[[- end]]
+}
+[[- end]]
+
+// [[.Model]]Item is [[.AWords]] as the pages get it: the fields chosen here, so
+// a new column of the [[.Table]] table never shows by accident, and its
+// links.
+type [[.Model]]Item struct {
+	ID int64 `json:"id"`
+[[- range .Fields]]
+	[[.Go]] [[.ResponseType]] `json:"[[.Name]]"`
+[[- end]]
+	CreatedAt time.Time `json:"created_at"`
+[[- if not $o.Inline]]
+	URL       string    `json:"url"`
+[[- end]]
+	EditURL   string    `json:"editUrl"`
+	DeleteURL string    `json:"deleteUrl"`
+}
+
+// [[.Helper]]Item is row as the pages get it, with the links the user's roles
+// allow.
+func [[.Helper]]Item(ctx context.Context, [[if $o.Full]]p [[$o.Parents]], [[end]]row models.[[.Model]]) [[.Model]]Item {
+	item := [[.Model]]Item{
+		ID: row.ID,
+[[- range .Fields]][[if not .OptionalDate]]
+		[[.Go]]: row.[[.Go]],
+[[- end]][[end]]
+		CreatedAt: row.CreatedAt,
+[[- if not $o.Inline]]
+		URL:       web.MustURL(ctx, "[[.Path]].show", [[$o.OwnPre]]row.ID),
+[[- end]]
+	}
+[[- range .Fields]][[if .OptionalDate]]
+	if !row.[[.Go]].IsZero() {
+		item.[[.Go]] = &row.[[.Go]] // null when empty
+	}
+[[- end]][[end]]
+[[- if $o.Shared]]
+	if canManage[[.Plural]](ctx) {
+		item.EditURL = web.MustURL(ctx, "[[.Path]].edit", row.ID)
+		item.DeleteURL = web.MustURL(ctx, "[[.Path]].delete", row.ID)
+	}
+[[- else]]
+	if rbac.CanIn(ctx, row.Scope(), access.[[$o.PEdit]]) {
+		item.EditURL = web.MustURL(ctx, "[[.Path]].edit", [[$o.OwnPre]]row.ID)
+	}
+	if rbac.CanIn(ctx, row.Scope(), access.[[$o.PDelete]]) {
+		item.DeleteURL = web.MustURL(ctx, "[[.Path]].delete", [[$o.OwnPre]]row.ID)
+	}
+[[- end]]
+	return item
+}
+[[- if $o.Shared]]
+
+// canManage[[.Plural]] reports whether the user may create, change and
+// delete the org's [[.PluralW]].
+func canManage[[.Plural]](ctx context.Context) bool {
+	org, ok := orgs.Current(ctx)
+	return ok && rbac.CanIn(ctx, org.Scope(), access.[[$o.PManage]])
+}
+[[- end]]
+[[- if not $o.Inline]]
+
+// [[.Plural]]IndexProps are the list's: a page of [[.PluralW]] (data, with
+// current_page, last_page and total), and the URL of the form of a new
+// one[[if $o.Child]] and of the [[$o.Parent.Words]]'s page[[end]].
+type [[.Plural]]IndexProps struct {
+	Page   db.Page[[print "["]][[.Model]]Item] `json:"page"`
+	NewURL string                 `json:"newUrl"`
+[[- if $o.Child]]
+	BackURL string `json:"backUrl"`
+[[- end]]
+}
+
+// [[.Helper]]IndexProps are page's props.
+func [[.Helper]]IndexProps(ctx context.Context, [[if $o.Child]]p [[$o.Parents]], [[end]]page db.Page[models.[[.Model]]]) [[.Plural]]IndexProps {
+	props := [[.Plural]]IndexProps{Page: db.MapPage(page, func(row models.[[.Model]]) [[.Model]]Item { return [[.Helper]]Item(ctx, [[if $o.Full]]p, [[end]]row) })}
+[[- if $o.Shared]]
+	if canManage[[.Plural]](ctx) {
+		props.NewURL = web.MustURL(ctx, "[[.Path]].new")
+	}
+[[- else if $o.Child]]
+	if rbac.CanIn(ctx, p.[[$o.Parent.Model]].Scope(), access.[[$o.PCreate]]) {
+		props.NewURL = web.MustURL(ctx, "[[.Path]].new", [[$o.ListArgs]])
+	}
+	props.BackURL = web.MustURL(ctx, "[[$o.Parent.Path]].show", [[$o.ParentArgs]])
+[[- else]]
+	if org, ok := orgs.Current(ctx); ok && rbac.CanIn(ctx, org.Scope(), access.[[$o.PCreate]]) {
+		props.NewURL = web.MustURL(ctx, "[[.Path]].new")
+	}
+[[- end]]
+	return props
+}
+
+// [[.Model]]Props are [[.AWords]]'s page's: the [[.Words]][[if $o.Resource]], who has a role on it and
+// what the user may do there[[end]], the list's URL[[if not $o.Shared]], and its children's links
+// and lists (make:crud --parent adds them)[[end]].
+type [[.Model]]Props struct {
+	Item    [[.Model]]Item `json:"item"`
+	BackURL string `json:"backUrl"`
+[[- if $o.Resource]]
+	People  ResourcePeopleProps `json:"people"`
+[[- end]]
+[[- if not $o.Shared]]
+	[[$o.PropsMarker]]
+[[- end]]
+}
+
+// [[.Helper]]Props are row's page's props[[if $o.Resource]], with who has a role on it (people)[[end]].
+func [[.Helper]]Props(ctx context.Context, [[if $o.Child]]p [[$o.Parents]], [[end]]row models.[[.Model]][[if $o.Resource]], people ResourcePeople[[end]]) [[.Model]]Props {
+	props := [[.Model]]Props{Item: [[.Helper]]Item(ctx, [[if $o.Full]]p, [[end]]row)}
+[[- if $o.Child]]
+	props.BackURL = web.MustURL(ctx, "[[.Path]].index", [[$o.ListArgs]])
+[[- else]]
+	props.BackURL = web.MustURL(ctx, "[[.Path]].index")
+[[- end]]
+[[- if $o.Resource]]
+	props.People = resourcePeopleProps(ctx, row.Scope(), people, access.[[$o.PPeople]], access.[[$o.Roles]], access.[[$o.PEdit]])
+	if props.People.CanGive {
+		props.People.GiveURL = web.MustURL(ctx, "[[.Path]].people.give", row.ID)
+		props.People.RemoveURL = web.MustURL(ctx, "[[.Path]].people.remove", row.ID)
+	}
+	if props.People.CanInvite {
+		props.People.InviteURL = web.MustURL(ctx, "[[.Path]].invite", row.ID)
+	}
+	if props.People.CanToken {
+		props.People.TokenURL = web.MustURL(ctx, "[[.Path]].tokens.create", row.ID)
+	}
+[[- end]]
+	return props
+}
+[[- end]]
+
+// [[.Model]]FormProps are the form's: the [[.Words]] being edited, null for a new
+// one, where the form posts (Action, with Method) and what cancelling goes
+// back to.
+type [[.Model]]FormProps struct {
+	Item      *[[.Model]]Item `json:"item"`
+	Action    string     `json:"action"`
+	Method    string     `json:"method"`
+	CancelURL string     `json:"cancelUrl"`
+}
+
+// [[.Helper]]FormProps are the form's props: row is the [[.Words]] being edited, or a
+// new one (ID 0).
+func [[.Helper]]FormProps(ctx context.Context, [[if $o.Child]]p [[$o.Parents]], [[end]]row models.[[.Model]]) [[.Model]]FormProps {
+	if row.ID == 0 {
+		return [[.Model]]FormProps{
+[[- if $o.Child]]
+			Action:    web.MustURL(ctx, "[[.Path]].create", [[$o.ListArgs]]),
+			Method:    "post",
+[[- if $o.Inline]]
+			CancelURL: web.MustURL(ctx, "[[$o.Parent.Path]].show", [[$o.ParentArgs]]),
+[[- else]]
+			CancelURL: web.MustURL(ctx, "[[.Path]].index", [[$o.ListArgs]]),
+[[- end]]
+[[- else]]
+			Action:    web.MustURL(ctx, "[[.Path]].create"),
+			Method:    "post",
+			CancelURL: web.MustURL(ctx, "[[.Path]].index"),
+[[- end]]
+		}
+	}
+	item := [[.Helper]]Item(ctx, [[if $o.Full]]p, [[end]]row)
+	props := [[.Model]]FormProps{Item: &item, Action: web.MustURL(ctx, "[[.Path]].update", [[$o.OwnPre]]row.ID), Method: "put"}
+[[- if $o.Inline]]
+	props.CancelURL = web.MustURL(ctx, "[[$o.Parent.Path]].show", [[$o.ParentArgs]])
+[[- else]]
+	props.CancelURL = item.URL
+[[- end]]
+	return props
+}
+[[- if $o.Child]]
+
+// [[.Plural]]Section is the [[$o.Parent.Words]]'s page's part of its [[.PluralW]] (its
+// props' [[$o.PropField]], null for a user who may not view them): [[if $o.Inline]]the list (the
+// first 100, oldest first), and where the form to add one posts ("" for
+// those whose roles don't allow).[[else]]the link to their list.[[end]]
+type [[.Plural]]Section struct {
+[[- if $o.Inline]]
+	Items     [][[.Model]]Item `json:"items"`
+	CreateURL string       `json:"createUrl"`
+[[- else]]
+	URL string `json:"url"`
+[[- end]]
+}
+
+// [[$o.Parent.Model]][[.Plural]] is the [[$o.Parent.Words]]'s [[.PluralW]] section, which its page's handler
+// loads (make:crud --parent=[[$o.Parent.Model]] added the call): nil for a user who may not
+// view them.
+func [[$o.Parent.Model]][[.Plural]](ctx context.Context, parent models.[[$o.Parent.Model]]) (*[[.Plural]]Section, error) {
+	if !rbac.CanIn(ctx, parent.Scope(), access.[[$o.PView]]) {
+		return nil, nil
+	}
+[[- if $o.Inline]]
+	rows, err := db.Query[models.[[.Model]]](ctx).Where(models.[[.Model]]Cols.[[$o.ParentLink]].Eq(parent.ID)).
+		OrderBy(models.[[.Model]]Cols.ID.Asc()).Limit(100).Get()
+	if err != nil {
+		return nil, err
+	}
+	s := &[[.Plural]]Section{Items: make([][[.Model]]Item, 0, len(rows))}
+	for _, row := range rows {
+		s.Items = append(s.Items, [[.Helper]]Item(ctx, row))
+	}
+	if rbac.CanIn(ctx, parent.Scope(), access.[[$o.PCreate]]) {
+		s.CreateURL = web.MustURL(ctx, "[[.Path]].create", parent.ID)
+	}
+	return s, nil
+[[- else]]
+[[- range $o.InertiaUpLines]]
+	[[.]]
+[[- end]]
+	return &[[.Plural]]Section{URL: web.MustURL(ctx, "[[.Path]].index", [[$o.UpArgs]])}, nil
+[[- end]]
+}
+[[- end]]
