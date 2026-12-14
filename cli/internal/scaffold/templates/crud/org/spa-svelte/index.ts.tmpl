@@ -1,0 +1,16 @@
+[[- $o := .Org -]]
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// A page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]): the
+// URL's ?page= goes to the API's list, which says what the user may do
+// (can).
+export const load: PageLoad = async ({ params, parent, url }) => {
+  await parent() // after the org's
+  try {
+    return { page: await api.[[.Client]].index({ org: params.org[[$o.SPAListArgs]], page: Number(url.searchParams.get('page')) || 1 }) }
+  } catch (err) {
+    failed(err)
+  }
+}

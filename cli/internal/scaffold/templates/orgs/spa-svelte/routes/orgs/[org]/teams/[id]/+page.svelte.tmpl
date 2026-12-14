@@ -1,0 +1,105 @@
+<script lang="ts">
+  // A team's members, with the forms to add and remove them, rename the
+  // team and delete it (anetos make:orgs), from +page.ts.
+  import { refreshAll } from '$app/navigation'
+  import { api } from '#lib/api.js'
+  import SendForm from '#lib/components/Form.svelte'
+  import { Actions, ActionsCell, Button, Card, Empty, Field, Flash, Input, PageHeader, Select, Table, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { orgPath, useAction } from '#lib/orgs.svelte.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  const notice = useNotice()
+  const action = useAction()
+  let added = $state(0) // the add form's key: it starts again after a change of the team's members
+  const onTeam = $derived(data.team.members ?? [])
+  const name = (user: string) => data.members.find((m) => m.user_id === user)?.name ?? user
+  const candidates = $derived(data.members.filter((m) => !onTeam.includes(m.user_id)).map((m) => ({ value: m.user_id, label: m.name })))
+
+  const remove = (user: string) =>
+    action.run(async () => {
+      await api.teams.members.remove({ org: data.org.slug, id: data.team.id, user })
+      await refreshAll()
+      added++
+    })
+
+  const destroy = () =>
+    action.run(async () => {
+      await api.teams.delete({ org: data.org.slug, id: data.team.id })
+      await notice.show(t('teams.deleted'), orgPath(data.org, '/teams'))
+    })
+
+  async function add(v: FormData) {
+    await api.teams.members.add({ org: data.org.slug, id: data.team.id, user: text(v, 'user') })
+    await refreshAll()
+    added++
+  }
+
+  async function rename(v: FormData) {
+    await api.teams.update({ org: data.org.slug, id: data.team.id, name: text(v, 'name') })
+    await refreshAll()
+    void notice.show(t('orgs.status.renamed'))
+  }
+</script>
+
+<Title text={data.team.name} />
+<PageHeader title={data.team.name} lead={t('teams.lead')}>
+  {#if data.org.can.manage_teams}
+    <Button type="button" variant="danger" disabled={action.busy} onclick={destroy}>{t('teams.delete')}</Button>
+  {/if}
+</PageHeader>
+{#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+{#if onTeam.length === 0}
+  <Empty text={t('teams.no_members')} />
+{:else}
+  <Table>
+    <tbody>
+      {#each onTeam as user (user)}
+        <tr>
+          <td>{name(user)}</td>
+          <ActionsCell>
+            {#if data.org.can.manage_teams}
+              <Button type="button" variant="danger" small disabled={action.busy} onclick={() => remove(user)}>{t('teams.remove')}</Button>
+            {/if}
+          </ActionsCell>
+        </tr>
+      {/each}
+    </tbody>
+  </Table>
+{/if}
+{#if data.org.can.manage_teams}
+  <Card title={t('teams.add')}>
+    <!-- A new form after each change of the members (key): the next one to add. -->
+    {#key added}
+      <SendForm send={add}>
+        {#snippet children({ errors, processing })}
+          <Field name="user" label={t('teams.fields.member')} error={errors.user}>
+            <Select options={candidates} />
+          </Field>
+          <Actions>
+            <Button disabled={processing || candidates.length === 0}>{t('teams.add')}</Button>
+          </Actions>
+        {/snippet}
+      </SendForm>
+    {/key}
+  </Card>
+  <Card title={t('teams.rename')}>
+    <SendForm send={rename}>
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+          <Input defaultValue={data.team.name} />
+        </Field>
+        <Actions>
+          <Button variant="secondary" disabled={processing}>{t('teams.save')}</Button>
+        </Actions>
+      {/snippet}
+    </SendForm>
+  </Card>
+{/if}
+<p>
+  <a href={orgPath(data.org, '/teams')}>{t('teams.back')}</a>
+</p>

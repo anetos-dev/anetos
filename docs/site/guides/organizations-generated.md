@@ -19,9 +19,8 @@ organizations](add-organizations.md) builds the same by hand.
 
 - A project of any stack (`anetos new`, `anetos new --stack=api`,
   `--stack=react`, `--stack=vue`, `--stack=svelte`; since v0.9). An API
-  project's React or Vue single-page app (`--frontend=react` or
-  `vue`) gets the pages too; its Svelte app doesn't yet: `make:orgs`
-  writes its endpoints.
+  project's single-page app in React, Vue or Svelte (`--frontend=react`,
+  `vue` or `svelte`) gets the pages too.
 - Accounts: run `go tool anetos make:auth` first. Users need a verified
   email address to create orgs and invite.
 
@@ -84,7 +83,17 @@ parts) and `components/OrgLayout.vue` (the route of an org's pages),
 updates `frontend/src/router.ts` (the org's pages as the children of
 `orgs/:org`, with `meta: { user: true }`), `frontend/src/Layout.vue`
 and `frontend/src/auth.ts` (`guardRoutes` and `loggedIn` send a user who
-logs in to `/orgs`). Its
+logs in to `/orgs`). With the Svelte SPA, the pages are SvelteKit's
+folders: `routes/(user)/orgs` (the user's orgs and, under `[org]`, an
+org's pages, whose `+layout.ts` loads the org: each page's data has it,
+and the header reads it from `page.data`), `routes/invitations`, and in
+`lib`, `orgs.svelte.ts` (the shared parts), `components/MainNav.svelte`,
+`ProofFields.svelte` and `InlineProof.svelte`; a page loads its data in
+its `+page.ts`, and again after a change (`refreshAll`). It updates
+`frontend/src/routes/+layout.svelte` and `frontend/src/lib/auth.svelte.ts`
+(`guestOnly` and `loggedIn` send a user who logs in to `/orgs`;
+`returnAfterLogin` brings a visitor back to the invitation after logging
+in). Its
 `locales/en/orgs.yaml` is the pages' text, the API's with it. The
 pages take an org from the path only, `/orgs/<slug>/…`: keep
 `ORGS_STRATEGY=path`, the default, with them (`subdomain` would need

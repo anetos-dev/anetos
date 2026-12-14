@@ -1,0 +1,101 @@
+[[- $o := .Org -]]
+<script lang="ts">
+  // [[.AWords]][[if $o.Resource]], who has a role on it,[[end]] and the buttons and forms the user's
+  // roles allow (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]), from +page.ts: yours to
+  // change.
+[[- if $o.Full]]
+  import { page as current } from '$app/state'
+[[- end]]
+  import { api } from '#lib/api.js'
+[[- if $o.Resource]]
+  import ResourceCards from '#lib/components/ResourceCards.svelte'
+[[- end]]
+  import { [[if .HasBool]]Badge, [[end]]Button, Card, Cluster, Detail, Details, Flash, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader, Title } from '#lib/components/ui/index.js'
+  import { useFormat, useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { orgPath, useAction } from '#lib/orgs.svelte.js'
+  [[- if $o.Resource]]
+  import type { Api[[.Plural]]PeopleGiveInput } from '#lib/types/api.js'
+[[- end]]
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  const f = useFormat()
+  const notice = useNotice()
+  const action = useAction()
+[[- if $o.Full]]
+  // The URL's params: the ids of its [[$o.Parent.Words]] and its ancestors, for the paths.
+  const params = $derived(current.params)
+[[- end]]
+  const path = (p = '') => orgPath(data.org, p)
+  const item = $derived(data.item)
+[[- if .TitleF]]
+  const title = $derived(item.[[.TitleF.Name]])
+[[- else]]
+  const title = $derived(t('[[.Key]].one', { id: item.id }))
+[[- end]]
+  // back is the page of the list[[if and $o.Child (not $o.Full)]] (of the item's [[$o.Parent.Words]])[[end]].
+  const back = $derived([[$o.SPABackURL]])
+[[- if $o.Resource]]
+
+  type Role = Api[[.Plural]]PeopleGiveInput['role']
+  const resource = {
+    give: (who: string, role: string) => api.[[.Client]].peopleGive({ org: data.org.slug, id: item.id, who, role: role as Role }),
+    remove: (who: string) => api.[[.Client]].peopleRemove({ org: data.org.slug, id: item.id, who }),
+    invite: (email: string, role: string) => api.[[.Client]].invite({ org: data.org.slug, id: item.id, email, role: role as Role }),
+    token: (name: string, password: string, code: string) => api.[[.Client]].tokens.create({ org: data.org.slug, id: item.id, name, password, code }),
+  }
+[[- end]]
+
+  const destroy = () =>
+    action.run(async () => {
+      const to = back
+      await api.[[.Client]].delete({ org: data.org.slug[[$o.SPAOwnArgs]], id: item.id })
+      await notice.show(t('[[.Key]].deleted'), to)
+    })
+</script>
+
+<Title text={title} />
+<PageHeader {title}>
+  <Cluster>
+    {#if item.can.update}
+      <LinkButton href={[[$o.SPAOwnPre]]item.id) + '/edit'} variant="secondary">{t('[[.Key]].edit')}</LinkButton>
+    {/if}
+    {#if item.can.delete}
+      <Button type="button" variant="danger" disabled={action.busy} onclick={destroy}>{t('[[.Key]].delete')}</Button>
+    {/if}
+  </Cluster>
+</PageHeader>
+{#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+<Card>
+  <Details>
+[[- range .Fields]]
+    <Detail term={t('[[$.Key]].fields.[[.Name]]')}>
+[[- if eq .Kind "text"]]
+      <Multiline text={item.[[.Name]]} />
+[[- else if eq .Kind "email"]]
+      <a href={'mailto:' + item.[[.Name]]}>{item.[[.Name]]}</a>
+[[- else if eq .Kind "bool"]]
+      {#if item.[[.Name]]}<Badge tone="success">{t('[[$.Key]].answer_yes')}</Badge>{:else}<Badge>{t('[[$.Key]].answer_no')}</Badge>{/if}
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+      {f.number(item.[[.Name]])}
+[[- else if eq .Kind "date"]]
+      {item.[[.Name]] && f.date(item.[[.Name]])}
+[[- else]]
+      {item.[[.Name]]}
+[[- end]]
+    </Detail>
+[[- end]]
+    <Detail term={t('[[.Key]].created_at')}>{f.dateTime(item.created_at)}</Detail>
+  </Details>
+</Card>
+[[- if not $o.Shared]]
+[[$o.Marker]]
+[[- end]]
+[[- if $o.Resource]]
+<ResourceCards people={data.people} {resource} />
+[[- end]]
+<p>
+  <a href={back}>{t('[[.Key]].back')}</a>
+</p>

@@ -1,0 +1,19 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// The org's members and teams, and its pending invitations to those who
+// may invite (anetos make:orgs).
+export const load: PageLoad = async ({ params, parent }) => {
+  const { org } = await parent()
+  try {
+    const [members, teams, invitations] = await Promise.all([
+      api.members.index({ org: params.org }),
+      api.teams.index({ org: params.org }),
+      org.can.invite ? api.invitations.index({ org: params.org }) : Promise.resolve([]),
+    ])
+    return { members, teams, invitations }
+  } catch (err) {
+    failed(err)
+  }
+}

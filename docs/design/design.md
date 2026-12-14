@@ -3873,8 +3873,8 @@ Samiul's choices unless marked):
   pages' text, a superset of the API's); it adds their routes before
   `NotFound`'s (`orgs`, `invitations`, and `orgs/:org` with the org's
   pages as children), `<MainNav />` in place of the layout's home link
-  and `GuestOnly`'s landing on `/orgs` (`spaOrgs` in the kit, nil for
-  Vue and Svelte until GEN3b and GEN3c) (D538).
+  and `GuestOnly`'s landing on `/orgs` (`spaOrgs` in the kit; Vue's
+  came with GEN3b, Svelte's with GEN3c) (D538).
 - A kind's SPA pages are at its endpoints' paths without `/api/v1`
   (`/orgs/acme/projects/7/tasks`, `/orgs/acme/tasks/12`), their routes
   children of `orgs/:org`, before its `members` route; the org's home is
@@ -3934,6 +3934,40 @@ Samiul's choices unless marked):
   has `spa-vue` (CI's `orgs, vue` job builds it). The browser check
   found removing oneself reading the org `forgetOrgs` had dropped
   (fixed in the page and in `OrgLayout`) (D542).
+- GEN3c (built 2026-12-15): the Svelte SPA's org pages, as SvelteKit
+  folders under `frontend/src/routes/(user)/orgs/` (the `(user)` group's
+  layout checks the login) and `routes/invitations/`
+  (`templates/orgs/spa-svelte/`, `templates/crud/org/spa-svelte/`;
+  `svelteOrgs` in the kit). The org of the URL is the `[org]` folder's
+  `+layout.ts` load: its data reaches every org page (`data.org`) and
+  the header (`page.data.org`, read by `MainNav.svelte`), loads again
+  for another slug, and an org the user isn't in is the 404 page; no
+  module keeps orgs, so there is nothing to forget after leaving one or
+  logging out. Each page loads its data in its `+page.ts` (after
+  `parent()`, so after the login check and the org) and loads it again
+  after a change with `refreshAll`, which reruns the org's load too; a
+  form that must start empty after a change is in a `{#key}` block on
+  the data (D543). A kind's list is in the folder of its list's path,
+  its items' pages in that of its own path plus `[id]` (a shallow
+  child's differ: `projects/[project]/tasks/`, `tasks/[id]/`); its form,
+  shared by `new/` and `[id]/edit/`, is
+  `lib/components/<Models>Form.svelte`, beside a child's section and
+  `ResourceCards.svelte`. The kit's `kindFiles` and `showPage` take a
+  `spaKind` (the plural and both paths), so a child's section finds its
+  parent's item page, under the parent's chain when that is a full child
+  (D544). The invitation's page links a visitor to logging in and
+  registering after `returnAfterLogin('/invitations')`, which `make:orgs`
+  adds to `auth.svelte.ts` with the landing on `/orgs`: the page a
+  visitor returns to is that module's own (D545). The pages use
+  `refreshAll`, as SvelteKit 3 deprecates `invalidateAll`, which
+  `make:auth`'s pages and `i18n.svelte.ts` still call (D546).
+  `TestMakeCrudOrg`'s SPA table has `spa-svelte` (no route table: the
+  folders and the sections are checked), `TestAddSPAOrgsSvelte` the
+  edits and what is printed when they can't be made; `orgsFrontends`
+  has `spa-svelte` (CI's `orgs, svelte` job builds it). The browser
+  check found nothing to fix; Playwright's `page.url` doesn't follow
+  SvelteKit's history changes, so the walkthrough reads
+  `location.href`.
 
 ---
 
@@ -5048,6 +5082,10 @@ unless new information arrives), **Open**, **Superseded**.
 | D540 | Every child's SPA section is a link to its list (D536 changed: the API has no inline children) | Accepted | Nothing for the parent's page to load |
 | D541 | The API gives a change's recipient's name; the invitation token survives logging in; types written once | Accepted | Found in building and in the browser |
 | D542 | GEN3b: the Vue SPA's org pages, `OrgLayout.vue` remounting each page by its path | Accepted | GEN3a's pages in Vue's terms; a page loads its data once |
+| D543 | GEN3c: the Svelte SPA's org pages as SvelteKit folders; the org from the `[org]` folder's layout load (pages' data, `page.data` in the header), each page's data from its `+page.ts`, `refreshAll` after a change | Accepted | SvelteKit's own way to load and share a route's data: no store to keep in step, nothing to forget after leaving an org or logging out, and an unknown org is the 404 page through `failed` |
+| D544 | A kind's Svelte pages in the folders of its list's and own paths; its form, a child's section and `ResourceCards` in `lib/components`; the kit's `kindFiles` and `showPage` take a `spaKind` | Accepted | A shallow child's list and items live in different folders, so the form shared by `new/` and `[id]/edit/` can't sit beside both; a child's section must find its parent's item page from the paths |
+| D545 | `make:orgs` adds `returnAfterLogin(to)` to the Svelte SPA's `auth.svelte.ts`, with the landing on `/orgs`; the invitation's page calls it before its links to logging in and registering | Accepted | The React and Vue SPAs pass the page to return to in the router's state; SvelteKit's return path is `auth.svelte.ts`' own variable, which only that module can set |
+| D546 | The Svelte SPA's org pages call `refreshAll`, not `invalidateAll` | Accepted | SvelteKit 3 deprecates `invalidateAll` (it also resets `page.state`); `make:auth`'s pages and `i18n.svelte.ts` still call it, to change later |
 
 ---
 
@@ -5212,3 +5250,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-14 | GEN3 (the SPAs' organizations) designed: D530–D537 |
 | 2026-12-14 | GEN3a (the React SPA's organizations) built: D538–D541 |
 | 2026-12-15 | GEN3b (the Vue SPA's organizations) built: D542 |
+| 2026-12-15 | GEN3c (the Svelte SPA's organizations) built: D543–D546 |

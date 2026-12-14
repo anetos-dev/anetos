@@ -112,6 +112,9 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		what := "the org pages' routes"
 		if f != scaffold.SPARoutes(res.SPA) {
 			what = "a user who logs in lands on their orgs"
+			if !scaffold.SPATable(res.SPA) {
+				what += "; returnAfterLogin, for the invitation's page"
+			}
 		}
 		fmt.Fprintf(stdout, "updated %s: %s\n", f, what)
 	}
@@ -149,7 +152,7 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	switch {
 	case res.SPAPages:
 		fmt.Fprint(stdout, `
-The SPA's org pages are in frontend/src (pages/Orgs, pages/Org, `+scaffold.SPAOrgsModule(res.SPA)+`),
+The SPA's org pages are in frontend/src (`+scaffold.SPAOrgsPages(res.SPA)+`),
 at /orgs/<slug>/…: they take ORGS_STRATEGY=path only, the default.
 `)
 	case res.SPA != "":

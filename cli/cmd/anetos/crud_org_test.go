@@ -172,10 +172,11 @@ func TestMakeCrudOrg(t *testing.T) {
 	// route table, the nav and the parents' pages linking to their
 	// children; a full child of the resource, one whose row names the
 	// two ids above its parent, and the route table and the nav with
-	// CRLF line ends.
+	// CRLF line ends. SvelteKit's pages are folders: no route table.
+	const svelteOrg = "frontend/src/routes/(user)/orgs/[org]/"
 	for _, spa := range []struct {
 		name       string
-		table, nav string            // the route table, MainNav
+		table, nav string            // the route table ("" for none), MainNav
 		files      map[string]string // after the kinds of orgKinds
 		more       map[string]string // after Milestone, Item, Step and Label
 		first      string            // a kind's route, before the members'
@@ -216,6 +217,25 @@ func TestMakeCrudOrg(t *testing.T) {
 			"frontend/src/auth.ts":                 ": '/orgs')",
 			"frontend/src/components/MainNav.vue":  `<NavLink :to="home + '/labels'" :label="t('labels.title')" />` + "\r\n",
 		}, "component: CardsIndex", `<NavLink to="/posts" :label="t('posts.title')" />`},
+		{"spa-svelte", "", "frontend/src/lib/components/MainNav.svelte", map[string]string{
+			"frontend/src/routes/+layout.svelte": "<MainNav />",
+			"frontend/src/lib/auth.svelte.ts":    "export function returnAfterLogin(",
+			svelteOrg + "projects/[project]/tasks/[task]/subtasks/[subtask]/comments/[comment]/replies/[id]/+page.svelte": "api.replies.delete({ org: data.org.slug, project: Number(params.project), task: Number(params.task), subtask: Number(params.subtask), comment: Number(params.comment), id: item.id })",
+			"frontend/src/lib/components/MainNav.svelte":                                                                  "<NavLink to={home + '/projects'} label={t('projects.title')} />",
+			svelteOrg + "projects/[id]/+page.svelte":                                                                      "<NotesSection to={path('/projects/' + item.id + '/notes')} />",
+			svelteOrg + "tasks/[id]/+page.svelte":                                                                         "<SubtasksSection to={path('/projects/' + item.project_id + '/tasks/' + item.id + '/subtasks')} />",
+			svelteOrg + "projects/[project]/tasks/[task]/subtasks/[subtask]/comments/[id]/+page.svelte":                   "<RepliesSection to={path('/projects/' + params.project + '/tasks/' + params.task + '/subtasks/' + params.subtask + '/comments/' + item.id + '/replies')} />",
+			svelteOrg + "cards/[id]/+page.svelte":                                                                         "const back = $derived(path('/boards/' + item.board_id + '/cards'))",
+			svelteOrg + "projects/[project]/tasks/+page.ts":                                                               "api.tasks.index({ org: params.org, project: Number(params.project), page: Number(url.searchParams.get('page')) || 1 })",
+			"frontend/src/lib/components/ProjectsForm.svelte":                                                             "api.projects.create({ org: org.slug, ...input(v) })",
+			"frontend/src/lib/components/ResourceCards.svelte":                                                            "resource.token(",
+		}, map[string]string{
+			svelteOrg + "projects/[id]/+page.svelte":     "<MilestonesSection to={path('/projects/' + item.id + '/milestones')} />",
+			svelteOrg + "items/[id]/+page.svelte":        "<StepsSection to={path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')} />",
+			svelteOrg + "labels/+page.ts":                "api.labels.index({ org: params.org, page:",
+			"frontend/src/lib/auth.svelte.ts":            "returnTo ?? '/orgs'",
+			"frontend/src/lib/components/MainNav.svelte": "<NavLink to={home + '/labels'} label={t('labels.title')} />\r\n",
+		}, "", `<NavLink to="/posts" label={t('posts.title')} />`},
 	} {
 		t.Run(spa.name, func(t *testing.T) {
 			dir := orgCrudProject(t, spa.name, "")
@@ -233,11 +253,15 @@ func TestMakeCrudOrg(t *testing.T) {
 					t.Errorf("%s lacks %q", file, want)
 				}
 			}
-			routes := read(t, filepath.Join(dir, spa.table))
-			if strings.Index(routes, spa.first) > strings.Index(routes, "path: 'members'") {
-				t.Error("the kinds' routes aren't among the org's, before the members'")
+			crlf := []string{spa.nav}
+			if spa.table != "" {
+				routes := read(t, filepath.Join(dir, spa.table))
+				if strings.Index(routes, spa.first) > strings.Index(routes, "path: 'members'") {
+					t.Error("the kinds' routes aren't among the org's, before the members'")
+				}
+				crlf = append(crlf, spa.table)
 			}
-			for _, f := range []string{spa.table, spa.nav} {
+			for _, f := range crlf {
 				full := filepath.Join(dir, f)
 				if err := os.WriteFile(full, []byte(strings.ReplaceAll(read(t, full), "\n", "\r\n")), 0o644); err != nil {
 					t.Fatal(err)

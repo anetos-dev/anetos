@@ -1,0 +1,9 @@
+<script lang="ts">
+  // The form for a new [[.Words]] (anetos make:crud --org).
+  import Form from '#lib/components/[[.Plural]]Form.svelte'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+</script>
+
+<Form org={data.org} />

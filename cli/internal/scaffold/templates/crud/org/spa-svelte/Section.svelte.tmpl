@@ -1,0 +1,14 @@
+[[- $o := .Org -]]
+<script lang="ts">
+  // [[.Plural]]Section links the [[$o.Parent.Words]]'s page to its [[.PluralW]] (anetos make:crud
+  // --parent=[[$o.Parent.Model]][[if $o.Full]] --nesting=full[[end]]), at to: whoever sees the [[$o.Parent.Words]] may view them.
+  import { useT } from '../i18n.svelte'
+  import { Card } from './ui'
+
+  let { to }: { to: string } = $props()
+  const t = useT()
+</script>
+
+<Card title={t('[[.Key]].title')}>
+  <p><a href={to}>{t('[[.Key]].all')}</a></p>
+</Card>

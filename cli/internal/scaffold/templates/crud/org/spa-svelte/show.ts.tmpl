@@ -1,0 +1,22 @@
+[[- $o := .Org -]]
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// The [[.Words]] of the URL's id[[if $o.Resource]], and who has a role on it[[end]] (anetos make:crud --org[[if $o.Child]]
+// --parent=[[$o.Parent.Model]][[end]]); one the API doesn't have, or the user may not see, is the
+// missing page.
+export const load: PageLoad = async ({ params, parent }) => {
+  await parent() // after the org's
+  const id = Number(params.id)
+  try {
+[[- if $o.Resource]]
+    const [item, people] = await Promise.all([api.[[.Client]].show({ org: params.org, id }), api.[[.Client]].people({ org: params.org, id })])
+    return { item, people }
+[[- else]]
+    return { item: await api.[[.Client]].show({ org: params.org[[$o.SPAOwnArgs]], id }) }
+[[- end]]
+  } catch (err) {
+    failed(err)
+  }
+}

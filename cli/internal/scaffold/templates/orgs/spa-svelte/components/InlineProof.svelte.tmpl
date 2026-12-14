@@ -1,0 +1,13 @@
+<script lang="ts">
+  // InlineProof are a table row's password and two-factor code, which
+  // making, unmaking or removing an owner takes (anetos make:orgs): their
+  // errors show in the row. id makes the inputs' ids the row's own.
+  import { useT } from '../i18n.svelte'
+  import { Input } from './ui'
+
+  let { id }: { id: string } = $props()
+  const t = useT()
+</script>
+
+<Input name="password" id={'password-' + id} type="password" autocomplete="current-password" placeholder={t('orgs.fields.password_owner_hint')} aria-label={t('orgs.fields.password')} />
+<Input name="code" id={'code-' + id} autocomplete="one-time-code" inputmode="numeric" size={8} placeholder={t('orgs.fields.code')} aria-label={t('orgs.fields.code')} />

@@ -1,0 +1,15 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// The user's orgs, the invitations and transfers offered to them, and
+// the deleted orgs they may restore (anetos make:orgs).
+export const load: PageLoad = async ({ parent }) => {
+  await parent() // after (user)/+layout.ts's login check
+  try {
+    const [orgs, invitations, transfers, deleted] = await Promise.all([api.orgs.index(), api.orgs.invitations.index(), api.transfers.index(), api.orgs.deleted()])
+    return { orgs, invitations: invitations.invitations, transfers, deleted }
+  } catch (err) {
+    failed(err)
+  }
+}

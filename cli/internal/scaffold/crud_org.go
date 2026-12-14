@@ -381,7 +381,7 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 			[2]string{"api/test.go.tmpl", d.Table + "_test.go"})
 		if res.SPAPages {
 			files = append(files, [2]string{"locale.yaml.tmpl", "locales/en/" + d.Table + ".yaml"})
-			files = append(files, o.spa.kindFiles(d.Plural, o.Child)...)
+			files = append(files, o.spa.kindFiles(spaKind{d.Plural, o.SPAList, o.SPAOwn, o.Child})...)
 		}
 	case d.Inertia:
 		files = append(files,
@@ -750,6 +750,21 @@ func (o *orgCrud) spaPaths(d crudData) {
 	} else {
 		o.SPAParentURL = "path('/" + o.Parent.Path + "/' + params." + o.Parent.Param + ")"
 	}
+}
+
+// parentSPA is a child's parent's pages in the SPA: its items' pages are
+// under its own chain when it's a full child (the child's chain but
+// itself), otherwise at its path.
+func (o *orgCrud) parentSPA() spaKind {
+	own := o.Parent.Path
+	if o.ParentFull {
+		var route []string
+		for _, a := range o.Chain[:len(o.Chain)-1] {
+			route = append(route, a.Path, ":"+a.Param)
+		}
+		own = strings.Join(append(route, o.Parent.Path), "/")
+	}
+	return spaKind{plural: o.Parent.Plural, own: own}
 }
 
 // fileExists reports whether there is a file at path.
@@ -1592,7 +1607,7 @@ func (o *orgCrud) spaEdits(d crudData, manual []string, read func(string) ([]byt
 		}
 	}
 	if !o.Child {
-		file := "frontend/src/components/MainNav" + k.ext
+		file := "frontend/" + k.lib + "/components/MainNav" + k.ext
 		link := o.spa.navLink(d.Path, d.Key+".title")
 		src, err := read(file)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -1606,10 +1621,10 @@ func (o *orgCrud) spaEdits(d crudData, manual []string, read func(string) ([]byt
 		return manual, nil
 	}
 	section := d.Plural + "Section"
-	pageFile := "frontend/src/pages/" + o.Parent.Plural + "/Show" + k.ext
+	pageFile := o.spa.showPage(o.parentSPA())
 	to := o.spaSectionTo(d)
 	if to == "" {
-		return append(manual, fmt.Sprintf("In %s, link to the %s (components/%s%s, to={the list's URL}): the page doesn't know every id of the list's URL", pageFile, d.PluralW, section, k.ext)), nil
+		return append(manual, fmt.Sprintf("In %s, link to the %s (%s/components/%s%s, to={the list's URL}): the page doesn't know every id of the list's URL", pageFile, d.PluralW, strings.TrimPrefix(k.lib, "src/"), section, k.ext)), nil
 	}
 	use, imp := o.spa.sectionUse(section, to), o.spa.sectionImport(section)
 	src, err := read(pageFile)

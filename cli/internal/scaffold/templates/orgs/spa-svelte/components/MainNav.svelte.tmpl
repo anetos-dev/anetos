@@ -1,0 +1,29 @@
+<script lang="ts">
+  // MainNav is the header's nav (anetos make:orgs): in an org (its pages,
+  // whose data has the org), its name, its pages and a link to the user's
+  // other orgs; elsewhere, the home page and, to a logged-in user, their
+  // orgs. make:crud --org adds its kinds' lists before the members.
+  import { page } from '$app/state'
+  import { useAuth } from '../auth.svelte'
+  import { useT } from '../i18n.svelte'
+  import { pageOrg } from '../orgs.svelte'
+  import NavLink from './NavLink.svelte'
+  import { HeaderLink } from './ui'
+
+  const t = useT()
+  const auth = useAuth()
+  const org = $derived(auth.user ? pageOrg(page.data) : undefined)
+  const home = $derived('/orgs/' + (org?.slug ?? ''))
+</script>
+
+{#if org}
+  <HeaderLink href={home} label={org.name} current={page.url.pathname === home} />
+  <NavLink to={home + '/members'} label={t('orgs.nav.members')} />
+  <NavLink to={home + '/teams'} label={t('orgs.nav.teams')} />
+  <NavLink to={home + '/settings'} label={t('orgs.nav.settings')} />
+  <!-- Not marked current: every org page's path is under /orgs. -->
+  <HeaderLink href="/orgs" label={t('orgs.nav.switch')} current={false} />
+{:else}
+  <NavLink to="/" label={t('nav.home')} />
+  {#if auth.user}<NavLink to="/orgs" label={t('orgs.nav.orgs')} />{/if}
+{/if}

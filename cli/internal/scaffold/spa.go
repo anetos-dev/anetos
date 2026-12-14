@@ -149,11 +149,12 @@ type spaOrgs struct {
 	page    string
 	// guard is the routes' component that requires a logged-in user,
 	// imported from auth with the routes where the table lacks it; ""
-	// where routes say it themselves (Vue's meta), and guarded is then
-	// the file and the call that check them (make:auth's), whose absence
-	// make:orgs reports.
+	// where something else checks the login (Vue's meta, SvelteKit's
+	// (user) group), and guarded is then the file, the call that checks
+	// (make:auth's), whose absence make:orgs reports, and the call as the
+	// report says it.
 	guard   string
-	guarded [2]string
+	guarded [3]string
 	// kindsAt is the org route's line make:crud --org puts its kind's
 	// routes before (its children's); kindRoutes are those, of the
 	// kind's pages (its plural): its list at list, an item's pages under
@@ -172,14 +173,18 @@ type spaOrgs struct {
 	// a link to its kind's list before; navLink is that link.
 	navAt   *regexp.Regexp
 	navLink func(path, key string) string
-	// landing is where a user lands after logging in: their orgs.
+	// landing is where a user lands after logging in: their orgs; more
+	// are the framework's other changes (Svelte's returnAfterLogin).
 	landing spaPatch
-	// kindFiles are make:crud --org's pages of a kind (its plural; child
-	// is set for a child, which gets a section on its parent's page) and
-	// the resource kinds' shared ResourceCards: template (under
-	// templates/crud/org) → path in the project.
-	kindFiles     func(plural string, child bool) [][2]string
+	more    []spaPatch
+	// kindFiles are make:crud --org's pages of a kind (a child gets a
+	// section on its parent's page) and the resource kinds' shared
+	// ResourceCards: template (under templates/crud/org) → path in the
+	// project.
+	kindFiles     func(k spaKind) [][2]string
 	resourceCards [2]string
+	// showPage is the page of a kind's item, where a child's section goes.
+	showPage func(k spaKind) string
 	// kindImports are the route table's imports of a kind's pages.
 	kindImports func(plural string) []string
 	// childMarker is the line of a kind's Show page before which make:crud
@@ -188,6 +193,27 @@ type spaOrgs struct {
 	childMarker   string
 	sectionUse    func(component, to string) string
 	sectionImport func(component string) string
+}
+
+// spaKind is an org kind's pages in an SPA: its plural (Projects), the
+// route patterns of its list and of its items' pages, before /:id, under
+// the org's path (projects/:project/tasks, tasks), and whether it's a
+// child.
+type spaKind struct {
+	plural, list, own string
+	child             bool
+}
+
+// svelteRoute is a route pattern as SvelteKit's folders say it:
+// projects/:project/tasks is projects/[project]/tasks.
+func svelteRoute(pattern string) string {
+	parts := strings.Split(pattern, "/")
+	for i, p := range parts {
+		if name, ok := strings.CutPrefix(p, ":"); ok {
+			parts[i] = "[" + name + "]"
+		}
+	}
+	return strings.Join(parts, "/")
 }
 
 // markerFile is the file with routesMarker, relative to frontend.
@@ -328,6 +354,7 @@ var spaKits = map[string]spaKit{
 		accountMenu:   "<AccountMenu />",
 		accountImport: "import AccountMenu from '#lib/components/AccountMenu.svelte'",
 		rawHTML:       "{@html}",
+		orgs:          svelteOrgs,
 	},
 }
 
@@ -640,9 +667,10 @@ func addSPAOrgs(root, framework string) ([]string, error) {
 			}},
 		o.landing,
 	)
+	patches = append(patches, o.more...)
 	if o.guarded[0] != "" {
 		file, call := o.guarded[0], o.guarded[1]
-		patches = append(patches, spaPatch{file, file + ": the org pages' routes need make:auth's guard, " + call + "router), before the app uses the router",
+		patches = append(patches, spaPatch{file, file + ": the org pages need make:auth's login check, " + o.guarded[2],
 			func(s string) (string, bool) { return s, strings.Contains(s, call) }})
 	}
 	return applySPAPatches(root, patches)
@@ -740,17 +768,9 @@ var reactOrgs = &spaOrgs{
 	navLink: func(path, key string) string {
 		return "<NavLink to={home + '/" + path + "'} label={t('" + key + "')} />"
 	},
-	kindFiles: func(plural string, child bool) [][2]string {
-		var files [][2]string
-		for _, page := range []string{"Index", "Show", "Form"} {
-			files = append(files, [2]string{"spa-react/" + page + ".tsx.tmpl", "frontend/src/pages/" + plural + "/" + page + ".tsx"})
-		}
-		if child {
-			files = append(files, [2]string{"spa-react/Section.tsx.tmpl", "frontend/src/components/" + plural + "Section.tsx"})
-		}
-		return files
-	},
+	kindFiles:     pageKindFiles("react", ".tsx"),
 	resourceCards: [2]string{"spa-react/ResourceCards.tsx.tmpl", "frontend/src/components/ResourceCards.tsx"},
+	showPage:      func(k spaKind) string { return "frontend/src/pages/" + k.plural + "/Show.tsx" },
 	kindImports: func(plural string) []string {
 		return []string{
 			"import " + plural + "Form from './pages/" + plural + "/Form'",
@@ -823,7 +843,7 @@ var vueOrgs = &spaOrgs{
 		"import OrgSettings from './pages/Org/Settings.vue'",
 	},
 	page:    "OrgsIndex",
-	guarded: [2]string{"frontend/src/main.ts", "guardRoutes("},
+	guarded: [3]string{"frontend/src/main.ts", "guardRoutes(", "guardRoutes(router), before the app uses the router"},
 	kindsAt: regexp.MustCompile(`(?m)^([ \t]*)\{ path: 'members', component: OrgMembers \},[ \t]*\r?\n`),
 	kindRoutes: func(list, own, plural string) string {
 		return strings.Join([]string{
@@ -855,17 +875,9 @@ var vueOrgs = &spaOrgs{
 			s = strings.Replace(s, "a logged-in\n    // user goes to their account.", "a logged-in\n    // user goes to their orgs.", 1)
 			return strings.Replace(s, "sent the visitor from, or their account.", "sent the visitor from, or their orgs.", 1), true
 		}},
-	kindFiles: func(plural string, child bool) [][2]string {
-		var files [][2]string
-		for _, page := range []string{"Index", "Show", "Form"} {
-			files = append(files, [2]string{"spa-vue/" + page + ".vue.tmpl", "frontend/src/pages/" + plural + "/" + page + ".vue"})
-		}
-		if child {
-			files = append(files, [2]string{"spa-vue/Section.vue.tmpl", "frontend/src/components/" + plural + "Section.vue"})
-		}
-		return files
-	},
+	kindFiles:     pageKindFiles("vue", ".vue"),
 	resourceCards: [2]string{"spa-vue/ResourceCards.vue.tmpl", "frontend/src/components/ResourceCards.vue"},
+	showPage:      func(k spaKind) string { return "frontend/src/pages/" + k.plural + "/Show.vue" },
 	kindImports: func(plural string) []string {
 		return []string{
 			"import " + plural + "Form from './pages/" + plural + "/Form.vue'",
@@ -880,11 +892,142 @@ var vueOrgs = &spaOrgs{
 	},
 }
 
-// SPAOrgsModule is the module make:orgs writes into an SPA in framework,
-// the org pages' shared parts (orgs.tsx), "" where it writes none.
-func SPAOrgsModule(framework string) string {
-	if o := spaKits[framework].orgs; o != nil {
-		return path.Base(o.files[0][1])
+// pageKindFiles are the React and Vue SPAs' pages of an org kind:
+// frontend/src/pages/<Plural>/Index, Show and Form, and a child's
+// section, frontend/src/components/<Plural>Section.
+func pageKindFiles(framework, ext string) func(k spaKind) [][2]string {
+	return func(k spaKind) [][2]string {
+		var files [][2]string
+		for _, page := range []string{"Index", "Show", "Form"} {
+			files = append(files, [2]string{"spa-" + framework + "/" + page + ext + ".tmpl", "frontend/src/pages/" + k.plural + "/" + page + ext})
+		}
+		if k.child {
+			files = append(files, [2]string{"spa-" + framework + "/Section" + ext + ".tmpl", "frontend/src/components/" + k.plural + "Section" + ext})
+		}
+		return files
 	}
-	return ""
+}
+
+// svelteOrgRoutes is the folder of the Svelte SPA's org pages: under
+// (user), whose layout checks the login.
+const svelteOrgRoutes = "frontend/src/routes/(user)/orgs/"
+
+// svelteOrgs is the Svelte SPA's organizations: SvelteKit's folders, the
+// org of the URL the data of its folder's layout (+layout.ts), which the
+// header reads from page.data; the pages load theirs in +page.ts and
+// load it again after a change (refreshAll).
+var svelteOrgs = &spaOrgs{
+	files: [][2]string{
+		{"spa-svelte/orgs.svelte.ts.tmpl", "frontend/src/lib/orgs.svelte.ts"},
+		{"spa-svelte/components/MainNav.svelte.tmpl", "frontend/src/lib/components/MainNav.svelte"},
+		{"spa-svelte/components/ProofFields.svelte.tmpl", "frontend/src/lib/components/ProofFields.svelte"},
+		{"spa-svelte/components/InlineProof.svelte.tmpl", "frontend/src/lib/components/InlineProof.svelte"},
+		{"spa-svelte/routes/orgs/+page.ts.tmpl", svelteOrgRoutes + "+page.ts"},
+		{"spa-svelte/routes/orgs/+page.svelte.tmpl", svelteOrgRoutes + "+page.svelte"},
+		{"spa-svelte/routes/invitations/+page.svelte.tmpl", "frontend/src/routes/invitations/+page.svelte"},
+		{"spa-svelte/routes/orgs/[org]/+layout.ts.tmpl", svelteOrgRoutes + "[org]/+layout.ts"},
+		{"spa-svelte/routes/orgs/[org]/+page.svelte.tmpl", svelteOrgRoutes + "[org]/+page.svelte"},
+		{"spa-svelte/routes/orgs/[org]/members/+page.ts.tmpl", svelteOrgRoutes + "[org]/members/+page.ts"},
+		{"spa-svelte/routes/orgs/[org]/members/+page.svelte.tmpl", svelteOrgRoutes + "[org]/members/+page.svelte"},
+		{"spa-svelte/routes/orgs/[org]/teams/+page.ts.tmpl", svelteOrgRoutes + "[org]/teams/+page.ts"},
+		{"spa-svelte/routes/orgs/[org]/teams/+page.svelte.tmpl", svelteOrgRoutes + "[org]/teams/+page.svelte"},
+		{"spa-svelte/routes/orgs/[org]/teams/[id]/+page.ts.tmpl", svelteOrgRoutes + "[org]/teams/[id]/+page.ts"},
+		{"spa-svelte/routes/orgs/[org]/teams/[id]/+page.svelte.tmpl", svelteOrgRoutes + "[org]/teams/[id]/+page.svelte"},
+		{"spa-svelte/routes/orgs/[org]/settings/+page.ts.tmpl", svelteOrgRoutes + "[org]/settings/+page.ts"},
+		{"spa-svelte/routes/orgs/[org]/settings/+page.svelte.tmpl", svelteOrgRoutes + "[org]/settings/+page.svelte"},
+	},
+	guarded:       [3]string{"frontend/src/routes/(user)/+layout.ts", "requireUser(", "requireUser(url) in its load"},
+	homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="/" label=\{t\('nav\.home'\)\} />[ \t]*\r?\n`),
+	mainNav:       "<MainNav />",
+	mainNavImport: "import MainNav from '#lib/components/MainNav.svelte'",
+	navImport:     regexp.MustCompile(`(?m)^[ \t]*import NavLink from '#lib/components/NavLink\.svelte'\r?\n`),
+	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink to=\{home \+ '/members'\} label=\{t\('orgs\.nav\.members'\)\} />[ \t]*\r?\n`),
+	navLink: func(path, key string) string {
+		return "<NavLink to={home + '/" + path + "'} label={t('" + key + "')} />"
+	},
+	landing: svelteLanding,
+	more:    []spaPatch{svelteReturnPatch},
+	kindFiles: func(k spaKind) [][2]string {
+		list, own := svelteOrgRoutes+"[org]/"+svelteRoute(k.list)+"/", svelteOrgRoutes+"[org]/"+svelteRoute(k.own)+"/[id]/"
+		files := [][2]string{
+			{"spa-svelte/index.ts.tmpl", list + "+page.ts"},
+			{"spa-svelte/Index.svelte.tmpl", list + "+page.svelte"},
+			{"spa-svelte/new.svelte.tmpl", list + "new/+page.svelte"},
+			{"spa-svelte/show.ts.tmpl", own + "+page.ts"},
+			{"spa-svelte/Show.svelte.tmpl", own + "+page.svelte"},
+			{"spa-svelte/edit.ts.tmpl", own + "edit/+page.ts"},
+			{"spa-svelte/edit.svelte.tmpl", own + "edit/+page.svelte"},
+			{"spa-svelte/Form.svelte.tmpl", "frontend/src/lib/components/" + k.plural + "Form.svelte"},
+		}
+		if k.child {
+			files = append(files, [2]string{"spa-svelte/Section.svelte.tmpl", "frontend/src/lib/components/" + k.plural + "Section.svelte"})
+		}
+		return files
+	},
+	resourceCards: [2]string{"spa-svelte/ResourceCards.svelte.tmpl", "frontend/src/lib/components/ResourceCards.svelte"},
+	showPage: func(k spaKind) string {
+		return svelteOrgRoutes + "[org]/" + svelteRoute(k.own) + "/[id]/+page.svelte"
+	},
+	childMarker: "<!-- make:crud --parent adds the children's links and lists here. -->",
+	sectionUse:  func(component, to string) string { return "<" + component + " to={" + to + "} />" },
+	sectionImport: func(component string) string {
+		return "import " + component + " from '#lib/components/" + component + ".svelte'"
+	},
+}
+
+// svelteLanding sends a user who logs in to their orgs: '/orgs' in place
+// of '/account' in auth.svelte.ts' guestOnly and loggedIn.
+var svelteLanding = spaPatch{"frontend/src/lib/auth.svelte.ts", "frontend/src/lib/auth.svelte.ts: a user who logs in goes to their orgs, '/orgs' in place of '/account' in guestOnly and loggedIn",
+	func(s string) (string, bool) {
+		const guest, after = "redirect(307, '/account')", "returnTo ?? '/account'"
+		if !strings.Contains(s, guest) && !strings.Contains(s, after) && strings.Contains(s, "'/orgs'") {
+			return s, true
+		}
+		if strings.Count(s, guest) != 1 || strings.Count(s, after) != 1 {
+			return "", false
+		}
+		s = strings.Replace(s, guest, "redirect(307, '/orgs')", 1)
+		s = strings.Replace(s, after, "returnTo ?? '/orgs'", 1)
+		s = strings.Replace(s, "a logged-in user goes to the account.", "a logged-in user goes to their orgs.", 1)
+		return strings.Replace(s, "sent the visitor from, or their account.", "sent the visitor from, or their orgs.", 1), true
+	}}
+
+// svelteReturnPatch adds returnAfterLogin to auth.svelte.ts, which the
+// invitation's page calls before its links to logging in and
+// registering, to come back: whatever the app made of the landing.
+var svelteReturnPatch = spaPatch{"frontend/src/lib/auth.svelte.ts", "frontend/src/lib/auth.svelte.ts: the invitation's page (routes/invitations) needs returnAfterLogin, which sets the page a visitor goes to after logging in (returnTo, as requireUser does):\n" + strings.TrimSuffix(svelteReturn, "\n"),
+	func(s string) (string, bool) {
+		if strings.Contains(s, "export function returnAfterLogin(") {
+			return s, true
+		}
+		if !strings.Contains(s, "let returnTo") {
+			return "", false
+		}
+		return strings.TrimRight(s, "\n") + "\n\n" + svelteReturn, true
+	}}
+
+// svelteReturn is the Svelte SPA's returnAfterLogin.
+const svelteReturn = `/**
+ * returnAfterLogin is where a visitor goes after logging in or
+ * registering, as from a page requireUser guards (anetos make:orgs: the
+ * invitation's page, before its links to them).
+ */
+export function returnAfterLogin(to: string) {
+  returnTo = to
+}
+`
+
+// SPAOrgsPages says where make:orgs writes the org pages of an SPA in
+// framework, under frontend/src: their folders and their shared module
+// (pages/Orgs, pages/Org, orgs.tsx); "" where it writes none.
+func SPAOrgsPages(framework string) string {
+	o := spaKits[framework].orgs
+	if o == nil {
+		return ""
+	}
+	module := strings.TrimPrefix(o.files[0][1], "frontend/src/")
+	if !spaKits[framework].table {
+		return "routes/(user)/orgs, routes/invitations, " + module
+	}
+	return "pages/Orgs, pages/Org, " + module
 }

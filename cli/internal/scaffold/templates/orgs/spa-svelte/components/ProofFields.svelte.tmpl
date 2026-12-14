@@ -1,0 +1,18 @@
+<script lang="ts">
+  // ProofFields ask for the password, and the two-factor code of users who
+  // have it on, for a step that takes them in its request (anetos
+  // make:orgs): a transfer's or a deletion's, or, when optional, making or
+  // unmaking an owner.
+  import { useT } from '../i18n.svelte'
+  import { Field, Input } from './ui'
+
+  let { errors, optional = false }: { errors: Record<string, string | undefined>; optional?: boolean } = $props()
+  const t = useT()
+</script>
+
+<Field name="password" label={t('orgs.fields.password')} hint={optional ? t('orgs.fields.password_owner_hint') : undefined} error={errors.password}>
+  <Input type="password" autocomplete="current-password" required={!optional} />
+</Field>
+<Field name="code" label={t('orgs.fields.code')} hint={t('orgs.fields.code_hint')} error={errors.code}>
+  <Input autocomplete="one-time-code" inputmode="numeric" />
+</Field>

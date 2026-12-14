@@ -1,0 +1,193 @@
+<script lang="ts">
+  // The org's members with their roles on it, the forms to change one, the
+  // pending invitations and the form to invite (anetos make:orgs), from
+  // +page.ts. A row's errors (the last owner, a wrong password) show in
+  // it.
+  import { refreshAll } from '$app/navigation'
+  import { api } from '#lib/api.js'
+  import { useAuth } from '#lib/auth.svelte.js'
+  import SendForm from '#lib/components/Form.svelte'
+  import InlineProof from '#lib/components/InlineProof.svelte'
+  import ProofFields from '#lib/components/ProofFields.svelte'
+  import { Actions, ActionsCell, Button, Card, Cluster, ErrorText, Field, Flash, Input, PageHeader, Select, SROnly, Table, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { useAction, useOrgText } from '#lib/orgs.svelte.js'
+  import type { ApiMembersUpdateInput, MemberResponse } from '#lib/types/api.js'
+  import type { PageProps } from './$types'
+
+  type Role = ApiMembersUpdateInput['role']
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  const words = useOrgText()
+  const notice = useNotice()
+  const auth = useAuth()
+  const action = useAction()
+  // The forms start again after their own changes (their keys): the
+  // rows after a role saved or a member removed, the invitation's after
+  // one sent.
+  let saved = $state(0)
+  let invited = $state(0)
+  const roles = $derived(data.org.roles.map((r) => ({ value: r, label: words.roleName(r) })))
+  const targets = $derived([
+    ...data.org.roles.map((r) => ({ value: 'role:' + r, label: words.roleName(r) })),
+    ...data.teams.map((tm) => ({ value: 'team:' + tm.id, label: t('orgs.members.team', { team: tm.name }) })),
+  ])
+
+  // done loads the page's data again, the org's too (the user's own role
+  // may have changed), and shows text.
+  async function done(text: string) {
+    await refreshAll()
+    void notice.show(text)
+  }
+
+  // left goes to the user's orgs, out of this one.
+  async function left() {
+    await notice.show(t('orgs.status.left', { org: data.org.name }), '/orgs')
+  }
+
+  // rowError is a row's form's error: the role's, the password's or the
+  // code's (the last owner, a wrong password).
+  const rowError = (errors: Record<string, string>) => errors.role || errors.password || errors.code
+
+  async function save(m: MemberResponse, v: FormData) {
+    await api.members.update({ org: data.org.slug, user: m.user_id, role: text(v, 'role') as Role, password: text(v, 'password'), code: text(v, 'code') })
+    await done(t('orgs.status.role_saved'))
+    saved++
+  }
+
+  async function remove(m: MemberResponse, v: FormData) {
+    await api.members.remove({ org: data.org.slug, user: m.user_id, password: text(v, 'password'), code: text(v, 'code') })
+    if (m.user_id === String(auth.user?.id)) return left()
+    await done(t('orgs.status.member_removed'))
+    saved++
+  }
+
+  const leave = () =>
+    action.run(async () => {
+      await api.orgs.leave({ org: data.org.slug })
+      await left()
+    })
+
+  async function invite(v: FormData) {
+    const [kind, value] = text(v, 'target').split(':')
+    const email = text(v, 'email')
+    await api.invitations.create({
+      org: data.org.slug,
+      email,
+      role: kind === 'role' ? (value as Role) : undefined,
+      team_id: kind === 'team' ? Number(value) : undefined,
+      password: text(v, 'password'),
+      code: text(v, 'code'),
+    })
+    await done(t('orgs.status.invited', { email }))
+    invited++
+  }
+
+  const resend = (id: number) =>
+    action.run(async () => {
+      await api.invitations.resend({ org: data.org.slug, id })
+      await done(t('orgs.status.resent'))
+    })
+
+  const revoke = (id: number) =>
+    action.run(async () => {
+      await api.invitations.revoke({ org: data.org.slug, id })
+      await done(t('orgs.status.revoked'))
+    })
+</script>
+
+<Title text={t('orgs.members.title')} />
+<PageHeader title={t('orgs.members.title')} lead={data.org.name} />
+{#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+<Table>
+  <thead>
+    <tr>
+      <th>{t('orgs.members.name')}</th>
+      <th>{t('orgs.members.role')}</th>
+      <th>{t('orgs.members.joined')}</th>
+      <th><SROnly text={t('orgs.members.actions')} /></th>
+    </tr>
+  </thead>
+  <tbody>
+    <!-- New rows after a change of theirs (key): their selects show the roles saved, their passwords are empty. -->
+    {#key saved}
+      {#each data.members as m (m.user_id)}
+        <tr>
+          <td>{m.name}</td>
+          <td>{words.roleName(m.role)}</td>
+          <td>{words.date(m.joined_at)}</td>
+          <ActionsCell>
+            {#if data.org.can.manage_members}
+              <SendForm send={(v) => save(m, v)}>
+                {#snippet children({ errors, processing })}
+                  <Cluster>
+                    <Select name="role" id={'role-' + m.user_id} options={roles} selected={m.role} aria-label={t('orgs.members.role')} />
+                    <InlineProof id={'role-' + m.user_id} />
+                    <Button variant="secondary" small disabled={processing}>{t('orgs.members.save')}</Button>
+                  </Cluster>
+                  {#if rowError(errors)}<ErrorText text={rowError(errors)} />{/if}
+                {/snippet}
+              </SendForm>
+              <SendForm send={(v) => remove(m, v)}>
+                {#snippet children({ errors, processing })}
+                  <Cluster>
+                    {#if m.role === 'org-owner'}<InlineProof id={'remove-' + m.user_id} />{/if}
+                    <Button variant="danger" small disabled={processing}>{t('orgs.members.remove')}</Button>
+                  </Cluster>
+                  {#if rowError(errors)}<ErrorText text={rowError(errors)} />{/if}
+                {/snippet}
+              </SendForm>
+            {/if}
+          </ActionsCell>
+        </tr>
+      {/each}
+    {/key}
+  </tbody>
+</Table>
+<p>
+  <Button type="button" variant="secondary" small disabled={action.busy} onclick={leave}>{t('orgs.members.leave')}</Button>
+</p>
+{#if data.org.can.invite}
+  <Card title={t('orgs.members.invite')}>
+    <!-- A new form after each invitation (key): what was typed stays only on an error. -->
+    {#key invited}
+      <SendForm send={invite}>
+        {#snippet children({ errors, processing })}
+          <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+            <Input type="email" />
+          </Field>
+          <!-- The API's error is the role's: no field of the input is "target". -->
+          <Field name="target" label={t('orgs.members.gives')} error={errors.role || errors.team_id}>
+            <Select options={targets} selected="role:member" />
+          </Field>
+          <ProofFields {errors} optional />
+          <Actions>
+            <Button disabled={processing}>{t('orgs.members.send')}</Button>
+          </Actions>
+        {/snippet}
+      </SendForm>
+    {/key}
+  </Card>
+  {#if data.invitations.length > 0}
+    <Card title={t('orgs.members.pending')}>
+      <Table>
+        <tbody>
+          {#each data.invitations as inv (inv.id)}
+            <tr>
+              <td>{inv.email}</td>
+              <td>{words.gives(inv, data.teams)}</td>
+              <td>{t('orgs.members.expires', { date: words.date(inv.expires_at) })}</td>
+              <ActionsCell>
+                <Button type="button" variant="secondary" small disabled={action.busy} onclick={() => resend(inv.id)}>{t('orgs.members.resend')}</Button>
+                <Button type="button" variant="danger" small disabled={action.busy} onclick={() => revoke(inv.id)}>{t('orgs.members.revoke')}</Button>
+              </ActionsCell>
+            </tr>
+          {/each}
+        </tbody>
+      </Table>
+    </Card>
+  {/if}
+{/if}

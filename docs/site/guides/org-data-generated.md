@@ -22,9 +22,8 @@ model org-owned by hand.
 - A project of any stack with organizations: `go tool anetos
   make:auth`, then `go tool anetos make:orgs` ([Generate
   organizations](organizations-generated.md)).
-- In an API project with a React or Vue single-page app, `make:crud
-  --org` writes the app's pages too; with a Svelte app, the endpoints
-  only, for now.
+- In an API project with a single-page app in React, Vue or Svelte,
+  `make:crud --org` writes the app's pages too.
 
 ## Steps
 
@@ -193,14 +192,20 @@ way (lead, contributor, viewer) and its tasks on the project's page.
 - In an API project, each answer says what the user may do (`can`): an
   item `update` and `delete`, a list `create`, a resource's people
   `give`, `give_teams`, `invite` and `token`, from the same checks as
-  the handlers'. Its React or Vue SPA's pages
-  (`frontend/src/pages/<Models>`, a child's link on its parent's page in
+  the handlers'. Its SPA's pages (`frontend/src/pages/<Models>`, a
+  child's link on its parent's page in
   `frontend/src/components/<Models>Section.tsx` or `.vue`, the people
   cards in `ResourceCards`) show only those buttons; their routes go in
   the org's, in `frontend/src/routes.tsx` or `router.ts`, and the org's
   nav (`components/MainNav`) links to a resource's or shared kind's
-  list. The kind's text is in `locales/en/<table>.yaml`, as in the
-  other stacks.
+  list. In the Svelte SPA, the pages are folders under
+  `frontend/src/routes/(user)/orgs/[org]/`, at the endpoints' paths (a
+  task's list in `projects/[project]/tasks/`, its pages in
+  `tasks/[id]/`), each loading its data in `+page.ts`; the form, a
+  child's section and the people cards are in `frontend/src/lib/components`
+  (`TasksForm.svelte`, `TasksSection.svelte`, `ResourceCards.svelte`).
+  The kind's text is in `locales/en/<table>.yaml`, as in the other
+  stacks.
 
 ### Change who may do what
 

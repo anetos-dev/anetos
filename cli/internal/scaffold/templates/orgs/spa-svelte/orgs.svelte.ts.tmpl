@@ -1,0 +1,88 @@
+// The organizations' shared parts (anetos make:orgs): the paths of an
+// org's pages, a button's request, and the text the pages make of the
+// API's keys and times, in the page's language. The org of the URL, with
+// what the user may do in it (org.can), is the data of
+// routes/(user)/orgs/[org]/+layout.ts: data.org in its pages,
+// page.data.org in the header. Yours to change.
+import { errorText } from './api'
+import { useI18n, useT } from './i18n.svelte'
+import type { InvitationResponse, InvitationView, OrgDetail, TeamResponse } from './types/api'
+
+/** orgPath is a path of the org's: orgPath(org, '/members') is /orgs/acme/members. */
+export function orgPath(org: { slug: string }, p = ''): string {
+  return '/orgs/' + org.slug + p
+}
+
+/**
+ * pageOrg is the org of a page's data (page.data: the org layout's
+ * org), undefined outside an org's pages.
+ */
+export function pageOrg(data: Record<string, unknown>): OrgDetail | undefined {
+  return data.org as OrgDetail | undefined
+}
+
+/**
+ * useAction runs a button's request (run), one at a time: failure is
+ * why the last one failed, busy is set while one runs.
+ */
+export function useAction() {
+  let failure = $state('')
+  let busy = $state(false)
+  return {
+    get failure() {
+      return failure
+    },
+    get busy() {
+      return busy
+    },
+    async run(request: () => Promise<unknown>) {
+      if (busy) return
+      busy = true
+      failure = ''
+      try {
+        await request()
+      } catch (err) {
+        failure = errorText(err)
+      } finally {
+        busy = false
+      }
+    },
+  }
+}
+
+/**
+ * useOrgText makes the pages' text of the API's keys and times, as the
+ * Go pages do in the other stacks: roles' names (roles.<role>), what an
+ * invitation gives, a pending change's step, dates.
+ */
+export function useOrgText() {
+  const t = useT()
+  const i18n = useI18n()
+  const roleName = (role: string) => (role ? t('roles.' + role) : t('orgs.members.guest'))
+  const roleNames = (roles: string[] = []) => roles.map(roleName).join(', ')
+  // onResource reports whether an invitation's scope is one of the org's
+  // resources ("org:3/project:7"), not the org.
+  const onResource = (scope = '') => scope !== '' && (scope.split('/').pop() ?? '').split(':')[0] !== 'org'
+  return {
+    roleName,
+    // gives is what an invitation into the org gives: a team (of teams),
+    // or roles, on the org or one of its resources.
+    gives: (inv: InvitationResponse, teams: TeamResponse[]) => {
+      if (inv.team_id) {
+        const team = teams.find((tm) => tm.id === inv.team_id)
+        return team ? t('orgs.members.team', { team: team.name }) : t('orgs.members.a_team')
+      }
+      return onResource(inv.scope) ? t('orgs.members.on_resource', { roles: roleNames(inv.roles) }) : roleNames(inv.roles)
+    },
+    // invited says who invited the user where, and what it gives.
+    invited: (inv: InvitationView) => {
+      let what = inv.resource ? t('orgs.members.on_resource', { roles: roleNames(inv.roles) }) : roleNames(inv.roles)
+      if (inv.team) what = t('orgs.members.team', { team: inv.team })
+      return t('orgs.index.invited', { inviter: inv.invited_by ?? '', org: inv.org.name, what })
+    },
+    // step is what a pending transfer or deletion waits for.
+    step: (kind: string, state: string) => t('orgs.change.' + kind + '.' + state),
+    date: (time: string) => new Intl.DateTimeFormat(i18n.locale, { dateStyle: 'medium' }).format(new Date(time)),
+    dateTime: (time: string) => new Intl.DateTimeFormat(i18n.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(time)),
+  }
+}

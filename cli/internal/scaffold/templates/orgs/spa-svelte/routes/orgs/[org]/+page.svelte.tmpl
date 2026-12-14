@@ -1,0 +1,21 @@
+<script lang="ts">
+  // An org's first page: its name, the user's place in it, and its pages
+  // (anetos make:orgs).
+  import { Card, PageHeader, Title } from '#lib/components/ui/index.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { orgPath } from '#lib/orgs.svelte.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+</script>
+
+<Title text={data.org.name} />
+<PageHeader title={data.org.name} lead={t(data.org.personal ? 'orgs.overview.personal' : 'orgs.overview.lead')} />
+<Card title={t('orgs.overview.pages')}>
+  <ul>
+    <li><a href={orgPath(data.org, '/members')}>{t('orgs.nav.members')}</a></li>
+    <li><a href={orgPath(data.org, '/teams')}>{t('orgs.nav.teams')}</a></li>
+    <li><a href={orgPath(data.org, '/settings')}>{t('orgs.nav.settings')}</a></li>
+  </ul>
+</Card>

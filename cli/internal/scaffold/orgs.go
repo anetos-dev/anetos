@@ -262,7 +262,10 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 	}
 	if res.SPAPages {
 		k := spaKits[res.SPA]
-		edited = append(edited, "frontend/"+k.routes, "frontend/"+k.layout, k.orgs.landing.file)
+		edited = append(edited, "frontend/"+k.layout, k.orgs.landing.file)
+		if k.table {
+			edited = append(edited, "frontend/"+k.routes)
+		}
 	}
 	before := map[string][]byte{}
 	for _, name := range edited {

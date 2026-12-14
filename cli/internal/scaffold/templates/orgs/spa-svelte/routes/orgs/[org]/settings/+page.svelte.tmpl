@@ -1,0 +1,146 @@
+<script lang="ts">
+  // The org's name, and to its owners its transfer and deletion: the
+  // pending one's step and the forms of the next, or the forms to start
+  // one (anetos make:orgs), from +page.ts. Each step takes the password
+  // (and the two-factor code) in its own request.
+  import { refreshAll } from '$app/navigation'
+  import { api } from '#lib/api.js'
+  import SendForm from '#lib/components/Form.svelte'
+  import ProofFields from '#lib/components/ProofFields.svelte'
+  import { Actions, Button, Card, Field, Flash, Input, PageHeader, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { useAction, useOrgText } from '#lib/orgs.svelte.js'
+  import type { PendingResponse } from '#lib/types/api.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  const words = useOrgText()
+  const notice = useNotice()
+  const action = useAction()
+  let step = $state(0) // the step forms' key: they start again after a step
+
+  // stepped follows a step of the transfer or deletion: the org's list
+  // once it is deleted, otherwise the step's notice here.
+  async function stepped(res: PendingResponse, text: string) {
+    if (res.deleted) {
+      await notice.show(t('orgs.status.deleted', { org: data.org.name }), '/orgs')
+      return
+    }
+    await refreshAll()
+    step++
+    void notice.show(text)
+  }
+
+  const proof = (v: FormData) => ({ password: text(v, 'password'), code: text(v, 'code') })
+
+  async function rename(v: FormData) {
+    await api.orgs.update({ org: data.org.slug, name: text(v, 'name') })
+    await refreshAll()
+    void notice.show(t('orgs.status.renamed'))
+  }
+
+  const approve = async (v: FormData) => stepped(await api.orgs.changeApprove({ org: data.org.slug, ...proof(v) }), t('orgs.status.approved'))
+  const confirm = async (v: FormData) => stepped(await api.orgs.transferConfirm({ org: data.org.slug, ...proof(v) }), t('orgs.status.transfer_confirmed'))
+  const transfer = async (v: FormData) =>
+    stepped(await api.orgs.transfer({ org: data.org.slug, email: text(v, 'email'), slug: text(v, 'slug'), ...proof(v) }), t('orgs.status.transfer_started'))
+  const destroy = async (v: FormData) => stepped(await api.orgs.delete({ org: data.org.slug, slug: text(v, 'slug'), ...proof(v) }), t('orgs.status.deletion_started'))
+
+  const cancel = () =>
+    action.run(async () => {
+      await api.orgs.changeCancel({ org: data.org.slug })
+      await refreshAll()
+      step++
+      void notice.show(t('orgs.status.change_canceled'))
+    })
+</script>
+
+<Title text={t('orgs.settings.title')} />
+<PageHeader title={t('orgs.settings.title')} lead={data.org.name} />
+{#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+{#if data.org.can.rename}
+  <Card title={t('orgs.settings.name')}>
+    <SendForm send={rename}>
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('orgs.fields.name')} hint={t('orgs.settings.slug_stays', { slug: data.org.slug })} error={errors.name}>
+          <Input defaultValue={data.org.name} />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('orgs.settings.save')}</Button>
+        </Actions>
+      {/snippet}
+    </SendForm>
+  </Card>
+{/if}
+<!-- New forms after each step (key): their passwords are empty. -->
+{#key step}
+  {#if data.change}
+    <Card title={t('orgs.settings.' + data.change.kind)}>
+      <p>
+        {t('orgs.settings.started_by', { name: data.change.started_by_name || data.change.started_by })}
+        {#if data.change.to}{t('orgs.settings.to', { name: data.change.to_name || data.change.to })}{/if}
+      </p>
+      <p><strong>{words.step(data.change.kind, data.change.state)}</strong></p>
+      {#if data.change.due_at}<p>{t('orgs.settings.due', { date: words.dateTime(data.change.due_at) })}</p>{/if}
+      {#if data.change.can.approve}
+        <SendForm send={approve}>
+          {#snippet children({ errors, processing })}
+            <ProofFields {errors} />
+            <Actions>
+              <Button variant="danger" disabled={processing}>{t('orgs.settings.approve')}</Button>
+            </Actions>
+          {/snippet}
+        </SendForm>
+      {/if}
+      {#if data.change.can.confirm}
+        <SendForm send={confirm}>
+          {#snippet children({ errors, processing })}
+            <ProofFields {errors} />
+            <Actions>
+              <Button variant="danger" disabled={processing}>{t('orgs.settings.confirm')}</Button>
+            </Actions>
+          {/snippet}
+        </SendForm>
+      {/if}
+      <Button type="button" variant="secondary" disabled={action.busy} onclick={cancel}>{t('orgs.settings.cancel')}</Button>
+    </Card>
+  {:else}
+    {#if data.org.can.transfer}
+      <Card title={t('orgs.settings.transfer')}>
+        <p>{t('orgs.settings.transfer_text')}</p>
+        <SendForm send={transfer}>
+          {#snippet children({ errors, processing })}
+            <Field name="email" label={t('orgs.fields.recipient')} error={errors.email}>
+              <Input type="email" />
+            </Field>
+            <Field name="slug" label={t('orgs.settings.type_slug', { slug: data.org.slug })} error={errors.slug}>
+              <Input autocomplete="off" />
+            </Field>
+            <ProofFields {errors} />
+            <Actions>
+              <Button variant="danger" disabled={processing}>{t('orgs.settings.start_transfer')}</Button>
+            </Actions>
+          {/snippet}
+        </SendForm>
+      </Card>
+    {/if}
+    {#if data.org.can.delete}
+      <Card title={t('orgs.settings.delete')}>
+        <p>{t('orgs.settings.delete_text')}</p>
+        <SendForm send={destroy}>
+          {#snippet children({ errors, processing })}
+            <Field name="slug" label={t('orgs.settings.type_slug', { slug: data.org.slug })} error={errors.slug}>
+              <Input autocomplete="off" />
+            </Field>
+            <ProofFields {errors} />
+            <Actions>
+              <Button variant="danger" disabled={processing}>{t('orgs.settings.delete_org')}</Button>
+            </Actions>
+          {/snippet}
+        </SendForm>
+      </Card>
+    {/if}
+  {/if}
+{/key}

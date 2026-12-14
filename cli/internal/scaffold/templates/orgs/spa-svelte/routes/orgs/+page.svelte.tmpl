@@ -1,0 +1,146 @@
+<script lang="ts">
+  // The user's orgs, the invitations and transfers offered to them, the
+  // deleted orgs they may restore, and the form of a new org (anetos
+  // make:orgs), from +page.ts. Its text is in locales/en/orgs.yaml.
+  import { refreshAll } from '$app/navigation'
+  import { api } from '#lib/api.js'
+  import SendForm from '#lib/components/Form.svelte'
+  import ProofFields from '#lib/components/ProofFields.svelte'
+  import { Actions, ActionsCell, Badge, Button, Card, Empty, Field, Flash, Input, PageHeader, Table, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { orgPath, useAction, useOrgText } from '#lib/orgs.svelte.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+  const words = useOrgText()
+  const notice = useNotice()
+  const action = useAction()
+
+  // done loads the page's data again and shows text.
+  async function done(text: string) {
+    await refreshAll()
+    void notice.show(text)
+  }
+
+  // opened goes to the org with text: one created, joined or restored.
+  async function opened(org: { slug: string }, text: string) {
+    await notice.show(text, orgPath(org))
+  }
+
+  async function create(v: FormData) {
+    const org = await api.orgs.create({ name: text(v, 'name'), slug: text(v, 'slug') })
+    await opened(org, t('orgs.status.created', { org: org.name }))
+  }
+
+  const accept = (id: number) =>
+    action.run(async () => {
+      const org = await api.orgs.invitations.accept({ id })
+      await opened(org, t('orgs.status.joined', { org: org.name }))
+    })
+  const decline = (id: number) =>
+    action.run(async () => {
+      await api.orgs.invitations.decline({ id })
+      await done(t('orgs.status.invitation_declined'))
+    })
+  const declineTransfer = (id: number) =>
+    action.run(async () => {
+      await api.transfers.cancel({ id })
+      await done(t('orgs.status.change_canceled'))
+    })
+  const restore = (id: number) =>
+    action.run(async () => {
+      const org = await api.orgs.restore({ id })
+      await opened(org, t('orgs.status.restored', { org: org.name }))
+    })
+
+  async function acceptTransfer(id: number, name: string, v: FormData) {
+    await api.transfers.accept({ id, password: text(v, 'password'), code: text(v, 'code') })
+    await done(t('orgs.status.transfer_accepted', { org: name }))
+  }
+</script>
+
+<Title text={t('orgs.index.title')} />
+<PageHeader title={t('orgs.index.title')} />
+{#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+{#if data.invitations.length > 0}
+  <Card title={t('orgs.index.invitations')}>
+    <Table>
+      <tbody>
+        {#each data.invitations as inv (inv.id)}
+          <tr>
+            <td>{words.invited(inv)}</td>
+            <ActionsCell>
+              <Button type="button" small disabled={action.busy} onclick={() => accept(inv.id)}>{t('orgs.index.accept')}</Button>
+              <Button type="button" variant="secondary" small disabled={action.busy} onclick={() => decline(inv.id)}>{t('orgs.index.decline')}</Button>
+            </ActionsCell>
+          </tr>
+        {/each}
+      </tbody>
+    </Table>
+  </Card>
+{/if}
+{#each data.transfers as o (o.id)}
+  <Card title={t('orgs.index.offer', { org: o.org.name })}>
+    <p>{t('orgs.index.offer_text')}</p>
+    <SendForm send={(v) => acceptTransfer(o.id, o.org.name, v)} reset>
+      {#snippet children({ errors, processing })}
+        <ProofFields {errors} />
+        <Actions>
+          <Button disabled={processing}>{t('orgs.index.accept_transfer')}</Button>
+        </Actions>
+      {/snippet}
+    </SendForm>
+    <Button type="button" variant="secondary" small disabled={action.busy} onclick={() => declineTransfer(o.id)}>{t('orgs.index.decline_transfer')}</Button>
+  </Card>
+{/each}
+<Card title={t('orgs.index.yours')}>
+  {#if data.orgs.length === 0}
+    <Empty text={t('orgs.index.none')} />
+  {:else}
+    <ul>
+      {#each data.orgs as o (o.id)}
+        <li>
+          <a href={orgPath(o)}>{o.name}</a>
+          {#if o.personal}<Badge>{t('orgs.index.personal')}</Badge>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</Card>
+<Card title={t('orgs.index.new')}>
+  <SendForm send={create}>
+    {#snippet children({ errors, processing })}
+      <Field name="name" label={t('orgs.fields.name')} error={errors.name}>
+        <Input />
+      </Field>
+      <Field name="slug" label={t('orgs.fields.slug')} hint={t('orgs.index.slug_hint')} error={errors.slug}>
+        <Input pattern={'[a-z][a-z0-9\\-]*'} />
+      </Field>
+      <Actions>
+        <Button disabled={processing}>{t('orgs.index.create')}</Button>
+      </Actions>
+    {/snippet}
+  </SendForm>
+</Card>
+{#if data.deleted.length > 0}
+  <Card title={t('orgs.index.deleted')}>
+    <Table>
+      <tbody>
+        {#each data.deleted as o (o.id)}
+          <tr>
+            <td>
+              {o.name}
+              {#if o.purge_at}· {t('orgs.index.purge_at', { date: words.date(o.purge_at) })}{/if}
+            </td>
+            <ActionsCell>
+              <Button type="button" variant="secondary" small disabled={action.busy} onclick={() => restore(o.id)}>{t('orgs.index.restore')}</Button>
+            </ActionsCell>
+          </tr>
+        {/each}
+      </tbody>
+    </Table>
+  </Card>
+{/if}

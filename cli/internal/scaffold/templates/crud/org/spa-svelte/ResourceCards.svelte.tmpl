@@ -1,0 +1,153 @@
+<script lang="ts">
+  // ResourceCards are the cards of an org resource's page, written with
+  // the first resource kind (anetos make:crud --org): who has a role on it
+  // (people, from the page's load), the invitation to it, and API tokens
+  // limited to it, each shown to those whose roles allow it (can). Their
+  // text is in locales/en/org_resources.yaml. The page passes the
+  // resource's endpoints (resource); after a change, the page's data
+  // loads again.
+  import { refreshAll } from '$app/navigation'
+  import { text } from '../form'
+  import { useT } from '../i18n.svelte'
+  import { useNotice } from '../notice.svelte'
+  import { useAction, useOrgText } from '../orgs.svelte'
+  import type { ResourcePeopleResponse, TokenCreated } from '../types/api'
+  import SendForm from './Form.svelte'
+  import ProofFields from './ProofFields.svelte'
+  import { Actions, ActionsCell, Button, Card, Empty, Field, Flash, Input, Note, Select, Table } from './ui'
+
+  let {
+    people,
+    resource,
+  }: {
+    people: ResourcePeopleResponse
+    resource: {
+      give: (who: string, role: string) => Promise<unknown>
+      remove: (who: string) => Promise<unknown>
+      invite: (email: string, role: string) => Promise<unknown>
+      token: (name: string, password: string, code: string) => Promise<TokenCreated>
+    }
+  } = $props()
+  const t = useT()
+  const words = useOrgText()
+  const notice = useNotice()
+  const action = useAction()
+  let token = $state('') // shown once, never kept
+  // The forms start again after their own changes (their keys).
+  let given = $state(0)
+  let invited = $state(0)
+  // The narrowest role first: the forms' default.
+  const roles = $derived([...people.roles].reverse().map((r) => ({ value: r, label: words.roleName(r) })))
+  const name = (p: { name: string; team: boolean }) => (p.team ? t('orgs.members.team', { team: p.name }) : p.name)
+  const choices = $derived(people.choices.map((c) => ({ value: c.who, label: name(c) })))
+
+  // done loads the page's data again and shows text.
+  async function done(text: string) {
+    await refreshAll()
+    void notice.show(text)
+  }
+
+  const remove = (who: string) =>
+    action.run(async () => {
+      await resource.remove(who)
+      await done(t('org_resources.status.removed'))
+      given++
+    })
+
+  async function give(v: FormData) {
+    await resource.give(text(v, 'who'), text(v, 'role'))
+    await done(t('org_resources.status.given'))
+    given++
+  }
+
+  async function invite(v: FormData) {
+    const email = text(v, 'email')
+    await resource.invite(email, text(v, 'role'))
+    await done(t('orgs.status.invited', { email }))
+    invited++
+  }
+
+  async function create(v: FormData) {
+    const created = await resource.token(text(v, 'name'), text(v, 'password'), text(v, 'code'))
+    token = created.token
+  }
+</script>
+
+<Card title={t('org_resources.people.title')}>
+  {#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+  {#if people.people.length === 0}
+    <Empty text={t('org_resources.people.empty')} />
+  {:else}
+    <Table>
+      <tbody>
+        {#each people.people as p (p.who)}
+          <tr>
+            <td>{name(p)}</td>
+            <td>{words.roleName(p.role)}</td>
+            <ActionsCell>
+              {#if people.can.give && (!p.team || people.can.give_teams)}
+                <Button type="button" variant="danger" small disabled={action.busy} onclick={() => remove(p.who)}>{t('org_resources.people.remove')}</Button>
+              {/if}
+            </ActionsCell>
+          </tr>
+        {/each}
+      </tbody>
+    </Table>
+  {/if}
+  {#if people.can.give}
+    <!-- A new form after each change of the roles (key): the next one's choices. -->
+    {#key given}
+      <SendForm send={give}>
+        {#snippet children({ errors, processing })}
+          <Field name="who" label={t('org_resources.fields.who')} error={errors.who}>
+            <Select options={choices} />
+          </Field>
+          <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+            <Select options={roles} />
+          </Field>
+          <Actions>
+            <Button disabled={processing}>{t('org_resources.people.give')}</Button>
+          </Actions>
+        {/snippet}
+      </SendForm>
+    {/key}
+  {/if}
+</Card>
+{#if people.can.invite}
+  <Card title={t('org_resources.invite.title')}>
+    {#key invited}
+      <SendForm send={invite}>
+        {#snippet children({ errors, processing })}
+          <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+            <Input type="email" />
+          </Field>
+          <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+            <Select options={roles} />
+          </Field>
+          <Actions>
+            <Button disabled={processing}>{t('org_resources.invite.send')}</Button>
+          </Actions>
+        {/snippet}
+      </SendForm>
+    {/key}
+  </Card>
+{/if}
+{#if people.can.token}
+  <Card title={t('org_resources.token.title')}>
+    {#if token}
+      <Note>{t('org_resources.token.shown_once')} <code>{token}</code></Note>
+    {/if}
+    <p>{t('org_resources.token.text')}</p>
+    <SendForm send={create} reset>
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('org_resources.fields.token')} error={errors.name}>
+          <Input />
+        </Field>
+        <ProofFields {errors} />
+        <Actions>
+          <Button variant="secondary" disabled={processing}>{t('org_resources.token.create')}</Button>
+        </Actions>
+      {/snippet}
+    </SendForm>
+  </Card>
+{/if}

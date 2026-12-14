@@ -1,0 +1,127 @@
+<script lang="ts">
+  // The page an invitation's email links to (/invitations#<token>, anetos
+  // make:orgs): it takes the token out of the address bar (browsers don't
+  // send what follows # either, so it stays out of logs), shows the
+  // invitation (POST /api/v1/invitations/lookup), and accepts it, logged
+  // in as the invited address, or declines it.
+  import { goto } from '$app/navigation'
+  import { page } from '$app/state'
+  import { onMount } from 'svelte'
+  import { api, errorText, isStatus } from '#lib/api.js'
+  import { returnAfterLogin, useAuth } from '#lib/auth.svelte.js'
+  import { Actions, Button, Card, Flash, Narrow, Title } from '#lib/components/ui/index.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { orgPath, useAction, useOrgText } from '#lib/orgs.svelte.js'
+  import type { InvitationView } from '#lib/types/api.js'
+
+  // The invitation's token, kept while the invited user logs in or
+  // registers (the session's storage: the tab's own), so it comes back.
+  const key = 'invitation'
+
+  function keep(token: string) {
+    try {
+      sessionStorage.setItem(key, token)
+    } catch {
+      // no storage: the link opens it again
+    }
+  }
+
+  function kept(): string {
+    try {
+      return sessionStorage.getItem(key) ?? ''
+    } catch {
+      return ''
+    }
+  }
+
+  function forget() {
+    try {
+      sessionStorage.removeItem(key)
+    } catch {
+      // no storage
+    }
+  }
+
+  const t = useT()
+  const words = useOrgText()
+  const auth = useAuth()
+  const notice = useNotice()
+  const action = useAction()
+  const token = page.url.hash.slice(1) || kept()
+  let invitation = $state<InvitationView>()
+  let failure = $state('')
+  let notFound = $state(false)
+
+  onMount(() => {
+    if (page.url.hash) {
+      // Through the router, which would put back an address it didn't make.
+      void goto(page.url.pathname + page.url.search, { replace: true, shallow: true, state: page.state })
+    }
+    if (!token) return
+    keep(token)
+    api.orgs.invitations.lookup({ token }).then(
+      (inv) => {
+        invitation = inv
+      },
+      (err: unknown) => {
+        notFound = isStatus(err, 404) || isStatus(err, 400)
+        if (notFound) forget() // not offered again
+        else failure = errorText(err)
+      },
+    )
+  })
+
+  const accept = () =>
+    action.run(async () => {
+      const org = await api.orgs.invitations.accept({ token })
+      forget()
+      await notice.show(t('orgs.status.joined', { org: org.name }), orgPath(org))
+    })
+
+  const decline = () =>
+    action.run(async () => {
+      try {
+        await api.orgs.invitations.decline({ token })
+      } catch (err) {
+        if (!isStatus(err, 404)) throw err // gone already: nothing to decline
+      }
+      forget()
+      await notice.show(t('orgs.status.invitation_declined'), auth.user ? '/orgs' : '/')
+    })
+
+  // Back here after logging in or registering.
+  const comeBack = () => returnAfterLogin('/invitations')
+</script>
+
+<Title text={t('orgs.link.title')} />
+{#if !token || notFound}
+  <Narrow>
+    <h1>{t('orgs.link.title')}</h1>
+    <p>{token ? t('orgs.errors.invitation_invalid') : t('orgs.link.no_token')}</p>
+  </Narrow>
+{:else if failure}
+  <Flash tone="error">{failure}</Flash>
+{:else if invitation}
+  <Narrow>
+    <h1>{t('orgs.link.join', { org: invitation.org.name })}</h1>
+    {#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
+    <Card>
+      <p>{words.invited(invitation)}</p>
+      <p>{t('orgs.link.for', { email: invitation.email })}</p>
+      {#if auth.user}
+        <Actions>
+          <Button type="button" disabled={action.busy} onclick={accept}>{t('orgs.index.accept')}</Button>
+        </Actions>
+      {:else if auth.user === null}
+        <p>
+          {t('orgs.link.log_in')}
+          <a href="/login" onclick={comeBack}>{t('orgs.link.login')}</a>
+          ·
+          <a href="/register" onclick={comeBack}>{t('orgs.link.register')}</a>
+        </p>
+      {/if}
+      <Button type="button" variant="secondary" small disabled={action.busy} onclick={decline}>{t('orgs.index.decline')}</Button>
+    </Card>
+  </Narrow>
+{/if}

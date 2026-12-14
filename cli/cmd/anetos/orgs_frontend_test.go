@@ -14,7 +14,7 @@ import (
 // write pages for (design D515: React first, then Vue and Svelte), and
 // the API project's SPAs ("spa-" and the framework; D530: React, then
 // Vue).
-var orgsFrontends = []string{"react", "vue", "svelte", "spa-react", "spa-vue"}
+var orgsFrontends = []string{"react", "vue", "svelte", "spa-react", "spa-vue", "spa-svelte"}
 
 // Each Inertia stack's and SPA's organization pages build (design D516,
 // D537): a project with make:auth, make:orgs and the kinds of orgKinds,

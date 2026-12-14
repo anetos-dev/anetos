@@ -1,0 +1,15 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PageLoad } from './$types'
+
+// A team of the org, and the org's members to add to it (anetos
+// make:orgs); one the API doesn't have is the missing page.
+export const load: PageLoad = async ({ params, parent }) => {
+  await parent() // after the org's
+  try {
+    const [team, members] = await Promise.all([api.teams.show({ org: params.org, id: Number(params.id) }), api.members.index({ org: params.org })])
+    return { team, members }
+  } catch (err) {
+    failed(err)
+  }
+}

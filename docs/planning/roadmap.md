@@ -866,6 +866,7 @@ was the GCS driver and AD2 the admin dashboard.
 | GEN3 Design | ✅ Designed 2026-12-14 (design D530–D537; Samiul's choices: three parts by framework, the API saying what the user may do (`can`), `ORGS_STRATEGY=path` only for the SPAs, the limited-token card kept): the Inertia stacks' pages on the generated client, the org from the URL, keys and times shown from the catalogs, children's sections loaded by the parent's page |
 | GEN3a | ✅ Built 2026-12-14 (design D538–D541, review117): `make:orgs` and `make:crud --org`/`--parent` in an API project's React SPA (the user's orgs, the invitation link's page, an org's overview, members, teams, a team and settings; a kind's Index/Show/Form, a child's link on its parent's page, the people cards), `orgs.tsx` shared by them; the org API's `can` and names; `make test-orgs ORGS_FRAMEWORK=react` and CI's react `orgs` job build the SPA too; checked in a browser (found an empty lookup on `/invitations`, fixed) |
 | GEN3b | ✅ Built 2026-12-15 (design D542, review118): `make:orgs` and `make:crud --org`/`--parent` in an API project's Vue SPA, GEN3a's pages as Vue components (`orgs.ts`, `OrgLayout.vue`); CI's vue `orgs` job builds the SPA too; checked in a browser (found removing oneself reading the dropped org, fixed) |
+| GEN3c | ✅ Built 2026-12-15 (design D543–D546, review119): `make:orgs` and `make:crud --org`/`--parent` in an API project's Svelte SPA, as SvelteKit folders under `routes/(user)/orgs/` (the org loaded by the `[org]` folder's layout, each page's data by its `+page.ts`); `auth.svelte.ts` gains `returnAfterLogin` for the invitation's page; CI's svelte `orgs` job builds the SPA too; checked in a browser |
 
 ---
 
@@ -1084,3 +1085,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-14 | GEN3 designed (D530–D537) and split in GEN3a (React), GEN3b (Vue), GEN3c (Svelte) |
 | 2026-12-14 | GEN3a built: the React SPA's organizations (D538–D541) |
 | 2026-12-15 | GEN3b built: the Vue SPA's organizations (D542) |
+| 2026-12-15 | GEN3c built: the Svelte SPA's organizations (D543–D546); GEN3 done |

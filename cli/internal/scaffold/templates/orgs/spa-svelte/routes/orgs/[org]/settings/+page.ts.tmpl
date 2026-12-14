@@ -1,0 +1,16 @@
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { PendingResponse } from '#lib/types/api.js'
+import type { PageLoad } from './$types'
+
+// The org's pending transfer or deletion, to its owners (anetos
+// make:orgs).
+export const load: PageLoad = async ({ params, parent }) => {
+  const { org } = await parent()
+  try {
+    const pending: PendingResponse = org.can.transfer || org.can.delete ? await api.orgs.change({ org: params.org }) : { change: null }
+    return { change: pending.change }
+  } catch (err) {
+    failed(err)
+  }
+}

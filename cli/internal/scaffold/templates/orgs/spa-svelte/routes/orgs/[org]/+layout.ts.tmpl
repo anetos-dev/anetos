@@ -1,0 +1,16 @@
+// An org's pages (anetos make:orgs), at /orgs/<slug>/…: their data's org
+// is the org of the URL, with what the user may do in it (org.can). It
+// loads again for another slug, and when a page reloads its data after a
+// change (refreshAll). An org the user isn't in is the missing page.
+import { api } from '#lib/api.js'
+import { failed } from '#lib/load.js'
+import type { LayoutLoad } from './$types'
+
+export const load: LayoutLoad = async ({ params, parent }) => {
+  await parent() // after (user)/+layout.ts's login check
+  try {
+    return { org: await api.orgs.show({ org: params.org }) }
+  } catch (err) {
+    failed(err)
+  }
+}

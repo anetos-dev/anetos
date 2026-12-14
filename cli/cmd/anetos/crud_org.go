@@ -82,6 +82,9 @@ func makeOrgCrud(ctx context.Context, root string, pos []string, opts scaffold.O
 		steps := "go build ./... && go test ./..."
 		if res.API {
 			steps = "go build ./... && go run . openapi && go test ./..."
+			if res.SPA != "" {
+				steps = "go build ./... && go run . openapi && go run . types && go test ./..."
+			}
 		}
 		if scaffold.InertiaFramework(root) != "" {
 			steps = "go build ./... && go run . types && go test ./..."

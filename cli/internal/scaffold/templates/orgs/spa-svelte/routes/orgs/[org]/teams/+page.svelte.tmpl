@@ -1,0 +1,46 @@
+<script lang="ts">
+  // The org's teams, with the form of a new one to those who manage them
+  // (anetos make:orgs), from +page.ts.
+  import { goto } from '$app/navigation'
+  import { api } from '#lib/api.js'
+  import SendForm from '#lib/components/Form.svelte'
+  import { Actions, Button, Card, Empty, Field, Input, PageHeader, Title } from '#lib/components/ui/index.js'
+  import { text } from '#lib/form.js'
+  import { useT } from '#lib/i18n.svelte.js'
+  import { orgPath } from '#lib/orgs.svelte.js'
+  import type { PageProps } from './$types'
+
+  let { data }: PageProps = $props()
+  const t = useT()
+
+  async function create(v: FormData) {
+    const team = await api.teams.create({ org: data.org.slug, name: text(v, 'name') })
+    await goto(orgPath(data.org, '/teams/' + team.id))
+  }
+</script>
+
+<Title text={t('teams.title')} />
+<PageHeader title={t('teams.title')} lead={data.org.name} />
+{#if data.teams.length === 0}
+  <Empty text={t('teams.empty')} />
+{:else}
+  <ul>
+    {#each data.teams as team (team.id)}
+      <li><a href={orgPath(data.org, '/teams/' + team.id)}>{team.name}</a></li>
+    {/each}
+  </ul>
+{/if}
+{#if data.org.can.manage_teams}
+  <Card title={t('teams.new')}>
+    <SendForm send={create}>
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+          <Input />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('teams.create')}</Button>
+        </Actions>
+      {/snippet}
+    </SendForm>
+  </Card>
+{/if}
