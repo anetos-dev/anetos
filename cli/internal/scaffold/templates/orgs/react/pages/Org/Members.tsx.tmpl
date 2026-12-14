@@ -37,7 +37,7 @@ export default function Members({ members, roles, targets, invitations, canManag
               <ActionsCell>
                 {canManage && (
                   <>
-                    <Form action={route('members.update', { user: m.userId })} method="put" resetOnSuccess>
+                    <Form action={route('members.update', { user: m.userId })} method="put" resetOnSuccess={['password', 'code']}>
                       {({ processing }) => (
                         <Cluster>
                           <Select name="role" id={'role-' + m.userId} options={roles} defaultValue={m.role} aria-label={t('orgs.members.role')} />

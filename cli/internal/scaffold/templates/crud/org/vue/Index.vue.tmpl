@@ -1,0 +1,88 @@
+[[- $o := .Org -]]
+<script setup lang="ts">
+// [[.Plural]]/Index lists a page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]]
+// --parent=[[$o.Parent.Model]][[end]]): yours to change. Its links are the props' URLs, empty
+// for those the user's roles don't allow. Its text is in
+// locales/en/[[.Key]].yaml.
+import { Head, Link, usePage } from '@inertiajs/vue3'
+import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, LinkButton, PageHeader, Pagination, PostButton, SROnly, Table } from '../../components/ui'
+import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+import type { [[.Plural]]IndexProps } from '../../types/pages'
+
+const { page } = defineProps<[[.Plural]]IndexProps>()
+const t = useT()
+[[- if .HasListFormat]]
+const f = useFormat()
+[[- end]]
+const inertia = usePage()
+const at = (n: number) => (n >= 1 && n <= page.last_page ? inertia.url.split('?')[0] + '?page=' + n : undefined)
+</script>
+
+<template>
+  <Head :title="t('[[.Key]].title')" />
+  <PageHeader :title="t('[[.Key]].title')"[[if not $o.Child]] :lead="inertia.props.org?.name"[[end]]>
+    <LinkButton v-if="newUrl" :href="newUrl">{{ t('[[.Key]].new') }}</LinkButton>
+  </PageHeader>
+  <Empty v-if="page.total === 0" :text="t('[[.Key]].empty')" />
+  <template v-else>
+    <Table>
+      <thead>
+        <tr>
+[[- if not .TitleF]]
+          <th>#</th>
+[[- end]]
+[[- range .ListFields]]
+          <th>{{ t('[[$.Key]].fields.[[.Name]]') }}</th>
+[[- end]]
+          <th><SROnly :text="t('[[.Key]].actions')" /></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="row in page.data" :key="row.id">
+[[- if not .TitleF]]
+          <td>
+            <Link :href="row.url">{{ row.id }}</Link>
+          </td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+          <td>
+            <Link :href="row.url">{{ row.[[.Name]] }}</Link>
+          </td>
+[[- else if eq .Kind "bool"]]
+          <td>
+            <Badge v-if="row.[[.Name]]" tone="success">{{ t('[[$.Key]].answer_yes') }}</Badge>
+            <Badge v-else>{{ t('[[$.Key]].answer_no') }}</Badge>
+          </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+          <td>{{ f.number(row.[[.Name]]) }}</td>
+[[- else if eq .Kind "date"]]
+          <td>{{ row.[[.Name]] && f.date(row.[[.Name]]) }}</td>
+[[- else]]
+          <td>{{ row.[[.Name]] }}</td>
+[[- end]]
+[[- end]]
+          <ActionsCell>
+            <LinkButton v-if="row.editUrl" :href="row.editUrl" variant="secondary" small>{{ t('[[.Key]].edit') }}</LinkButton>
+            {{ ' ' }}
+            <PostButton v-if="row.deleteUrl" :href="row.deleteUrl" method="delete" variant="danger" small>{{ t('[[.Key]].delete') }}</PostButton>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+    <Pagination
+      v-if="page.last_page > 1"
+      :label="t('[[.Key]].pages')"
+      :prev="at(page.current_page - 1)"
+      :prev-label="t('[[.Key]].previous')"
+      :status="t('[[.Key]].page', { page: page.current_page, pages: page.last_page })"
+      :next="at(page.current_page + 1)"
+      :next-label="t('[[.Key]].next')"
+    />
+  </template>
+[[- if $o.Child]]
+  <p>
+    <Link :href="backUrl">{{ t('[[.Key]].back_parent') }}</Link>
+  </p>
+[[- end]]
+</template>

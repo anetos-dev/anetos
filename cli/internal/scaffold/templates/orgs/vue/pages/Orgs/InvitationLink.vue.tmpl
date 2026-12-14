@@ -1,0 +1,31 @@
+<script setup lang="ts">
+// Orgs/InvitationLink is the page an invitation's email links to
+// (/invitations#<token>, anetos make:orgs): it posts the token, which
+// browsers don't send in the URL after #, so it stays out of logs, and
+// takes it out of the address bar.
+import { Head, router } from '@inertiajs/vue3'
+import { onMounted, ref } from 'vue'
+import { Narrow } from '../../components/ui'
+import { useT } from '../../i18n'
+import { route } from '../../types/routes'
+
+const t = useT()
+const noToken = ref(false)
+onMounted(() => {
+  const token = location.hash.slice(1)
+  history.replaceState(history.state, '', location.pathname)
+  if (!token) {
+    noToken.value = true
+    return
+  }
+  router.post(route('invitations.open'), { token }, { replace: true })
+})
+</script>
+
+<template>
+  <Narrow>
+    <Head :title="t('orgs.link.title')" />
+    <h1>{{ t('orgs.link.title') }}</h1>
+    <p v-if="noToken">{{ t('orgs.link.no_token') }}</p>
+  </Narrow>
+</template>

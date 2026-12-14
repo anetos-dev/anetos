@@ -58,6 +58,13 @@ type inertiaStack struct {
 	sectionImport   func(component string) string
 	pagePropsImport *regexp.Regexp
 	orgNavMembers   *regexp.Regexp
+	// orgPages are the framework's own pages and components make:orgs
+	// writes besides orgsPages (Vue's InlineProof, a component a file).
+	orgPages []string
+	// navLinkImport is the layout's import of NavLink, which addMainNav
+	// takes out when MainNav took its only use; nil where the layout
+	// declares NavLink.
+	navLinkImport *regexp.Regexp
 }
 
 // layout is the stack's layout, relative to the project.
@@ -106,7 +113,26 @@ var inertiaStacks = map[string]inertiaStack{
 		navLink: func(route, key string) string {
 			return fmt.Sprintf("<NavLink route=%q :label=\"t('%s')\" />", route, key)
 		},
-		rawHTML: "v-html",
+		rawHTML:       "v-html",
+		homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="home" :label="t\('nav\.home'\)" />[ \t]*(\r?)$`),
+		mainNav:       "<MainNav />",
+		mainNavImport: "import MainNav from './components/MainNav.vue'",
+		prefixLine:    regexp.MustCompile(`(?m)^([ \t]*)setRoutePrefix\(page\.props\.routePrefix\)[^\r\n]*(\r?)$`),
+		routeParams:   "setRouteParams({ org: page.props.org?.slug }) // the org's, which route() fills {org} with (anetos make:orgs)",
+		routesImport:  regexp.MustCompile(`(?m)^(import \{[^}\n]*\bsetRoutePrefix)\b([^}\n]*\} from '\./types/routes')`),
+		noticeLine:    regexp.MustCompile(`(?m)^([ \t]*)<Flash v-if="page\.props\.notice">\{\{ page\.props\.notice \}\}</Flash>[ \t]*(\r?)$`),
+		errorFlash:    `<Flash v-if="page.props.error" tone="error">{{ page.props.error }}</Flash>`,
+		childMarker:   "<!-- make:crud --parent adds the children's links and lists here. -->",
+		sectionUse: func(component, prop string) string {
+			return fmt.Sprintf("<%s :section=%q />", component, prop)
+		},
+		sectionImport: func(component string) string {
+			return fmt.Sprintf("import %s from '../../components/%s.vue'", component, component)
+		},
+		pagePropsImport: regexp.MustCompile(`(?m)^()import type \{ \w+Props \} from '\.\./\.\./types/pages'`),
+		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="members\.index" `),
+		orgPages:        []string{"components/InlineProof"},
+		navLinkImport:   regexp.MustCompile(`(?m)^import NavLink from '\./components/NavLink\.vue'\r?\n`),
 	},
 	"svelte": {
 		name: "Svelte", adapter: "@inertiajs/svelte", ext: ".svelte", entry: "src/app.ts", ui: "src/components/ui/",

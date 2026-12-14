@@ -3791,6 +3791,20 @@ Samiul's choices unless marked):
   `messages` prop, which holds every catalog string); the cli tests run a
   react org project's Go tests, and `TestOrgsFrontend` (`make
   test-orgs`, CI's `orgs` jobs) builds and type-checks its pages (D527).
+- Built (GEN2b, Claude's calls; nothing left to Samiul, D515–D522
+  covering it): the vue stack's org pages are the react stack's as Vue
+  components, a component a file (a table row's `InlineProof` apart from
+  `ProofFields`), with the pages' named props types (`MembersProps`);
+  a parent's page uses a child's section by its prop's name
+  (`<TasksSection :section="tasksSection" />`); `make:orgs` takes the
+  layout's `NavLink` import out once `MainNav` has taken its only use (an
+  unused import fails `vue-tsc`). `NavLink`'s link follows the page's
+  props, which every visit replaces, so the org's links change with the
+  org (checked in a browser, between two orgs, without a full load).
+  Review115: the Bulma `Select` gave its attributes to its wrapper (now
+  to the `<select>`, as `Checkbox` does), and the members page's role
+  form reset its select to the old role after a change (both stacks now
+  reset only the password and code) (D528).
 
 ---
 
@@ -4890,6 +4904,7 @@ unless new information arrives), **Open**, **Superseded**.
 | D525 | Shared `error` prop; org routes with the XSRF cookie and `inertia.Middleware`; `GET /invitations/open` redirects; token pages encrypt their history | Accepted (review114) | Found in the browser check and the review: a first visitor's invitation failed CSRF, a reload answered 405, tokens sat in history |
 | D526 | A child's section is the parent's props field `<Models>Section`, added at marker lines of the parent's props, `Show` and page | Accepted (review114) | `People` as a child's plural clashed with a resource's people cards |
 | D527 | Inertia assertions read the props without the `messages` prop; `TestOrgsFrontend` builds each stack's org pages | Accepted (review114) | The catalog in `messages` made text assertions trivially true |
+| D528 | The vue stack's org pages: the react stack's as Vue components, a component a file, sections used by prop name, the layout's unused `NavLink` import taken out | Accepted (review115) | The pages behave alike in both stacks; Vue's conventions where they differ |
 
 ---
 
@@ -5049,3 +5064,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-14 | The queue and cache conformance suites' window checks made stall-tolerant after a flaky MySQL Lease failure in CI's coverage job: D514; review113's findings fixed (a lock test's late release, mid-window checks, clock slack, `FailedAt` after a stall) |
 | 2026-12-14 | GEN2 (the Inertia stacks' organizations) designed: D515, D516 (Samiul's choices: by framework, an `orgs` CI job per framework), D517–D522 |
 | 2026-12-14 | GEN2a (the react stack's `make:orgs` and `make:crud --org`) built: D523–D527; review114's findings fixed; the slug field's `pattern` fixed in the web stack and `examples/orgs` |
+| 2026-12-14 | GEN2b (the vue stack's organizations) built: D528 |

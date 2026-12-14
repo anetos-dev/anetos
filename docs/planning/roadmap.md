@@ -859,6 +859,7 @@ was the GCS driver and AD2 the admin dashboard.
 | CT1 Conformance windows | ✅ Done 2026-12-14 (design D514): MySQL's queue Lease test failed in CI's coverage job on GEN1b's push, a stall of more than its 300 ms lease. `internal/windowtest` runs each window check of `queue/queuetest` (Delay, Lease, Release) and `cache/cachetest` (Expiry, Replace, Increment, Locks) again on fresh state with a window twice as long when the check ran after the window could have ended, four tries in all, and checks each window halfway through, so a store that ends one early fails (Samiul's choices: elapsed time, both suites). Review113's findings fixed: a lock test's release goroutine that could free a later hold, the stores' millisecond clocks (5 ms slack), testFail's `FailedAt` check after a stall, a store cutting windows to a quarter that passed the queue suite |
 | GEN2 Design | ✅ Designed 2026-12-14 (design D515–D522; Samiul's choices: three parts by framework, an `orgs` CI job per framework): the Go stays GEN1's with Inertia renders, an Inertia page per templ page, the org in the shared props and the Layout's nav, children through the parent's props, the existing components |
 | GEN2a | ✅ Built 2026-12-14 (design D523–D527, review114): `make:orgs` and `make:crud --org`/`--parent` in the react stack (org, member, team, settings and invitation pages; a kind's Index/Show/Form, a child's section, the people cards); `routes.ts` fills `{org}` (`RouteInfo.Filled`, `setRouteParams`); the generated tests read the props; `make test-orgs` and CI's `orgs` job build the pages; checked in a browser (found the invitation page's CSRF cookie and the slug pattern, fixed) |
+| GEN2b | ✅ Built 2026-12-14 (design D528): `make:orgs` and `make:crud --org`/`--parent` in the vue stack, the react stack's pages as Vue components (`InlineProof` a component of its own); the layout's unused `NavLink` import taken out; CI's `orgs` job for vue; checked in a browser, switching orgs included |
 
 ---
 
@@ -1072,3 +1073,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-14 | CT1 (stall-tolerant window checks in the queue and cache conformance suites) added and done, after a flaky test in CI's coverage job (design D514) |
 | 2026-12-14 | GEN2 designed (D515–D522) and split in GEN2a (React), GEN2b (Vue), GEN2c (Svelte) |
 | 2026-12-14 | GEN2a built: the react stack's organizations (D523–D527) |
+| 2026-12-14 | GEN2b built: the vue stack's organizations (D528) |

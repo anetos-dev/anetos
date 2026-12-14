@@ -57,7 +57,8 @@ All notable changes to this project are documented here. The format follows
   invitation, an org's overview, members, teams and settings, a kind's
   list, page and form, a resource's people, invitation and token cards,
   a child's section on its parent's page; `MainNav` and the shared `org`
-  and `error` props. The vue and svelte stacks follow (GEN2b, GEN2c).
+  and `error` props. The vue stack's are the same pages as Vue
+  components (GEN2b); the svelte stack's follow (GEN2c).
 - `routes.ts` (`web/typescript`) makes optional the parameters the
   server fills from the request (an org's `{org}`), and
   `setRouteParams` gives `route()` their values (GEN2a);
@@ -70,6 +71,12 @@ All notable changes to this project are documented here. The format follows
   (GEN1a).
 
 ### Fixed
+- The vue stack's `Select` with Bulma put the attributes it was given
+  (`name`, `id`, `aria-label`) on its wrapper, not on the `<select>`: a
+  select outside a `Field` posted nothing (GEN2b).
+- The org members page's role form, after a change, put the role's
+  select back to the role it showed first; it now resets only the
+  password and code (GEN2b).
 - The queue and cache conformance suites (`queue/queuetest`,
   `cache/cachetest`) tolerate a stalled machine: a check that a delay,
   lease or ttl still lasts counts only when it ran before the window

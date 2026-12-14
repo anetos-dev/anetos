@@ -1,0 +1,71 @@
+<script setup lang="ts">
+// ResourceCards are the cards of an org resource's page, written with
+// the first resource kind (anetos make:crud --org): who has a role on it,
+// the invitation to it, and API tokens limited to it, each shown to those
+// whose roles allow it. Their text is in locales/en/org_resources.yaml.
+import { Form } from '@inertiajs/vue3'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Input, Note, Select, Table } from './ui'
+import { useT } from '../i18n'
+import type { ResourcePeopleProps } from '../types/api'
+
+defineProps<{ people: ResourcePeopleProps }>()
+const t = useT()
+</script>
+
+<template>
+  <Card :title="t('org_resources.people.title')">
+    <Empty v-if="people.grants.length === 0" :text="t('org_resources.people.empty')" />
+    <Table v-else>
+      <tbody>
+        <tr v-for="g in people.grants" :key="g.who">
+          <td>{{ g.name }}</td>
+          <td>{{ g.roleName }}</td>
+          <ActionsCell>
+            <Form v-if="g.canRemove" v-slot="{ processing }" :action="people.removeUrl" method="post">
+              <input type="hidden" name="who" :value="g.who" />
+              <Button variant="danger" small :disabled="processing">{{ t('org_resources.people.remove') }}</Button>
+            </Form>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+    <Form v-if="people.canGive" v-slot="{ errors, processing }" :action="people.giveUrl" method="post">
+      <Field name="who" :label="t('org_resources.fields.who')" :error="errors.who">
+        <Select :options="people.choices" />
+      </Field>
+      <Field name="role" :label="t('org_resources.fields.role')" :error="errors.role">
+        <Select :options="people.roles" />
+      </Field>
+      <Actions>
+        <Button :disabled="processing">{{ t('org_resources.people.give') }}</Button>
+      </Actions>
+    </Form>
+  </Card>
+  <Card v-if="people.canInvite" :title="t('org_resources.invite.title')">
+    <Form v-slot="{ errors, processing }" :action="people.inviteUrl" method="post" reset-on-success>
+      <Field name="email" :label="t('orgs.fields.email')" :error="errors.email">
+        <Input type="email" />
+      </Field>
+      <Field name="role" :label="t('org_resources.fields.role')" :error="errors.role">
+        <Select :options="people.roles" />
+      </Field>
+      <Actions>
+        <Button :disabled="processing">{{ t('org_resources.invite.send') }}</Button>
+      </Actions>
+    </Form>
+  </Card>
+  <Card v-if="people.canToken" :title="t('org_resources.token.title')">
+    <Note v-if="people.token">
+      {{ t('org_resources.token.shown_once') }} <code>{{ people.token }}</code>
+    </Note>
+    <p>{{ t('org_resources.token.text') }}</p>
+    <Form v-slot="{ errors, processing }" :action="people.tokenUrl" method="post" reset-on-success>
+      <Field name="name" :label="t('org_resources.fields.token')" :error="errors.name">
+        <Input />
+      </Field>
+      <Actions>
+        <Button variant="secondary" :disabled="processing">{{ t('org_resources.token.create') }}</Button>
+      </Actions>
+    </Form>
+  </Card>
+</template>

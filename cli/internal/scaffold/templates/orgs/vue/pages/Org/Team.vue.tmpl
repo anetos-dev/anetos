@@ -1,0 +1,55 @@
+<script setup lang="ts">
+// Org/Team shows a team's members, with the forms to add and remove them,
+// rename the team and delete it (anetos make:orgs).
+import { Form, Head, Link } from '@inertiajs/vue3'
+import { Actions, ActionsCell, Button, Card, Empty, Field, Input, PageHeader, PostButton, Select, Table } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { TeamProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+defineProps<TeamProps>()
+const t = useT()
+</script>
+
+<template>
+  <Head :title="team.name" />
+  <PageHeader :title="team.name" :lead="t('teams.lead')">
+    <PostButton v-if="canManage" :href="route('teams.delete', { id: team.id })" method="delete" variant="danger">{{ t('teams.delete') }}</PostButton>
+  </PageHeader>
+  <Empty v-if="members.length === 0" :text="t('teams.no_members')" />
+  <Table v-else>
+    <tbody>
+      <tr v-for="m in members" :key="m.userId">
+        <td>{{ m.name }}</td>
+        <ActionsCell>
+          <PostButton v-if="canManage" :href="route('teams.members.remove', { id: team.id, user: m.userId })" method="delete" variant="danger" small>{{ t('teams.remove') }}</PostButton>
+        </ActionsCell>
+      </tr>
+    </tbody>
+  </Table>
+  <template v-if="canManage">
+    <Card :title="t('teams.add')">
+      <Form v-slot="{ errors, processing }" :action="route('teams.members.add', { id: team.id })" method="post">
+        <Field name="user" :label="t('teams.fields.member')" :error="errors.user">
+          <Select :options="candidates" />
+        </Field>
+        <Actions>
+          <Button :disabled="processing">{{ t('teams.add') }}</Button>
+        </Actions>
+      </Form>
+    </Card>
+    <Card :title="t('teams.rename')">
+      <Form v-slot="{ errors, processing }" :action="route('teams.update', { id: team.id })" method="put">
+        <Field name="name" :label="t('teams.fields.name')" :error="errors.name">
+          <Input :defaultValue="team.name" />
+        </Field>
+        <Actions>
+          <Button variant="secondary" :disabled="processing">{{ t('teams.save') }}</Button>
+        </Actions>
+      </Form>
+    </Card>
+  </template>
+  <p>
+    <Link :href="route('teams.index')">{{ t('teams.back') }}</Link>
+  </p>
+</template>

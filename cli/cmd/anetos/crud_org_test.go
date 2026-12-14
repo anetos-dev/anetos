@@ -77,7 +77,7 @@ func orgCrudProject(t *testing.T, stack, db string) string {
 	return dir
 }
 
-// TestMakeCrudOrg makes a web, an API and a react project with make:orgs
+// TestMakeCrudOrg makes a web, an API, a react and a vue project with make:orgs
 // and every kind of make:crud --org, and runs their tests: each kind's
 // routes, crossing orgs and permissions, and who sees and changes what.
 func TestMakeCrudOrg(t *testing.T) {
@@ -196,13 +196,43 @@ func TestMakeCrudOrg(t *testing.T) {
 		goIn(t, dir, nil, "vet", "./...")
 		goIn(t, dir, nil, "test", "-count=1", "./...")
 	})
+	// The vue stack: the same Go (tested above and, with its pages built,
+	// by TestOrgsFrontend/vue); the edits of its own files.
+	t.Run("vue", func(t *testing.T) {
+		dir := orgCrudProject(t, "vue", "")
+		layout := read(t, filepath.Join(dir, "frontend/src/Layout.vue"))
+		for _, want := range []string{"<MainNav />", "setRouteParams({ org: page.props.org?.slug })", "import { route, setRoutePrefix, setRouteParams } from './types/routes'", `<Flash v-if="page.props.error" tone="error">`} {
+			if !strings.Contains(layout, want) {
+				t.Errorf("Layout.vue lacks %q", want)
+			}
+		}
+		if strings.Contains(layout, "NavLink") {
+			t.Error("Layout.vue keeps NavLink, which MainNav took the place of (an unused import fails vue-tsc)")
+		}
+		for file, want := range map[string]string{
+			"frontend/src/components/MainNav.vue":  `<NavLink route="projects.index" :label="t('projects.title')" />`,
+			"frontend/src/pages/Projects/Show.vue": `<NotesSection :section="notesSection" />`,
+			"frontend/src/pages/Tasks/Show.vue":    `<SubtasksSection :section="subtasksSection" />`,
+			"frontend/src/pages/Boards/Show.vue":   "import CardsSection from '../../components/CardsSection.vue'",
+			"app/handlers/projects_pages.go":       "NotesSection *NotesSection",
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		for _, f := range []string{"frontend/src/components/InlineProof.vue", "frontend/src/components/ResourceCards.vue", "frontend/src/components/NotesSection.vue"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	t.Run("inertia", func(t *testing.T) {
 		repo, err := filepath.Abs("../../..")
 		if err != nil {
 			t.Fatal(err)
 		}
 		dir := filepath.Join(t.TempDir(), "front")
-		if code, out, errOut := runCmd(t, "new", dir, "--stack=vue", "--skip-install", "--replace", repo); code != 0 {
+		if code, out, errOut := runCmd(t, "new", dir, "--stack=svelte", "--skip-install", "--replace", repo); code != 0 {
 			t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
 		}
 		t.Chdir(dir)

@@ -1,0 +1,86 @@
+<script setup lang="ts">
+// Orgs/Index lists the user's orgs, the invitations and transfers offered
+// to them, the deleted orgs they may restore, and the form of a new org
+// (anetos make:orgs). Its text is in locales/en/orgs.yaml.
+import { Form, Head } from '@inertiajs/vue3'
+import ProofFields from '../../components/ProofFields.vue'
+import { Actions, ActionsCell, Badge, Button, Card, Empty, ErrorText, Field, Input, PageHeader, PostButton, Table } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { OrgsIndexProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+defineProps<OrgsIndexProps>()
+const t = useT()
+</script>
+
+<template>
+  <Head :title="t('orgs.index.title')" />
+  <PageHeader :title="t('orgs.index.title')" />
+  <Card v-if="invitations.length > 0" :title="t('orgs.index.invitations')">
+    <Table>
+      <tbody>
+        <tr v-for="inv in invitations" :key="inv.id">
+          <td>{{ inv.text }}</td>
+          <ActionsCell>
+            <PostButton :href="route('invitations.accept', { id: inv.id })" small>{{ t('orgs.index.accept') }}</PostButton>
+            {{ ' ' }}
+            <PostButton :href="route('invitations.decline', { id: inv.id })" variant="secondary" small>{{ t('orgs.index.decline') }}</PostButton>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+  </Card>
+  <Card v-for="o in offers" :key="o.id" :title="t('orgs.index.offer', { org: o.org })">
+    <p>{{ t('orgs.index.offer_text') }}</p>
+    <Form v-slot="{ errors, processing }" :action="route('transfers.accept', { id: o.id })" method="post" reset-on-error reset-on-success>
+      <ProofFields :errors="errors" />
+      <Actions>
+        <Button :disabled="processing">{{ t('orgs.index.accept_transfer') }}</Button>
+      </Actions>
+    </Form>
+    <PostButton :href="route('transfers.cancel', { id: o.id })" variant="secondary" small>{{ t('orgs.index.decline_transfer') }}</PostButton>
+  </Card>
+  <Card :title="t('orgs.index.yours')">
+    <Empty v-if="orgs.length === 0" :text="t('orgs.index.none')" />
+    <ul v-else>
+      <li v-for="o in orgs" :key="o.url">
+        <!-- A plain link: with ORGS_STRATEGY=subdomain the org is on its own host. -->
+        <a :href="o.url">{{ o.name }}</a>
+        <template v-if="o.personal">
+          {{ ' ' }}
+          <Badge>{{ t('orgs.index.personal') }}</Badge>
+        </template>
+      </li>
+    </ul>
+  </Card>
+  <Card :title="t('orgs.index.new')">
+    <Form v-slot="{ errors, processing }" :action="route('orgs.create')" method="post">
+      <Field name="name" :label="t('orgs.fields.name')" :error="errors.name">
+        <Input />
+      </Field>
+      <Field name="slug" :label="t('orgs.fields.slug')" :hint="t('orgs.index.slug_hint')" :error="errors.slug">
+        <Input pattern="[a-z][a-z0-9\-]*" />
+      </Field>
+      <!-- An address not verified yet: orgs needs a verified one to create an org. -->
+      <ErrorText v-if="errors.email" :text="errors.email" />
+      <Actions>
+        <Button :disabled="processing">{{ t('orgs.index.create') }}</Button>
+      </Actions>
+    </Form>
+  </Card>
+  <Card v-if="deleted.length > 0" :title="t('orgs.index.deleted')">
+    <Table>
+      <tbody>
+        <tr v-for="o in deleted" :key="o.id">
+          <td>
+            {{ o.name }}
+            <template v-if="o.purgeDate">· {{ t('orgs.index.purge_at', { date: o.purgeDate }) }}</template>
+          </td>
+          <ActionsCell>
+            <PostButton :href="route('orgs.restore', { id: o.id })" variant="secondary" small>{{ t('orgs.index.restore') }}</PostButton>
+          </ActionsCell>
+        </tr>
+      </tbody>
+    </Table>
+  </Card>
+</template>

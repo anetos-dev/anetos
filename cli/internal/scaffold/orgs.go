@@ -174,8 +174,8 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		return res, errors.New("go.mod has no module line")
 	}
 	framework := InertiaFramework(root)
-	if framework != "" && framework != "react" {
-		return res, fmt.Errorf("make:orgs writes the web, api and react stacks' organizations; the %s stack's come with v0.9's GEN2: add package orgs by hand (the guide \"Add organizations\")", framework)
+	if framework == "svelte" {
+		return res, fmt.Errorf("make:orgs writes the web, api, react and vue stacks' organizations; the %s stack's come with v0.9's GEN2: add package orgs by hand (the guide \"Add organizations\")", framework)
 	}
 	if !mainCalls(root, "setupAuth(") {
 		return res, errors.New("main.go doesn't call setupAuth: run go tool anetos make:auth first (organizations need accounts)")
@@ -191,7 +191,7 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		files, names = slices.Clone(orgsInertiaFiles), orgsInertiaNames
 		dirs = []string{"app/handlers", "app/models", "routes", "locales", "frontend/src"}
 		ext := inertiaStacks[framework].ext
-		for _, p := range orgsPages {
+		for _, p := range append(slices.Clone(orgsPages), inertiaStacks[framework].orgPages...) {
 			files = append(files, [2]string{framework + "/" + p + ext + ".tmpl", "frontend/src/" + p + ext})
 		}
 	}
@@ -342,7 +342,7 @@ and in SharedProps:
 			return undo(err)
 		}
 		if !res.Nav {
-			res.Manual = append(res.Manual, stack.layout()+": put "+stack.mainNav+" (components/MainNav) in the header's nav, for the org's links,\nand give route() the org's slug, which the org pages' links need: import setRouteParams with setRoutePrefix, and call it after setRoutePrefix:\n\t"+stack.routeParams)
+			res.Manual = append(res.Manual, stack.layout()+": put "+stack.mainNav+" (components/MainNav) in the header's nav, for the org's links,\nand give route() the org's slug, which the org pages' links need: import setRouteParams with setRoutePrefix, and call it after setRoutePrefix:\n\t"+stack.routeParams+"\nImport MainNav ("+stack.mainNavImport+"), and take out the imports nothing uses any more.")
 		}
 		if res.Flash, err = addErrorFlashTo(layout, stack); err != nil {
 			return undo(err)
@@ -763,6 +763,11 @@ func addMainNav(layout string, stack inertiaStack) (bool, error) {
 	var out []byte
 	out = append(append(append(out, src[:m[0]]...), src[m[2]:m[3]]...), stack.mainNav...)
 	out = append(append(out, src[m[4]:m[5]]...), src[m[1]:]...)
+	// The layout's NavLink import, when MainNav took its only use (Vue's:
+	// an unused import fails the type check).
+	if stack.navLinkImport != nil && !bytes.Contains(out, []byte("<NavLink")) {
+		out = stack.navLinkImport.ReplaceAll(out, nil)
+	}
 	return true, os.WriteFile(layout, out, 0o644)
 }
 

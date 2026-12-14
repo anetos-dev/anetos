@@ -1,0 +1,33 @@
+<script setup lang="ts">
+// Org/Overview is an org's first page: its name, the user's place in it,
+// and its pages (anetos make:orgs).
+import { Head, Link, usePage } from '@inertiajs/vue3'
+import { computed } from 'vue'
+import { Card, PageHeader } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { OrgOverviewProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+defineProps<OrgOverviewProps>()
+const t = useT()
+const page = usePage()
+const name = computed(() => page.props.org?.name ?? '')
+</script>
+
+<template>
+  <Head :title="name" />
+  <PageHeader :title="name" :lead="lead" />
+  <Card :title="t('orgs.overview.pages')">
+    <ul>
+      <li>
+        <Link :href="route('members.index')">{{ t('orgs.nav.members') }}</Link>
+      </li>
+      <li>
+        <Link :href="route('teams.index')">{{ t('orgs.nav.teams') }}</Link>
+      </li>
+      <li>
+        <Link :href="route('orgs.settings')">{{ t('orgs.nav.settings') }}</Link>
+      </li>
+    </ul>
+  </Card>
+</template>

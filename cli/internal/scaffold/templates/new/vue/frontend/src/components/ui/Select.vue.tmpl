@@ -1,6 +1,11 @@
 <script setup lang="ts">
 // Select is a choice among options; selected is the one chosen at first.
+// The attributes given go on the <select> (name, :id, aria-label).
 import { useControl } from './look'
+[[- if eq .Kit "bulma"]]
+
+defineOptions({ inheritAttrs: false })
+[[- end]]
 
 defineProps<{ options: { value: string; label: string }[]; selected?: string }>()
 const control = useControl('select')
@@ -9,7 +14,7 @@ const control = useControl('select')
 <template>
 [[- if eq .Kit "bulma"]]
   <div :class="control.class">
-    <select v-bind="{ ...control, class: undefined }">
+    <select v-bind="{ ...control, ...$attrs, class: undefined }">
       <option v-for="o in options" :key="o.value" :value="o.value" :selected="o.value === selected">{{ o.label }}</option>
     </select>
   </div>

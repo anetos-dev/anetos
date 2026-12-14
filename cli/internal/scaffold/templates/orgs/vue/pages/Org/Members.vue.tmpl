@@ -1,0 +1,97 @@
+<script setup lang="ts">
+// Org/Members lists the org's members with their roles on it, the forms
+// to change one, the pending invitations and the form to invite (anetos
+// make:orgs). A row's errors (the last owner, a wrong password) show
+// under the table.
+import { Form, Head, usePage } from '@inertiajs/vue3'
+import { computed } from 'vue'
+import InlineProof from '../../components/InlineProof.vue'
+import ProofFields from '../../components/ProofFields.vue'
+import { Actions, ActionsCell, Button, Card, Cluster, ErrorText, Field, Input, PageHeader, PostButton, Select, SROnly, Table } from '../../components/ui'
+import { useT } from '../../i18n'
+import type { MembersProps } from '../../types/pages'
+import { route } from '../../types/routes'
+
+defineProps<MembersProps>()
+const t = useT()
+const page = usePage()
+const rowError = computed(() => {
+  const e = page.props.errors as Record<string, string | undefined>
+  return e.role || e.password || e.code
+})
+</script>
+
+<template>
+  <Head :title="t('orgs.members.title')" />
+  <PageHeader :title="t('orgs.members.title')" :lead="page.props.org?.name" />
+  <Table>
+    <thead>
+      <tr>
+        <th>{{ t('orgs.members.name') }}</th>
+        <th>{{ t('orgs.members.role') }}</th>
+        <th>{{ t('orgs.members.joined') }}</th>
+        <th><SROnly :text="t('orgs.members.actions')" /></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="m in members" :key="m.userId">
+        <td>{{ m.name }}</td>
+        <td>{{ m.roleName }}</td>
+        <td>{{ m.joined }}</td>
+        <ActionsCell>
+          <template v-if="canManage">
+            <Form v-slot="{ processing }" :action="route('members.update', { user: m.userId })" method="put" :reset-on-success="['password', 'code']">
+              <Cluster>
+                <Select name="role" :id="'role-' + m.userId" :options="roles" :selected="m.role" :aria-label="t('orgs.members.role')" />
+                <InlineProof :id="'role-' + m.userId" />
+                <Button variant="secondary" small :disabled="processing">{{ t('orgs.members.save') }}</Button>
+              </Cluster>
+            </Form>
+            <Form v-slot="{ processing }" :action="route('members.remove', { user: m.userId })" method="delete">
+              <Cluster>
+                <InlineProof v-if="m.owner" :id="'remove-' + m.userId" />
+                <Button variant="danger" small :disabled="processing">{{ t('orgs.members.remove') }}</Button>
+              </Cluster>
+            </Form>
+          </template>
+        </ActionsCell>
+      </tr>
+    </tbody>
+  </Table>
+  <ErrorText v-if="rowError" :text="rowError" />
+  <p>
+    <PostButton :href="route('orgs.leave')" variant="secondary" small>{{ t('orgs.members.leave') }}</PostButton>
+  </p>
+  <template v-if="canInvite">
+    <Card :title="t('orgs.members.invite')">
+      <Form v-slot="{ errors, processing }" :action="route('invitations.create')" method="post" reset-on-success>
+        <Field name="email" :label="t('orgs.fields.email')" :error="errors.email">
+          <Input type="email" />
+        </Field>
+        <Field name="target" :label="t('orgs.members.gives')" :error="errors.target">
+          <Select :options="targets" selected="role:member" />
+        </Field>
+        <ProofFields :errors="errors" optional />
+        <Actions>
+          <Button :disabled="processing">{{ t('orgs.members.send') }}</Button>
+        </Actions>
+      </Form>
+    </Card>
+    <Card v-if="invitations.length > 0" :title="t('orgs.members.pending')">
+      <Table>
+        <tbody>
+          <tr v-for="inv in invitations" :key="inv.id">
+            <td>{{ inv.email }}</td>
+            <td>{{ inv.gives }}</td>
+            <td>{{ t('orgs.members.expires', { date: inv.expires }) }}</td>
+            <ActionsCell>
+              <PostButton :href="route('invitations.resend', { id: inv.id })" variant="secondary" small>{{ t('orgs.members.resend') }}</PostButton>
+              {{ ' ' }}
+              <PostButton :href="route('invitations.revoke', { id: inv.id })" method="delete" variant="danger" small>{{ t('orgs.members.revoke') }}</PostButton>
+            </ActionsCell>
+          </tr>
+        </tbody>
+      </Table>
+    </Card>
+  </template>
+</template>

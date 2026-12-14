@@ -1,0 +1,31 @@
+<script setup lang="ts">
+// MainNav is the header's nav (anetos make:orgs): in an org, its name,
+// its pages and a link to the user's other orgs; elsewhere, the home page
+// and, to a logged-in user, their orgs. Its links, as the org pages',
+// fill {org} with the org's slug, which the layout gives route()
+// (setRouteParams), as web.URL does in Go.
+import { usePage } from '@inertiajs/vue3'
+import { useT } from '../i18n'
+import { route } from '../types/routes'
+import NavLink from './NavLink.vue'
+import { HeaderLink } from './ui'
+
+const page = usePage()
+const t = useT()
+</script>
+
+<template>
+  <template v-if="!page.props.org">
+    <NavLink route="home" :label="t('nav.home')" />
+    <NavLink v-if="page.props.user" route="orgs.index" :label="t('orgs.nav.orgs')" />
+  </template>
+  <template v-else>
+    <NavLink route="orgs.home" :label="page.props.org.name" />
+    <!-- The org's pages: make:crud --org adds its kinds' lists before the members. -->
+    <NavLink route="members.index" :label="t('orgs.nav.members')" />
+    <NavLink route="teams.index" :label="t('orgs.nav.teams')" />
+    <NavLink route="orgs.settings" :label="t('orgs.nav.settings')" />
+    <!-- Not marked current: every org page's path is under /orgs. -->
+    <HeaderLink :href="route('orgs.index')" :label="t('orgs.nav.switch')" :current="false" />
+  </template>
+</template>

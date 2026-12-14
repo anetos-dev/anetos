@@ -199,8 +199,8 @@ type orgModel struct {
 func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time.Time) (OrgCrudResult, error) {
 	res := OrgCrudResult{API: IsAPI(root)}
 	fw := InertiaFramework(root)
-	if fw != "" && fw != "react" {
-		return res, fmt.Errorf("make:crud --org and --parent write the web, api and react stacks' code; the %s stack's comes with v0.9's GEN2", fw)
+	if fw == "svelte" {
+		return res, fmt.Errorf("make:crud --org and --parent write the web, api, react and vue stacks' code; the %s stack's comes with v0.9's GEN2", fw)
 	}
 	if opts.Parent != "" && opts.Kind != "" {
 		return res, errors.New("--org and --parent don't go together: a child's kind is its parent's (--parent alone makes one)")
@@ -1395,7 +1395,7 @@ func (o *orgCrud) inertiaEdits(d crudData, manual []string, read func(string) ([
 		if out, ok := insertBeforeLine(src, stack.orgNavMembers, []string{link}, false); ok {
 			put(file, "the org's nav links to the "+d.PluralW, out)
 		} else {
-			manual = append(manual, fmt.Sprintf("In %s's OrgNav, link to the %s: %s", file, d.PluralW, link))
+			manual = append(manual, fmt.Sprintf("In %s, link to the %s among the org's links, before the members': %s", file, d.PluralW, link))
 		}
 		return manual, nil
 	}

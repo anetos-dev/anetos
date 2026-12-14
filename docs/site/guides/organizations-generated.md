@@ -7,7 +7,7 @@ weight: 349
 
 # Generate organizations
 
-Give a web, API or React project organizations, with members, teams,
+Give a web, API, React or Vue project organizations, with members, teams,
 invitations, transfer and deletion, in one command: `anetos make:orgs`.
 
 The code it writes is yours to change; the rules (who may do what, each
@@ -17,11 +17,11 @@ organizations](add-organizations.md) builds the same by hand.
 
 ## Before you start
 
-- A project of the web, api or react stack (`anetos new`, `anetos new
-  --stack=api`, `anetos new --stack=react`; since v0.9). The vue and
-  svelte stacks, and an API project's single-page app, don't get pages
-  yet: `make:orgs` refuses the first two, and writes only the endpoints
-  for the third.
+- A project of the web, api, react or vue stack (`anetos new`, `anetos
+  new --stack=api`, `--stack=react`, `--stack=vue`; since v0.9). The
+  svelte stack and an API project's single-page app don't get pages yet:
+  `make:orgs` refuses the first, and writes only the endpoints for the
+  second.
 - Accounts: run `go tool anetos make:auth` first. Users need a verified
   email address to create orgs and invite.
 
@@ -63,18 +63,18 @@ In an API project it writes `orgs.go`, `orgs_test.go`, `app/access`,
 `app/handlers/orgs.go`, `routes/orgs.go` and `locales/en/orgs.yaml`, and
 updates `openapi.json`.
 
-In a project of the react stack it writes the same Go, with the pages'
-props in `app/handlers/org_pages.go` in place of `views/`, and React
-pages: `frontend/src/pages/Orgs` (the user's orgs, the invitation's
-link and the invitation) and `frontend/src/pages/Org` (the overview,
-members, teams, a team and the settings), with
-`frontend/src/components/MainNav.tsx` (the header's nav) and
-`ProofFields.tsx` (a step's password and code). It updates
-`app/handlers/pages.go` (every page gets the current `org` and the
-`error` message a handler flashed) and `frontend/src/Layout.tsx`
-(`<MainNav />` in the header, the org's slug given to `route()`, the
-error message under the notice), then the frontend's types (`go run .
-types`).
+In a project of the react or vue stack it writes the same Go, with the
+pages' props in `app/handlers/org_pages.go` in place of `views/`, and
+the framework's pages: `frontend/src/pages/Orgs` (the user's orgs, the
+invitation's link and the invitation) and `frontend/src/pages/Org` (the
+overview, members, teams, a team and the settings), with
+`frontend/src/components/MainNav` (the header's nav) and `ProofFields`
+(a step's password and code; in Vue, a table row's are `InlineProof`).
+It updates `app/handlers/pages.go` (every page gets the current `org`
+and the `error` message a handler flashed) and `frontend/src/Layout.tsx`
+or `Layout.vue` (`<MainNav />` in the header, the org's slug given to
+`route()`, the error message under the notice), then the frontend's
+types (`go run . types`).
 
 Every user gets a personal org when they register; users from before
 get theirs with `go run . orgs:personal`. `go tool anetos make:orgs
@@ -153,8 +153,8 @@ pages, written by hand, with projects and their tasks in each org.
 
 ## How it works
 
-- In the react stack, the handlers are the web stack's, with Inertia's
-  renders: each page is declared in `org_pages.go` with its props, which
+- In the react and vue stacks, the handlers are the web stack's, with
+  Inertia's renders: each page is declared in `org_pages.go` with its props, which
   carry what the page shows in the page's language (a role's name, what
   an invitation gives, a pending step) and whether the user may act
   (`canManage`, `canInvite`). The pages' links use `route()`: in an org,
@@ -203,22 +203,22 @@ DB_DRIVER=postgres DB_URL="postgres://localhost/myapp_test?sslmode=disable" go t
   first"**: organizations need accounts.
 - **"Change by hand, where your edits … moved things"**: `make:orgs`
   edits `main.go`, `app/handlers/accounts.go` and `views/layout.templ`
-  (in the react stack, `app/handlers/pages.go` and
-  `frontend/src/Layout.tsx`) only where they are as the generators wrote
-  them, and lists what to add where you changed them. In a project whose
+  (in the react and vue stacks, `app/handlers/pages.go` and the
+  frontend's layout) only where they are as the generators wrote them,
+  and lists what to add where you changed them. In a project whose
   `make:auth` predates v0.9 (no `accounts.go`), it writes `accounts.go`
-  and lists where to call its hooks: `userCreated` where users are created, `deletingUser` before an
-  account is deleted, `handlers.HomeURL` in `setupAuth`, and the home
+  and lists where to call its hooks: `userCreated` where users are
+  created, `deletingUser` before an account is deleted, `handlers.HomeURL` in `setupAuth`, and the home
   URL's redirects in `auth_test.go`. `orgs_flows_test.go` fails until
   those calls are in.
 - **An invitation's link opens the API, not the client**: set
   `ORGS_INVITE_URL` to your client's page (step 4).
-- **In the react stack, the invitation's page or a new API token's page
+- **In the react and vue stacks, the invitation's page or a new API token's page
   doesn't open, over plain HTTP from another machine (a phone on the
   LAN)**: these pages encrypt their history entry, which holds the token,
   and the browser allows that only over HTTPS or on `localhost`. Serve
   the app over HTTPS, or open it on `localhost`.
-- **In the react stack, the org pages' links go to the wrong place after
+- **In the react and vue stacks, the org pages' links go to the wrong place after
   deploying with another `ORGS_STRATEGY`**: `go run . types` writes the
   routes' paths into `frontend/src/types/routes.ts` as the strategy of
   `.env` makes them (`/orgs/{org}/members` with `path`, `/members` with

@@ -60,7 +60,7 @@ test-kits: ## A framework's Inertia stack and SPA built in each CSS kit (KITS_FR
 	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestFrontendKits$$/^$(KITS_FRAMEWORK)$$' ./cmd/anetos
 
 ORGS_FRAMEWORK ?= react
-test-orgs: ## An Inertia stack's organization pages: make:auth, make:orgs and make:crud --org kinds, built and tested (ORGS_FRAMEWORK=react; Node.js 22.22 or later; npm)
+test-orgs: ## An Inertia stack's organization pages: make:auth, make:orgs and make:crud --org kinds, built and tested (ORGS_FRAMEWORK=react or vue; Node.js 22.22 or later; npm)
 	cd cli && ANETOS_TEST_NODE=1 $(GO) test -count=1 -timeout=30m -run '^TestOrgsFrontend$$/^$(ORGS_FRAMEWORK)$$' ./cmd/anetos
 
 test-short: ## Fast tests, no race detector

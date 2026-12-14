@@ -12,7 +12,7 @@ import (
 
 // orgsFrontends are the Inertia stacks make:orgs and make:crud --org
 // write pages for (design D515: React first, then Vue and Svelte).
-var orgsFrontends = []string{"react"}
+var orgsFrontends = []string{"react", "vue"}
 
 // Each Inertia stack's organization pages build (design D516): a project
 // with make:auth, make:orgs and the kinds of orgKinds, through the
