@@ -860,6 +860,7 @@ was the GCS driver and AD2 the admin dashboard.
 | GEN2 Design | ✅ Designed 2026-12-14 (design D515–D522; Samiul's choices: three parts by framework, an `orgs` CI job per framework): the Go stays GEN1's with Inertia renders, an Inertia page per templ page, the org in the shared props and the Layout's nav, children through the parent's props, the existing components |
 | GEN2a | ✅ Built 2026-12-14 (design D523–D527, review114): `make:orgs` and `make:crud --org`/`--parent` in the react stack (org, member, team, settings and invitation pages; a kind's Index/Show/Form, a child's section, the people cards); `routes.ts` fills `{org}` (`RouteInfo.Filled`, `setRouteParams`); the generated tests read the props; `make test-orgs` and CI's `orgs` job build the pages; checked in a browser (found the invitation page's CSRF cookie and the slug pattern, fixed) |
 | GEN2b | ✅ Built 2026-12-14 (design D528): `make:orgs` and `make:crud --org`/`--parent` in the vue stack, the react stack's pages as Vue components (`InlineProof` a component of its own); the layout's unused `NavLink` import taken out; CI's `orgs` job for vue; checked in a browser, switching orgs included |
+| GEN2c | ✅ Built 2026-12-14 (design D529): `make:orgs` and `make:crud --org`/`--parent` in the svelte stack, the same pages as Svelte 5 components; `routes.ts`'s `route()` gets the org's slug; no stack refused; CI's `orgs` job for svelte; checked in a browser, switching orgs included |
 
 ---
 
@@ -1074,3 +1075,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-14 | GEN2 designed (D515–D522) and split in GEN2a (React), GEN2b (Vue), GEN2c (Svelte) |
 | 2026-12-14 | GEN2a built: the react stack's organizations (D523–D527) |
 | 2026-12-14 | GEN2b built: the vue stack's organizations (D528) |
+| 2026-12-14 | GEN2c built: the svelte stack's organizations (D529); GEN2 done |

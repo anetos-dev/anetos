@@ -1,0 +1,66 @@
+<script lang="ts">
+  // Org/Team shows a team's members, with the forms to add and remove them,
+  // rename the team and delete it (anetos make:orgs).
+  import { Form, Link } from '@inertiajs/svelte'
+  import { Actions, ActionsCell, Button, Card, Empty, Field, Input, PageHeader, PostButton, Select, Table, Title } from '../../components/ui'
+  import { useT } from '../../i18n'
+  import { route } from '../../routes'
+  import type { TeamProps } from '../../types/pages'
+
+  let { team, members, candidates, canManage }: TeamProps = $props()
+  const t = useT()
+</script>
+
+<Title text={team.name} />
+<PageHeader title={team.name} lead={t('teams.lead')}>
+  {#if canManage}
+    <PostButton href={route('teams.delete', { id: team.id })} method="delete" variant="danger">{t('teams.delete')}</PostButton>
+  {/if}
+</PageHeader>
+{#if members.length === 0}
+  <Empty text={t('teams.no_members')} />
+{:else}
+  <Table>
+    <tbody>
+      {#each members as m (m.userId)}
+        <tr>
+          <td>{m.name}</td>
+          <ActionsCell>
+            {#if canManage}
+              <PostButton href={route('teams.members.remove', { id: team.id, user: m.userId })} method="delete" variant="danger" small>{t('teams.remove')}</PostButton>
+            {/if}
+          </ActionsCell>
+        </tr>
+      {/each}
+    </tbody>
+  </Table>
+{/if}
+{#if canManage}
+  <Card title={t('teams.add')}>
+    <Form action={route('teams.members.add', { id: team.id })} method="post">
+      {#snippet children({ errors, processing })}
+        <Field name="user" label={t('teams.fields.member')} error={errors.user}>
+          <Select options={candidates} />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('teams.add')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </Card>
+  <Card title={t('teams.rename')}>
+    <Form action={route('teams.update', { id: team.id })} method="put">
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+          <Input defaultValue={team.name} />
+        </Field>
+        <Actions>
+          <Button variant="secondary" disabled={processing}>{t('teams.save')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </Card>
+{/if}
+<p>
+  <Link href={route('teams.index')}>{t('teams.back')}</Link>
+</p>

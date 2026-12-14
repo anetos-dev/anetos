@@ -224,26 +224,6 @@ func TestMakeOrgsWithoutHooks(t *testing.T) {
 	goIn(t, dir, nil, "vet", "./...")
 }
 
-// TestMakeOrgsRefusesInertia checks that make:orgs refuses the Inertia
-// stacks, whose pages it doesn't write yet.
-func TestMakeOrgsRefusesInertia(t *testing.T) {
-	if testing.Short() {
-		t.Skip("creates projects")
-	}
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(t.TempDir(), "team")
-	if code, out, errOut := runCmd(t, "new", dir, "--stack=svelte", "--skip-install", "--replace", repo); code != 0 {
-		t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
-	}
-	t.Chdir(dir)
-	if code, _, errOut := runCmd(t, "make:orgs"); code != 1 || !strings.Contains(errOut, "the svelte stack's come with v0.9's GEN2") {
-		t.Errorf("make:orgs: %d %s", code, errOut)
-	}
-}
-
 // TestMakeOrgsServerDatabases runs the generated tests of a web and an
 // API project on PostgreSQL and MySQL, in the databases of
 // ANETOS_TEST_STACK_POSTGRES_URL and ANETOS_TEST_STACK_MYSQL_URL, which

@@ -57,8 +57,9 @@ All notable changes to this project are documented here. The format follows
   invitation, an org's overview, members, teams and settings, a kind's
   list, page and form, a resource's people, invitation and token cards,
   a child's section on its parent's page; `MainNav` and the shared `org`
-  and `error` props. The vue stack's are the same pages as Vue
-  components (GEN2b); the svelte stack's follow (GEN2c).
+  and `error` props. The vue and svelte stacks get the same pages as
+  their components (GEN2b, GEN2c); in Svelte, `routes.ts`'s `route()`
+  gets the org's slug.
 - `routes.ts` (`web/typescript`) makes optional the parameters the
   server fills from the request (an org's `{org}`), and
   `setRouteParams` gives `route()` their values (GEN2a);

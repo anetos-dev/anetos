@@ -1,0 +1,101 @@
+<script lang="ts">
+  // Org/Settings shows the org's name, and to its owners its transfer and
+  // deletion: the pending one's step and the forms of the next, or the
+  // forms to start one (anetos make:orgs). Each step takes the password
+  // (and the two-factor code) in its own request.
+  import { Form, usePage } from '@inertiajs/svelte'
+  import ProofFields from '../../components/ProofFields.svelte'
+  import { Actions, Button, Card, Field, Input, PageHeader, PostButton, Title } from '../../components/ui'
+  import { useT } from '../../i18n'
+  import { route } from '../../routes'
+  import type { OrgSettingsProps } from '../../types/pages'
+
+  let { canRename, canTransfer, canDelete, change }: OrgSettingsProps = $props()
+  const t = useT()
+  const page = usePage()
+  const name = $derived(page.props.org?.name ?? '')
+  const slug = $derived(page.props.org?.slug ?? '')
+</script>
+
+<Title text={t('orgs.settings.title')} />
+<PageHeader title={t('orgs.settings.title')} lead={name} />
+{#if canRename}
+  <Card title={t('orgs.settings.name')}>
+    <Form action={route('orgs.rename')} method="put">
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('orgs.fields.name')} hint={t('orgs.settings.slug_stays', { slug })} error={errors.name}>
+          <Input defaultValue={name} />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('orgs.settings.save')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </Card>
+{/if}
+{#if change}
+  <Card title={t('orgs.settings.' + change.kind)}>
+    <p>
+      {t('orgs.settings.started_by', { name: change.startedBy })}{#if change.to}{' ' + t('orgs.settings.to', { name: change.to })}{/if}
+    </p>
+    <p><strong>{change.step}</strong></p>
+    {#if change.due}<p>{t('orgs.settings.due', { date: change.due })}</p>{/if}
+    {#if change.canApprove}
+      <Form action={route('orgs.change.approve')} method="post" resetOnError resetOnSuccess>
+        {#snippet children({ errors, processing })}
+          <ProofFields {errors} />
+          <Actions>
+            <Button variant="danger" disabled={processing}>{t('orgs.settings.approve')}</Button>
+          </Actions>
+        {/snippet}
+      </Form>
+    {/if}
+    {#if change.canConfirm}
+      <Form action={route('orgs.transfer.confirm')} method="post" resetOnError resetOnSuccess>
+        {#snippet children({ errors, processing })}
+          <ProofFields {errors} />
+          <Actions>
+            <Button variant="danger" disabled={processing}>{t('orgs.settings.confirm')}</Button>
+          </Actions>
+        {/snippet}
+      </Form>
+    {/if}
+    <PostButton href={route('orgs.change.cancel')} variant="secondary">{t('orgs.settings.cancel')}</PostButton>
+  </Card>
+{:else}
+  {#if canTransfer}
+    <Card title={t('orgs.settings.transfer')}>
+      <p>{t('orgs.settings.transfer_text')}</p>
+      <Form action={route('orgs.transfer')} method="post" resetOnError={['password', 'code']}>
+        {#snippet children({ errors, processing })}
+          <Field name="email" label={t('orgs.fields.recipient')} error={errors.email}>
+            <Input type="email" />
+          </Field>
+          <Field name="slug" label={t('orgs.settings.type_slug', { slug })} error={errors.slug}>
+            <Input autocomplete="off" />
+          </Field>
+          <ProofFields {errors} />
+          <Actions>
+            <Button variant="danger" disabled={processing}>{t('orgs.settings.start_transfer')}</Button>
+          </Actions>
+        {/snippet}
+      </Form>
+    </Card>
+  {/if}
+  {#if canDelete}
+    <Card title={t('orgs.settings.delete')}>
+      <p>{t('orgs.settings.delete_text')}</p>
+      <Form action={route('orgs.delete')} method="post" resetOnError={['password', 'code']}>
+        {#snippet children({ errors, processing })}
+          <Field name="slug" label={t('orgs.settings.type_slug', { slug })} error={errors.slug}>
+            <Input autocomplete="off" />
+          </Field>
+          <ProofFields {errors} />
+          <Actions>
+            <Button variant="danger" disabled={processing}>{t('orgs.settings.delete_org')}</Button>
+          </Actions>
+        {/snippet}
+      </Form>
+    </Card>
+  {/if}
+{/if}

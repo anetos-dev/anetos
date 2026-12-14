@@ -1,0 +1,84 @@
+[[- $o := .Org -]]
+<script lang="ts">
+  // [[.Plural]]/Index lists a page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]]
+  // --parent=[[$o.Parent.Model]][[end]]): yours to change. Its links are the props' URLs, empty
+  // for those the user's roles don't allow. Its text is in
+  // locales/en/[[.Key]].yaml.
+  import { Link, usePage } from '@inertiajs/svelte'
+  import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, LinkButton, PageHeader, Pagination, PostButton, SROnly, Table, Title } from '../../components/ui'
+  import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
+  import type { [[.Plural]]IndexProps } from '../../types/pages'
+
+  let { page, newUrl[[if $o.Child]], backUrl[[end]] }: [[.Plural]]IndexProps = $props()
+  const t = useT()
+[[- if .HasListFormat]]
+  const f = useFormat()
+[[- end]]
+  const inertia = usePage()
+  const at = (n: number) => (n >= 1 && n <= page.last_page ? inertia.url.split('?')[0] + '?page=' + n : undefined)
+</script>
+
+<Title text={t('[[.Key]].title')} />
+<PageHeader title={t('[[.Key]].title')}[[if not $o.Child]] lead={inertia.props.org?.name}[[end]]>
+  {#if newUrl}<LinkButton href={newUrl}>{t('[[.Key]].new')}</LinkButton>{/if}
+</PageHeader>
+{#if page.total === 0}
+  <Empty text={t('[[.Key]].empty')} />
+{:else}
+  <Table>
+    <thead>
+      <tr>
+[[- if not .TitleF]]
+        <th>#</th>
+[[- end]]
+[[- range .ListFields]]
+        <th>{t('[[$.Key]].fields.[[.Name]]')}</th>
+[[- end]]
+        <th><SROnly text={t('[[.Key]].actions')} /></th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each page.data as row (row.id)}
+        <tr>
+[[- if not .TitleF]]
+          <td><Link href={row.url}>{row.id}</Link></td>
+[[- end]]
+[[- range .ListFields]]
+[[- if and $.TitleF (eq .Name $.TitleF.Name)]]
+          <td><Link href={row.url}>{row.[[.Name]]}</Link></td>
+[[- else if eq .Kind "bool"]]
+          <td>
+            {#if row.[[.Name]]}<Badge tone="success">{t('[[$.Key]].answer_yes')}</Badge>{:else}<Badge>{t('[[$.Key]].answer_no')}</Badge>{/if}
+          </td>
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+          <td>{f.number(row.[[.Name]])}</td>
+[[- else if eq .Kind "date"]]
+          <td>{row.[[.Name]] && f.date(row.[[.Name]])}</td>
+[[- else]]
+          <td>{row.[[.Name]]}</td>
+[[- end]]
+[[- end]]
+          <ActionsCell>
+            {#if row.editUrl}<LinkButton href={row.editUrl} variant="secondary" small>{t('[[.Key]].edit')}</LinkButton>{/if}
+            {#if row.deleteUrl}<PostButton href={row.deleteUrl} method="delete" variant="danger" small>{t('[[.Key]].delete')}</PostButton>{/if}
+          </ActionsCell>
+        </tr>
+      {/each}
+    </tbody>
+  </Table>
+  {#if page.last_page > 1}
+    <Pagination
+      label={t('[[.Key]].pages')}
+      prev={at(page.current_page - 1)}
+      prevLabel={t('[[.Key]].previous')}
+      status={t('[[.Key]].page', { page: page.current_page, pages: page.last_page })}
+      next={at(page.current_page + 1)}
+      nextLabel={t('[[.Key]].next')}
+    />
+  {/if}
+{/if}
+[[- if $o.Child]]
+<p>
+  <Link href={backUrl}>{t('[[.Key]].back_parent')}</Link>
+</p>
+[[- end]]

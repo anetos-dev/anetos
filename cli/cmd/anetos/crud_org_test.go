@@ -77,9 +77,11 @@ func orgCrudProject(t *testing.T, stack, db string) string {
 	return dir
 }
 
-// TestMakeCrudOrg makes a web, an API, a react and a vue project with make:orgs
-// and every kind of make:crud --org, and runs their tests: each kind's
-// routes, crossing orgs and permissions, and who sees and changes what.
+// TestMakeCrudOrg makes a web, an API and an Inertia stack's project
+// with make:orgs and every kind of make:crud --org, and runs their tests:
+// each kind's routes, crossing orgs and permissions, and who sees and
+// changes what. The vue and svelte projects, whose Go is react's, check
+// their own files' edits.
 func TestMakeCrudOrg(t *testing.T) {
 	if testing.Short() {
 		t.Skip("creates, builds and tests projects")
@@ -226,18 +228,39 @@ func TestMakeCrudOrg(t *testing.T) {
 			}
 		}
 	})
-	t.Run("inertia", func(t *testing.T) {
-		repo, err := filepath.Abs("../../..")
-		if err != nil {
-			t.Fatal(err)
+	// The svelte stack: the same Go; the edits of its own files (route()
+	// gets the org's slug in routes.ts, which reads the page's props).
+	t.Run("svelte", func(t *testing.T) {
+		dir := orgCrudProject(t, "svelte", "")
+		layout := read(t, filepath.Join(dir, "frontend/src/Layout.svelte"))
+		for _, want := range []string{"<MainNav />", "import MainNav from './components/MainNav.svelte'", `{#if page.props.error}<Flash tone="error">{page.props.error}</Flash>{/if}`} {
+			if !strings.Contains(layout, want) {
+				t.Errorf("Layout.svelte lacks %q", want)
+			}
 		}
-		dir := filepath.Join(t.TempDir(), "front")
-		if code, out, errOut := runCmd(t, "new", dir, "--stack=svelte", "--skip-install", "--replace", repo); code != 0 {
-			t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
+		if strings.Contains(layout, "NavLink") {
+			t.Error("Layout.svelte keeps NavLink, which MainNav took the place of")
 		}
-		t.Chdir(dir)
-		if code, _, errOut := runCmd(t, "make:crud", "Project", "name:string", "--org"); code != 1 || !strings.Contains(errOut, "GEN2") {
-			t.Errorf("make:crud --org on an Inertia stack: %d %s", code, errOut)
+		routes := read(t, filepath.Join(dir, "frontend/src/routes.ts"))
+		for _, want := range []string{"setRouteParams({ org: usePage().props.org?.slug })", "import { route as path, setRoutePrefix, setRouteParams } from './types/routes'"} {
+			if !strings.Contains(routes, want) {
+				t.Errorf("routes.ts lacks %q", want)
+			}
+		}
+		for file, want := range map[string]string{
+			"frontend/src/components/MainNav.svelte":  `<NavLink route="projects.index" label={t('projects.title')} />`,
+			"frontend/src/pages/Projects/Show.svelte": "<NotesSection section={p.notesSection} />",
+			"frontend/src/pages/Tasks/Show.svelte":    "<SubtasksSection section={p.subtasksSection} />",
+			"frontend/src/pages/Boards/Show.svelte":   "  import CardsSection from '../../components/CardsSection.svelte'",
+		} {
+			if !strings.Contains(read(t, filepath.Join(dir, file)), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+		for _, f := range []string{"frontend/src/components/InlineProof.svelte", "frontend/src/components/ResourceCards.svelte", "frontend/src/components/NotesSection.svelte"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 }

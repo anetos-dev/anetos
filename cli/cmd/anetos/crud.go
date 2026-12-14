@@ -49,9 +49,9 @@ example:
 	go tool anetos make:crud Post title:string body:text published:bool
 	go tool anetos make:crud Customer name:string email:email:unique notes:text:optional
 
-In a project with organizations (make:orgs), on the web, api, react and
-vue stacks, --org makes the rows the org's (package orgs filters every
-query by the current org), routed in routes/orgs.go's org group:
+In a project with organizations (make:orgs), in any stack, --org makes
+the rows the org's (package orgs filters every query by the current
+org), routed in routes/orgs.go's org group:
 
 	--org (or --org=resource)   a resource: roles are given on each row.
 	    It gets three roles (<kind>-manager, -editor, -viewer, in

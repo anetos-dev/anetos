@@ -194,6 +194,69 @@ func TestInertiaOrgEdits(t *testing.T) {
 	}
 }
 
+// TestInertiaOrgEditsSvelte checks make:orgs' edits of a svelte project:
+// MainNav in Layout.svelte, the org's slug in routes.ts (whose route()
+// reads the page), with LF and CRLF, twice.
+func TestInertiaOrgEditsSvelte(t *testing.T) {
+	stack := inertiaStacks["svelte"]
+	layout, err := templates.ReadFile("templates/new/svelte/frontend/src/Layout.svelte.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes, err := templates.ReadFile("templates/new/svelte/frontend/src/routes.ts.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, eol := range []string{"\n", "\r\n"} {
+		dir := t.TempDir()
+		lf, rf := filepath.Join(dir, "Layout.svelte"), filepath.Join(dir, "routes.ts")
+		for f, src := range map[string][]byte{lf: layout, rf: routes} {
+			if err := os.WriteFile(f, []byte(strings.ReplaceAll(string(src), "\n", eol)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for run := range 2 {
+			if ok, err := addMainNav(lf, stack); !ok || err != nil {
+				t.Fatalf("%q run %d: addMainNav %v %v", eol, run, ok, err)
+			}
+			if ok, err := addErrorFlashTo(lf, stack); !ok || err != nil {
+				t.Fatalf("%q run %d: addErrorFlashTo %v %v", eol, run, ok, err)
+			}
+		}
+		l, r := read(t, lf), read(t, rf)
+		for _, want := range []string{stack.mainNav, stack.mainNavImport, stack.errorFlash} {
+			if strings.Count(l, want) != 1 {
+				t.Errorf("%q: the layout has %d %q:\n%s", eol, strings.Count(l, want), want, l)
+			}
+		}
+		if strings.Contains(l, "NavLink") {
+			t.Errorf("%q: the layout keeps NavLink:\n%s", eol, l)
+		}
+		for _, want := range []string{stack.routeParams, "setRoutePrefix, setRouteParams"} {
+			if strings.Count(r, want) != 1 {
+				t.Errorf("%q: routes.ts has %d %q:\n%s", eol, strings.Count(r, want), want, r)
+			}
+		}
+		for name, out := range map[string]string{"layout": l, "routes.ts": r} {
+			if eol == "\r\n" && strings.Count(out, "\n") != strings.Count(out, "\r\n") || eol == "\n" && strings.Contains(out, "\r") {
+				t.Errorf("%q: %s's line endings changed", eol, name)
+			}
+		}
+	}
+	// Without routes.ts, the layout is left alone.
+	dir := t.TempDir()
+	lf := filepath.Join(dir, "Layout.svelte")
+	if err := os.WriteFile(lf, layout, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := addMainNav(lf, stack); ok || err != nil {
+		t.Errorf("addMainNav without routes.ts: %v %v", ok, err)
+	}
+	if read(t, lf) != string(layout) {
+		t.Error("addMainNav without routes.ts changed the layout")
+	}
+}
+
 // TestMakeOrgCrudOptions checks the options make:crud refuses before it
 // reads the project, and that it needs make:orgs.
 func TestMakeOrgCrudOptions(t *testing.T) {

@@ -1,0 +1,61 @@
+[[- $o := .Org -]]
+<script lang="ts">
+  // [[.Plural]]/Show shows [[.AWords]][[if $o.Resource]], who has a role on it,[[end]] and the buttons and forms
+  // the user's roles allow (anetos make:crud --org[[if $o.Child]] --parent=[[$o.Parent.Model]][[end]]).
+  import { Link } from '@inertiajs/svelte'
+[[- if $o.Resource]]
+  import ResourceCards from '../../components/ResourceCards.svelte'
+[[- end]]
+  import { [[if .HasBool]]Badge, [[end]]Card, Cluster, Detail, Details, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader, PostButton, Title } from '../../components/ui'
+  import { useFormat, useT } from '../../i18n'
+  import type { [[.Model]]Props } from '../../types/pages'
+
+  let p: [[.Model]]Props = $props()
+  const item = $derived(p.item)
+  const t = useT()
+  const f = useFormat()
+[[- if .TitleF]]
+  const title = $derived(item.[[.TitleF.Name]])
+[[- else]]
+  const title = $derived(t('[[.Key]].one', { id: item.id }))
+[[- end]]
+</script>
+
+<Title text={title} />
+<PageHeader {title}>
+  <Cluster>
+    {#if item.editUrl}<LinkButton href={item.editUrl} variant="secondary">{t('[[.Key]].edit')}</LinkButton>{/if}
+    {#if item.deleteUrl}<PostButton href={item.deleteUrl} method="delete" variant="danger">{t('[[.Key]].delete')}</PostButton>{/if}
+  </Cluster>
+</PageHeader>
+<Card>
+  <Details>
+[[- range .Fields]]
+    <Detail term={t('[[$.Key]].fields.[[.Name]]')}>
+[[- if eq .Kind "text"]]
+      <Multiline text={item.[[.Name]]} />
+[[- else if eq .Kind "email"]]
+      <a href={'mailto:' + item.[[.Name]]}>{item.[[.Name]]}</a>
+[[- else if eq .Kind "bool"]]
+      {#if item.[[.Name]]}<Badge tone="success">{t('[[$.Key]].answer_yes')}</Badge>{:else}<Badge>{t('[[$.Key]].answer_no')}</Badge>{/if}
+[[- else if or (eq .Kind "int") (eq .Kind "float")]]
+      {f.number(item.[[.Name]])}
+[[- else if eq .Kind "date"]]
+      {item.[[.Name]] && f.date(item.[[.Name]])}
+[[- else]]
+      {item.[[.Name]]}
+[[- end]]
+    </Detail>
+[[- end]]
+    <Detail term={t('[[.Key]].created_at')}>{f.dateTime(item.created_at)}</Detail>
+  </Details>
+</Card>
+[[- if not $o.Shared]]
+[[$o.Marker]]
+[[- end]]
+[[- if $o.Resource]]
+<ResourceCards people={p.people} />
+[[- end]]
+<p>
+  <Link href={p.backUrl}>{t('[[.Key]].back')}</Link>
+</p>

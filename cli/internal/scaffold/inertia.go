@@ -38,9 +38,10 @@ type inertiaStack struct {
 	homeNav       *regexp.Regexp
 	mainNav       string
 	mainNavImport string
-	// prefixLine is the layout's call of setRoutePrefix, which
-	// routeParams follows (route() fills {org} from it), with
-	// routesImport, the import of setRoutePrefix, getting setRouteParams.
+	// prefixLine is the call of setRoutePrefix (in the layout, or in
+	// paramsFile), which routeParams follows (route() fills {org} from
+	// it), with routesImport, the import of setRoutePrefix, getting
+	// setRouteParams.
 	prefixLine   *regexp.Regexp
 	routeParams  string
 	routesImport *regexp.Regexp
@@ -65,6 +66,10 @@ type inertiaStack struct {
 	// takes out when MainNav took its only use; nil where the layout
 	// declares NavLink.
 	navLinkImport *regexp.Regexp
+	// paramsFile is the file of frontend/src where route() gets the
+	// org's slug (prefixLine, routesImport), when it isn't the layout
+	// (Svelte's routes.ts, whose route() reads the page's props).
+	paramsFile string
 }
 
 // layout is the stack's layout, relative to the project.
@@ -143,7 +148,27 @@ var inertiaStacks = map[string]inertiaStack{
 		navLink: func(route, key string) string {
 			return fmt.Sprintf("<NavLink route=%q label={t('%s')} />", route, key)
 		},
-		rawHTML: "{@html}",
+		rawHTML:       "{@html}",
+		homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="home" label=\{t\('nav\.home'\)\} />[ \t]*(\r?)$`),
+		mainNav:       "<MainNav />",
+		mainNavImport: "import MainNav from './components/MainNav.svelte'",
+		paramsFile:    "routes.ts",
+		prefixLine:    regexp.MustCompile(`(?m)^([ \t]*)setRoutePrefix\(usePage\(\)\.props\.routePrefix[^\r\n]*(\r?)$`),
+		routeParams:   "setRouteParams({ org: usePage().props.org?.slug }) // the org's, which route() fills {org} with (anetos make:orgs)",
+		routesImport:  regexp.MustCompile(`(?m)^(import \{[^}\n]*\bsetRoutePrefix)\b([^}\n]*\} from '\./types/routes')`),
+		noticeLine:    regexp.MustCompile(`(?m)^([ \t]*)\{#if page\.props\.notice\}[ \t]*\r?\n[ \t]*<Flash>\{page\.props\.notice\}</Flash>[ \t]*\r?\n[ \t]*\{/if\}[ \t]*(\r?)$`),
+		errorFlash:    `{#if page.props.error}<Flash tone="error">{page.props.error}</Flash>{/if}`,
+		childMarker:   "<!-- make:crud --parent adds the children's links and lists here. -->",
+		sectionUse: func(component, prop string) string {
+			return fmt.Sprintf("<%s section={p.%s} />", component, prop)
+		},
+		sectionImport: func(component string) string {
+			return fmt.Sprintf("import %s from '../../components/%s.svelte'", component, component)
+		},
+		pagePropsImport: regexp.MustCompile(`(?m)^([ \t]*)import type \{ \w+Props \} from '\.\./\.\./types/pages'`),
+		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="members\.index" `),
+		orgPages:        []string{"components/InlineProof"},
+		navLinkImport:   regexp.MustCompile(`(?m)^[ \t]*import NavLink from '\./components/NavLink\.svelte'\r?\n`),
 	},
 }
 
@@ -154,6 +179,16 @@ func InertiaLayout(framework string) string {
 		return s.layout()
 	}
 	return ""
+}
+
+// InertiaRouteParamsFile is the file where make:orgs gives route() the
+// org's slug in a project of an Inertia stack's framework: its own
+// (Svelte's frontend/src/routes.ts), else the layout; "" for another.
+func InertiaRouteParamsFile(framework string) string {
+	if s, ok := inertiaStacks[framework]; ok && s.paramsFile != "" {
+		return "frontend/src/" + s.paramsFile
+	}
+	return InertiaLayout(framework)
 }
 
 // InertiaAccountImport is the line importing make:auth's AccountMenu in

@@ -119,8 +119,8 @@ is no parameter, and no part of the path:
   such as the locale's (`/bn`) with `APP_LOCALE_STRATEGY=prefix`.
 - `setRouteParams(params)` (since v0.9): the values `route` gives the
   optional parameters a call leaves out, as `web.URL` fills them from
-  the request in Go: the layout, as `make:orgs` edits it, sets
-  `{ org: slug }` from the shared `org` prop, so `route('members.index')`
+  the request in Go: the layout (the svelte stack's `routes.ts`), as
+  `make:orgs` edits it, sets `{ org: slug }` from the shared `org` prop, so `route('members.index')`
   is the current org's `/orgs/acme/members`. A parameter given as
   `undefined` or `null` keeps that value. The paths are the router's when
   `go run . types` ran: with `ORGS_STRATEGY=subdomain` an org's routes

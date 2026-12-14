@@ -1,0 +1,90 @@
+<script lang="ts">
+  // ResourceCards are the cards of an org resource's page, written with
+  // the first resource kind (anetos make:crud --org): who has a role on it,
+  // the invitation to it, and API tokens limited to it, each shown to those
+  // whose roles allow it. Their text is in locales/en/org_resources.yaml.
+  import { Form } from '@inertiajs/svelte'
+  import { Actions, ActionsCell, Button, Card, Empty, Field, Input, Note, Select, Table } from './ui'
+  import { useT } from '../i18n'
+  import type { ResourcePeopleProps } from '../types/api'
+
+  let { people }: { people: ResourcePeopleProps } = $props()
+  const t = useT()
+</script>
+
+<Card title={t('org_resources.people.title')}>
+  {#if people.grants.length === 0}
+    <Empty text={t('org_resources.people.empty')} />
+  {:else}
+    <Table>
+      <tbody>
+        {#each people.grants as g (g.who)}
+          <tr>
+            <td>{g.name}</td>
+            <td>{g.roleName}</td>
+            <ActionsCell>
+              {#if g.canRemove}
+                <Form action={people.removeUrl} method="post">
+                  {#snippet children({ processing })}
+                    <input type="hidden" name="who" value={g.who} />
+                    <Button variant="danger" small disabled={processing}>{t('org_resources.people.remove')}</Button>
+                  {/snippet}
+                </Form>
+              {/if}
+            </ActionsCell>
+          </tr>
+        {/each}
+      </tbody>
+    </Table>
+  {/if}
+  {#if people.canGive}
+    <Form action={people.giveUrl} method="post">
+      {#snippet children({ errors, processing })}
+        <Field name="who" label={t('org_resources.fields.who')} error={errors.who}>
+          <Select options={people.choices} />
+        </Field>
+        <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+          <Select options={people.roles} />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('org_resources.people.give')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  {/if}
+</Card>
+{#if people.canInvite}
+  <Card title={t('org_resources.invite.title')}>
+    <Form action={people.inviteUrl} method="post" resetOnSuccess>
+      {#snippet children({ errors, processing })}
+        <Field name="email" label={t('orgs.fields.email')} error={errors.email}>
+          <Input type="email" />
+        </Field>
+        <Field name="role" label={t('org_resources.fields.role')} error={errors.role}>
+          <Select options={people.roles} />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('org_resources.invite.send')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </Card>
+{/if}
+{#if people.canToken}
+  <Card title={t('org_resources.token.title')}>
+    {#if people.token}
+      <Note>{t('org_resources.token.shown_once')} <code>{people.token}</code></Note>
+    {/if}
+    <p>{t('org_resources.token.text')}</p>
+    <Form action={people.tokenUrl} method="post" resetOnSuccess>
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('org_resources.fields.token')} error={errors.name}>
+          <Input />
+        </Field>
+        <Actions>
+          <Button variant="secondary" disabled={processing}>{t('org_resources.token.create')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </Card>
+{/if}

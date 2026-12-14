@@ -1,0 +1,24 @@
+<script lang="ts">
+  // Org/Overview is an org's first page: its name, the user's place in it,
+  // and its pages (anetos make:orgs).
+  import { Link, usePage } from '@inertiajs/svelte'
+  import { Card, PageHeader, Title } from '../../components/ui'
+  import { useT } from '../../i18n'
+  import { route } from '../../routes'
+  import type { OrgOverviewProps } from '../../types/pages'
+
+  let { lead }: OrgOverviewProps = $props()
+  const t = useT()
+  const page = usePage()
+  const name = $derived(page.props.org?.name ?? '')
+</script>
+
+<Title text={name} />
+<PageHeader title={name} {lead} />
+<Card title={t('orgs.overview.pages')}>
+  <ul>
+    <li><Link href={route('members.index')}>{t('orgs.nav.members')}</Link></li>
+    <li><Link href={route('teams.index')}>{t('orgs.nav.teams')}</Link></li>
+    <li><Link href={route('orgs.settings')}>{t('orgs.nav.settings')}</Link></li>
+  </ul>
+</Card>

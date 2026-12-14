@@ -1,0 +1,39 @@
+<script lang="ts">
+  // Org/Teams lists the org's teams, with the form of a new one to those
+  // who manage them (anetos make:orgs).
+  import { Form, Link, usePage } from '@inertiajs/svelte'
+  import { Actions, Button, Card, Empty, Field, Input, PageHeader, Title } from '../../components/ui'
+  import { useT } from '../../i18n'
+  import { route } from '../../routes'
+  import type { TeamsProps } from '../../types/pages'
+
+  let { teams, canManage }: TeamsProps = $props()
+  const t = useT()
+  const page = usePage()
+</script>
+
+<Title text={t('teams.title')} />
+<PageHeader title={t('teams.title')} lead={page.props.org?.name} />
+{#if teams.length === 0}
+  <Empty text={t('teams.empty')} />
+{:else}
+  <ul>
+    {#each teams as team (team.id)}
+      <li><Link href={route('teams.show', { id: team.id })}>{team.name}</Link></li>
+    {/each}
+  </ul>
+{/if}
+{#if canManage}
+  <Card title={t('teams.new')}>
+    <Form action={route('teams.create')} method="post" resetOnSuccess>
+      {#snippet children({ errors, processing })}
+        <Field name="name" label={t('teams.fields.name')} error={errors.name}>
+          <Input />
+        </Field>
+        <Actions>
+          <Button disabled={processing}>{t('teams.create')}</Button>
+        </Actions>
+      {/snippet}
+    </Form>
+  </Card>
+{/if}

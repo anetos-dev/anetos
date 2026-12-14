@@ -1,0 +1,48 @@
+<script lang="ts">
+  // Orgs/Invitation shows an invitation opened from its link, with the
+  // buttons to accept it (logged in as the invited address) and decline it;
+  // or that it expired, was used or was revoked (anetos make:orgs).
+  import { Form, Link } from '@inertiajs/svelte'
+  import { Actions, Button, Card, Narrow, Title } from '../../components/ui'
+  import { useT } from '../../i18n'
+  import { route } from '../../routes'
+  import type { InvitationProps } from '../../types/pages'
+
+  let { invitation, loggedIn }: InvitationProps = $props()
+  const t = useT()
+</script>
+
+<Narrow>
+  <Title text={t('orgs.link.title')} />
+  {#if !invitation}
+    <h1>{t('orgs.link.title')}</h1>
+    <p>{t('orgs.errors.invitation_invalid')}</p>
+  {:else}
+    <h1>{t('orgs.link.join', { org: invitation.org })}</h1>
+    <Card>
+      <p>{invitation.text}</p>
+      <p>{t('orgs.link.for', { email: invitation.email })}</p>
+      {#if loggedIn}
+        <Form action={route('invitations.accept-link')} method="post">
+          {#snippet children({ processing })}
+            <input type="hidden" name="token" value={invitation.token} />
+            <Actions>
+              <Button disabled={processing}>{t('orgs.index.accept')}</Button>
+            </Actions>
+          {/snippet}
+        </Form>
+      {:else}
+        <p>
+          {t('orgs.link.log_in')} <Link href={route('login')}>{t('orgs.link.login')}</Link> ·
+          <Link href={route('register')}>{t('orgs.link.register')}</Link>
+        </p>
+      {/if}
+      <Form action={route('invitations.decline-link')} method="post">
+        {#snippet children({ processing })}
+          <input type="hidden" name="token" value={invitation.token} />
+          <Button variant="secondary" small disabled={processing}>{t('orgs.index.decline')}</Button>
+        {/snippet}
+      </Form>
+    </Card>
+  {/if}
+</Narrow>

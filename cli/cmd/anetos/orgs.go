@@ -43,10 +43,9 @@ under /api/v1 instead (/orgs, /orgs/<slug>/…, and package orgs'
 /invitations endpoints for the invitee), updates openapi.json, and sets
 ORGS_INVITE_URL to the client app's page for an invitation's link.
 
-In a project of the react or vue stack, the handlers render the
+In a project of the react, vue or svelte stack, the handlers render the
 framework's pages (frontend/src/pages/Orgs and Org) instead of templ's,
-the layout shows MainNav, and every page gets the current org; the
-svelte stack's pages come later, and make:orgs refuses it.
+the layout shows MainNav, and every page gets the current org.
 `
 
 // makeOrgs runs anetos make:orgs.
@@ -99,6 +98,9 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	if res.Nav {
 		fmt.Fprintf(stdout, "updated %s: the nav is the org's (%s)\n", layout, mainNav)
+		if f := scaffold.InertiaRouteParamsFile(res.Framework); f != "" && f != layout {
+			fmt.Fprintf(stdout, "updated %s: route() fills {org} with the org's slug\n", f)
+		}
 	}
 	if res.Flash {
 		fmt.Fprintf(stdout, "updated %s: it shows error messages\n", layout)

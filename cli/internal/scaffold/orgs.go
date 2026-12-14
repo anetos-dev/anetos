@@ -174,9 +174,6 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 		return res, errors.New("go.mod has no module line")
 	}
 	framework := InertiaFramework(root)
-	if framework == "svelte" {
-		return res, fmt.Errorf("make:orgs writes the web, api, react and vue stacks' organizations; the %s stack's come with v0.9's GEN2: add package orgs by hand (the guide \"Add organizations\")", framework)
-	}
 	if !mainCalls(root, "setupAuth(") {
 		return res, errors.New("main.go doesn't call setupAuth: run go tool anetos make:auth first (organizations need accounts)")
 	}
@@ -241,6 +238,9 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 	edited := []string{"main.go", "admin.go", accountsHook, "views/layout.templ", "app/handlers/pages.go", ".env", ".env.example", "deploy/production.env.example"}
 	if framework != "" {
 		edited = append(edited, inertiaStacks[framework].layout())
+		if f := inertiaStacks[framework].paramsFile; f != "" {
+			edited = append(edited, "frontend/src/"+f)
+		}
 	}
 	before := map[string][]byte{}
 	for _, name := range edited {
@@ -342,7 +342,11 @@ and in SharedProps:
 			return undo(err)
 		}
 		if !res.Nav {
-			res.Manual = append(res.Manual, stack.layout()+": put "+stack.mainNav+" (components/MainNav) in the header's nav, for the org's links,\nand give route() the org's slug, which the org pages' links need: import setRouteParams with setRoutePrefix, and call it after setRoutePrefix:\n\t"+stack.routeParams+"\nImport MainNav ("+stack.mainNavImport+"), and take out the imports nothing uses any more.")
+			params := stack.layout()
+			if stack.paramsFile != "" {
+				params = "frontend/src/" + stack.paramsFile
+			}
+			res.Manual = append(res.Manual, stack.layout()+": put "+stack.mainNav+" (components/MainNav) in the header's nav, for the org's links;\nimport MainNav ("+stack.mainNavImport+"), and take out the imports nothing uses any more.\n"+params+": give route() the org's slug, which the org pages' links need: import setRouteParams with setRoutePrefix, and call it after setRoutePrefix:\n\t"+stack.routeParams)
 		}
 		if res.Flash, err = addErrorFlashTo(layout, stack); err != nil {
 			return undo(err)
@@ -730,8 +734,10 @@ func shareOrg(pages string) (bool, error) {
 }
 
 // addMainNav puts the stack's MainNav in an Inertia project's layout in
-// place of the home page's link, as anetos new writes it, and imports it;
-// it reports whether the layout shows it.
+// place of the home page's link, as anetos new writes it, and imports it,
+// and gives route() the org's slug (addRouteParams) in the layout or the
+// stack's paramsFile; it reports whether both are done, and changes
+// neither file unless it can do both.
 func addMainNav(layout string, stack inertiaStack) (bool, error) {
 	src, err := os.ReadFile(layout)
 	if errors.Is(err, os.ErrNotExist) {
@@ -740,35 +746,68 @@ func addMainNav(layout string, stack inertiaStack) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if bytes.Contains(src, []byte(stack.mainNav)) {
-		return true, nil
+	// The file where route() gets the org's slug: the layout, or the
+	// stack's own (Svelte's routes.ts, whose route() reads the page).
+	paramsPath, params := layout, src
+	if stack.paramsFile != "" {
+		paramsPath = filepath.Join(filepath.Dir(layout), stack.paramsFile)
+		if params, err = os.ReadFile(paramsPath); errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
 	}
-	if stack.homeNav.FindIndex(src) == nil || stack.uiImport.FindIndex(src) == nil ||
-		stack.prefixLine.FindIndex(src) == nil || stack.routesImport.FindIndex(src) == nil {
+	params, ok := addRouteParams(params, stack)
+	if !ok {
 		return false, nil
 	}
-	// route() fills {org} with the org's slug, given after the prefix.
+	if stack.paramsFile == "" {
+		src = params
+	}
+	if !bytes.Contains(src, []byte(stack.mainNav)) {
+		if stack.homeNav.FindIndex(src) == nil || stack.uiImport.FindIndex(src) == nil {
+			return false, nil
+		}
+		if !bytes.Contains(src, []byte(stack.mainNavImport)) {
+			imp := stack.uiImport.FindSubmatchIndex(src)
+			line := string(src[imp[2]:imp[3]]) + stack.mainNavImport + string(newline(src))
+			src = append(append(append([]byte(nil), src[:imp[0]]...), line...), src[imp[0]:]...)
+		}
+		m := stack.homeNav.FindSubmatchIndex(src)
+		var out []byte
+		out = append(append(append(out, src[:m[0]]...), src[m[2]:m[3]]...), stack.mainNav...)
+		out = append(append(out, src[m[4]:m[5]]...), src[m[1]:]...)
+		// The layout's NavLink import, when MainNav took its only use (an
+		// unused import fails vue-tsc and svelte-check).
+		if stack.navLinkImport != nil && !bytes.Contains(out, []byte("<NavLink")) {
+			out = stack.navLinkImport.ReplaceAll(out, nil)
+		}
+		src = out
+	}
+	if stack.paramsFile != "" {
+		if err := os.WriteFile(paramsPath, params, 0o644); err != nil {
+			return false, err
+		}
+	}
+	return true, os.WriteFile(layout, src, 0o644)
+}
+
+// addRouteParams makes route() fill {org} with the org's slug, given
+// after the locale's prefix in src (the stack's prefixLine), and reports
+// whether src does: unchanged when it does already.
+func addRouteParams(src []byte, stack inertiaStack) ([]byte, bool) {
+	if bytes.Contains(src, []byte(stack.routeParams)) {
+		return src, true
+	}
+	if stack.prefixLine.FindIndex(src) == nil || stack.routesImport.FindIndex(src) == nil {
+		return src, false
+	}
 	if m := stack.routesImport.FindSubmatchIndex(src); !bytes.Contains(src[m[0]:m[1]], []byte("setRouteParams")) {
 		src = append(append(append(append([]byte(nil), src[:m[3]]...), ", setRouteParams"...), src[m[4]:m[5]]...), src[m[1]:]...)
 	}
 	p := stack.prefixLine.FindSubmatchIndex(src)
 	line := string(newline(src)) + string(src[p[2]:p[3]]) + stack.routeParams
-	src = append(append(append([]byte(nil), src[:p[4]]...), line...), src[p[4]:]...)
-	if !bytes.Contains(src, []byte(stack.mainNavImport)) {
-		imp := stack.uiImport.FindSubmatchIndex(src)
-		line := string(src[imp[2]:imp[3]]) + stack.mainNavImport + string(newline(src))
-		src = append(append(append([]byte(nil), src[:imp[0]]...), line...), src[imp[0]:]...)
-	}
-	m := stack.homeNav.FindSubmatchIndex(src)
-	var out []byte
-	out = append(append(append(out, src[:m[0]]...), src[m[2]:m[3]]...), stack.mainNav...)
-	out = append(append(out, src[m[4]:m[5]]...), src[m[1]:]...)
-	// The layout's NavLink import, when MainNav took its only use (Vue's:
-	// an unused import fails the type check).
-	if stack.navLinkImport != nil && !bytes.Contains(out, []byte("<NavLink")) {
-		out = stack.navLinkImport.ReplaceAll(out, nil)
-	}
-	return true, os.WriteFile(layout, out, 0o644)
+	return append(append(append([]byte(nil), src[:p[4]]...), line...), src[p[4]:]...), true
 }
 
 // addErrorFlashTo makes an Inertia project's layout show the error prop's

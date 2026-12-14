@@ -3805,6 +3805,19 @@ Samiul's choices unless marked):
   to the `<select>`, as `Checkbox` does), and the members page's role
   form reset its select to the old role after a change (both stacks now
   reset only the password and code) (D528).
+- Built (GEN2c, Claude's calls, Samiul's go-ahead to decide): the svelte
+  stack's org pages are the vue stack's as Svelte 5 components (runes,
+  `{#snippet}` forms, `Title`), a component a file. Svelte's layout
+  doesn't set the locale's prefix: `frontend/src/routes.ts`'s `route()`
+  reads it from the page on every call, so `make:orgs` gives that
+  `route()` the org's slug too (the stack's `paramsFile`), which makes a
+  link's href follow the org as it follows the locale (checked in a
+  browser, between two orgs, without a full load). A parent's `Show`
+  page keeps its props whole (`p`), so a child's section is
+  `<TasksSection section={p.tasksSection} />`. No stack refuses
+  `make:orgs` or `make:crud --org` any more. Review116: a failed
+  `make:orgs` left `routes.ts` edited (now restored with the other
+  edited files) (D529).
 
 ---
 
@@ -4905,6 +4918,7 @@ unless new information arrives), **Open**, **Superseded**.
 | D526 | A child's section is the parent's props field `<Models>Section`, added at marker lines of the parent's props, `Show` and page | Accepted (review114) | `People` as a child's plural clashed with a resource's people cards |
 | D527 | Inertia assertions read the props without the `messages` prop; `TestOrgsFrontend` builds each stack's org pages | Accepted (review114) | The catalog in `messages` made text assertions trivially true |
 | D528 | The vue stack's org pages: the react stack's as Vue components, a component a file, sections used by prop name, the layout's unused `NavLink` import taken out | Accepted (review115) | The pages behave alike in both stacks; Vue's conventions where they differ |
+| D529 | The svelte stack's org pages as Svelte components; `routes.ts`'s `route()` gets the org's slug, as it gets the locale's prefix; no stack refused | Accepted (review116) | Svelte's `route()` already reads the page on every call; editing the layout would add a second place |
 
 ---
 
@@ -5065,3 +5079,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-14 | GEN2 (the Inertia stacks' organizations) designed: D515, D516 (Samiul's choices: by framework, an `orgs` CI job per framework), D517–D522 |
 | 2026-12-14 | GEN2a (the react stack's `make:orgs` and `make:crud --org`) built: D523–D527; review114's findings fixed; the slug field's `pattern` fixed in the web stack and `examples/orgs` |
 | 2026-12-14 | GEN2b (the vue stack's organizations) built: D528 |
+| 2026-12-14 | GEN2c (the svelte stack's organizations) built: D529 |
