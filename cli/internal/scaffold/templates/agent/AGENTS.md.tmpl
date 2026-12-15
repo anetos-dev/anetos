@@ -84,6 +84,9 @@ after the Go side renamed or removed it.
 | `go tool anetos make:handler <Name>` | A handler |
 | `go tool anetos make:middleware <Name>` | A middleware |
 | `go tool anetos make:auth` | Accounts: registration, login, email verification, password reset[[if .API]], API tokens, two-factor login[[else]], login with Google or GitHub, account settings, API tokens[[end]] |
+| `go tool anetos make:orgs` | Organizations: members, teams, invitations, transfer and deletion (after `make:auth`) |
+| `go tool anetos make:crud <Model> <field:type>... --org` | Data an org owns: a resource with roles on each row (`--org=open`: every member sees it; `--org=shared`: the org's data) |
+| `go tool anetos make:crud <Model> <field:type>... --parent=<Model>` | A child of an org's resource (in place of `--org`), at any depth |
 [[- if .Web]]
 | `go tool anetos make:admin` | The admin interface at `/admin` (after `make:auth`) |
 [[- end]]

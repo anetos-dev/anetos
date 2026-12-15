@@ -839,7 +839,8 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 | GEN3c | SPAs: Svelte | The same for the Svelte SPA |
 | AD3a | Admin: the orgs pages | Orgs, members, teams, invitations and pending changes in the admin, with support's actions; the user's orgs on their page (D547–D551) |
 | AD3b | Admin: org-owned records | An Org filter on org-owned records' lists, the org picked on their create form; `make:admin` and `make:orgs` wiring |
-| E9 | Docs and exit check | A guide per stack, translations (bn, es, fr), the coding-agent skill and `AGENTS.md`; a docs-only reader per stack and database, an audit |
+| E9a | Docs | The two org guides with a section per stack, an Organizations section in each stack's guide, the concept page, `upgrade/v0.9.md`, the `anetos-orgs` skill and `AGENTS.md`, `orgs.yaml` and `org_resources.yaml` in bn, es, fr (D560–D562, D564) |
+| E9b | Exit check | Eight docs-only readers (one per stack and SPA, three databases, a production binary) and an audit; their fixes (D563) |
 | R9 | Release | v0.9.0 |
 
 The plan's G1–G3 and AD2 were renamed GEN1–GEN3 and AD3 (D495): G1
@@ -872,6 +873,8 @@ was the GCS driver and AD2 the admin dashboard.
 | AD3a | ✅ Built 2026-12-15 (design D552, D553, review120): `admin.Orgs(p)`, the orgs pages for staff holding `admin.orgs.view`/`.update` and `orgs.EnterAny` (every org, searched and filtered by kind and status; an org's members and roles, teams, invitations, pending change, a deleted org's grace), with support's actions (rename, a member's role or removal, team membership, resend and revoke, cancel the change, restore; owner changes behind the staff member's password); the user page's Organizations section; `orgs.Enter`, `orgs.ErrNoOwner`, `orgs.JoinedAt`, and `Restore`/`CancelChange` for staff holding `orgs.Delete`/`orgs.Transfer` too; staff entries once per session, org and user; admin guide step "Manage organizations"; checked in a browser |
 | AD3b Design | ✅ Designed 2026-12-15 (design D554–D558; Samiul's choices: the org picked in two steps, an edit run in its record's org, a Records section on the org's page, the org's name in the list) |
 | AD3b | ✅ Built 2026-12-15 (design D559, review121): org-owned records in the admin (the Org column as the org's name, linked; an Org filter; creating in the org picked first; editing in the record's org, so selects list its records; an org's Records section); `make:admin` and `make:orgs` add `admin.Orgs(p)` in either order, and `make:orgs` after `make:admin` sets up the roles in `setupOrgs`, called first (org-owned admin resources failed in that order); checked in a browser. AD3 done |
+| E9 Design | ✅ Designed 2026-12-15 (design D560–D564; Samiul's choices: shared guides with a section per stack, an `anetos-orgs` skill, eight readers) |
+| E9a | ✅ Built 2026-12-15 (design D560–D562, review122): the two org guides with a section per stack and SPA; a last step "Add organizations" in each stack's guide; `upgrade/v0.9.md`; the `anetos-orgs` skill and `AGENTS.md`'s rows; `orgs.yaml` and `org_resources.yaml` in bn, es and fr (`anetos-dev/locales`), copied by `locale:add` |
 
 ---
 
@@ -1095,3 +1098,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | AD3a built: the admin's orgs pages (D552, D553) |
 | 2026-12-15 | AD3b designed (D554–D558) |
 | 2026-12-15 | AD3b built: org-owned records in the admin, the wiring (D559); AD3 done |
+| 2026-12-15 | E9 designed (D560–D564) and split in E9a (docs) and E9b (readers, audit) |
+| 2026-12-15 | E9a built: the org guides by stack, the anetos-orgs skill, the translations, the upgrade guide |

@@ -96,6 +96,15 @@ All notable changes to this project are documented here. The format follows
   that org's; an org's admin page lists its records of each resource,
   with links. `make:admin` with organizations, and `make:orgs` with the
   admin, add `admin.Orgs(p)` to `setupAdmin`.
+- The `anetos-orgs` coding-agent skill (E9a): `make:orgs`, an org's
+  kinds and the isolation rules, in new projects and with
+  `agent:install` and `agent:update`; `AGENTS.md` lists `make:orgs` and
+  `make:crud --org`. `locale:add` copies `orgs.yaml` and
+  `org_resources.yaml` (translated in bn, es and fr in
+  `anetos.dev/locales`) where the app has the English file. The org
+  guides have a section per stack, each stack's guide a step adding
+  organizations, and `upgrade/v0.9.md` says what v0.9 changes for an
+  app.
 - `orgs.Enter(ctx, org)` (AD3a): `ctx` in the org for the request's
   user, with their grants, as `Orgs.Group` lets them in (a member, or
   staff holding `EnterAny`, recorded); `orgs.ErrNoOwner` (409) for

@@ -75,7 +75,8 @@ invites someone by email to that project alone, and creates an API token
 limited to it (after the password). The org's nav links to the list.
 
 The `org_resources` files are the helpers every resource kind shares:
-the first `make:crud --org` writes them.
+the first `make:crud --org` writes them. That is the web stack's output;
+[By stack](#by-stack) says what the others get.
 
 ### 3. Add children
 
@@ -104,10 +105,7 @@ A parent's page links to its children (or lists them, for `inline`):
 `// make:crud --parent adds the children's links and lists here.` of the
 parent's page. A child's pages under `full` nesting load each id of the
 URL in the one before it, so a URL mixing two chains finds nothing. In
-an API project, `inline` is `shallow`; its SPA's pages are at the
-endpoints' paths without `/api/v1`, and a parent's page links to each
-child's list (at the line `{/* make:crud --parent adds the children's
-links and lists here. */}`).
+an API project, `inline` is `shallow` ([By stack](#by-stack)).
 
 ### 4. Add the org's own data
 
@@ -138,6 +136,79 @@ viewer lacks it) and as one with it, and fails for a route you add there
 without testing it; then it follows who sees and changes what: a child's
 test takes its view permission off the viewer role and expects nothing
 seen, and a `full` child's swaps each id of its URL for another row's.
+
+## By stack
+
+In every stack, the model, the migration, `app/access/<table>.go`, the
+handlers, the routes and the tests are Go, `orgs.go`'s `ownedModels` and
+`routes/orgs.go` gain the kind, and the text is in
+`locales/en/<table>.yaml` (and `org_resources.yaml`, the people cards',
+which `go tool anetos locale:add` copies for bn, es and fr); an API
+project writes these only with its SPA.
+
+### Web stack
+
+A kind's pages are templ components in `views/<table>.templ`, its
+handlers in `app/handlers/<table>.go`; a resource's page shows the
+people, invitation and token cards of `views/org_resources.templ`. The
+org's nav (`orgNav` in `views/org.templ`) links to a resource's or
+shared kind's list. A parent's page links to its children, or lists
+them, at the line `make:crud --parent adds the children's links and
+lists here`.
+
+### API project
+
+A kind's endpoints are under `/api/v1/orgs/{org}`, in the `res` group
+(a token limited to a resource works there); `openapi.json` describes
+them. Each answer says what the user may do (`can`): an item `update`
+and `delete`, a list `create`, a resource's people `give`,
+`give_teams`, `invite` and `token`, from the same checks as the
+handlers'. `--nesting=inline` is `shallow`: an API has no parent's page
+to list a child on.
+
+### React, Vue and Svelte stacks
+
+The handlers are the web stack's with Inertia's renders, and each
+kind's pages are in `frontend/src/pages/<Models>` (`Index`, `Show`,
+`Form`; an `inline` child, `Form` alone). Their props, in `app/handlers/<table>_pages.go`, carry the
+URLs of the links and buttons the user's roles allow (`editUrl`,
+`deleteUrl`, `newUrl`: empty for those they don't), so a page shows a
+button only when the server would accept it. A resource's page shows
+`frontend/src/components/ResourceCards` (people, invitation, token). A
+parent's page gets each child's section through its props: `make:crud
+--parent` adds a field to the parent's props, its loading to the
+parent's `Show` handler, and its section
+(`frontend/src/components/TasksSection`: `<TasksSection
+section={p.tasksSection} />` in React and Svelte, `<TasksSection
+:section="tasksSection" />` in Vue) to its page, each before the line
+`make:crud --parent adds … here`. The org's nav is
+`frontend/src/components/MainNav`, which each kind's list joins.
+
+### React and Vue SPAs
+
+An API project's SPA gets the kind's pages at the endpoints' paths
+without `/api/v1`: `frontend/src/pages/<Models>/` (`Index`, `Show`,
+`Form`), a child's link in `frontend/src/components/<Models>Section.tsx`
+or `.vue`, which goes on its parent's `Show` page at the line
+`make:crud --parent adds the children's links and lists here`, and the
+people cards in `frontend/src/components/ResourceCards`. The pages show
+only the buttons the API's `can` allows. Their routes go in the org's,
+in `frontend/src/routes.tsx` (React) or `frontend/src/router.ts` (Vue),
+and the org's nav (`components/MainNav`) links to a resource's or
+shared kind's list.
+
+### Svelte SPA
+
+The pages are folders under `frontend/src/routes/(user)/orgs/[org]/`,
+at the endpoints' paths (a task's list in `projects/[project]/tasks/`,
+its pages in `tasks/[id]/`), each loading its data in `+page.ts`; the
+form, a child's section and the people cards are in
+`frontend/src/lib/components` (`TasksForm.svelte`,
+`TasksSection.svelte`, `ResourceCards.svelte`). `MainNav.svelte` links
+to a resource's or shared kind's list.
+
+After changing what a kind's API answers, in an SPA project, run `go
+run . types` and rebuild the SPA.
 
 ## Complete example
 
@@ -173,39 +244,6 @@ way (lead, contributor, viewer) and its tasks on the project's page.
 - Deleting a resource deletes its children (their foreign keys
   cascade), and its roles, invitations and limited tokens
   (`orgs.RemoveResource`), in one transaction.
-- In the react, vue and svelte stacks, the handlers are the web stack's with
-  Inertia's renders, and each kind's pages are in
-  `frontend/src/pages/<Models>`.
-  Their props, in `app/handlers/<table>_pages.go`, carry the URLs of the
-  links and buttons the user's roles allow (`editUrl`, `deleteUrl`,
-  `newUrl`: empty for those they don't), so a page shows a button only
-  when the server would accept it. A resource's page shows
-  `frontend/src/components/ResourceCards` (people, invitation, token).
-  A parent's page gets each child's section through its props:
-  `make:crud --parent` adds a field to the parent's props, its loading
-  to the parent's `Show` handler, and its section
-  (`frontend/src/components/TasksSection`: `<TasksSection
-  section={p.tasksSection} />` in React and Svelte, `<TasksSection
-  :section="tasksSection" />` in Vue) to its page, each before the line
-  `make:crud --parent adds … here`. The org's nav is
-  `frontend/src/components/MainNav`, which each kind's list joins.
-- In an API project, each answer says what the user may do (`can`): an
-  item `update` and `delete`, a list `create`, a resource's people
-  `give`, `give_teams`, `invite` and `token`, from the same checks as
-  the handlers'. Its SPA's pages (`frontend/src/pages/<Models>`, a
-  child's link on its parent's page in
-  `frontend/src/components/<Models>Section.tsx` or `.vue`, the people
-  cards in `ResourceCards`) show only those buttons; their routes go in
-  the org's, in `frontend/src/routes.tsx` or `router.ts`, and the org's
-  nav (`components/MainNav`) links to a resource's or shared kind's
-  list. In the Svelte SPA, the pages are folders under
-  `frontend/src/routes/(user)/orgs/[org]/`, at the endpoints' paths (a
-  task's list in `projects/[project]/tasks/`, its pages in
-  `tasks/[id]/`), each loading its data in `+page.ts`; the form, a
-  child's section and the people cards are in `frontend/src/lib/components`
-  (`TasksForm.svelte`, `TasksSection.svelte`, `ResourceCards.svelte`).
-  The kind's text is in `locales/en/<table>.yaml`, as in the other
-  stacks.
 
 ### Change who may do what
 

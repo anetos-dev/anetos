@@ -58,61 +58,9 @@ updated .env.example: ORGS_* settings
 updated deploy/production.env.example: ORGS_* settings
 ```
 
-In an API project it writes `orgs.go`, `orgs_test.go`, `app/access`,
-`app/handlers/orgs.go`, `routes/orgs.go` and `locales/en/orgs.yaml`, and
-updates `openapi.json`. The org's endpoint (`GET /api/v1/orgs/{org}`)
-answers the roles its members page gives (`roles`) and what the user
-may do there (`can`), and
-a pending transfer or deletion says which step the user may take: a
-client shows the buttons its user may use, and the API still checks
-each request.
-
-With the API project's React SPA it also writes the SPA's pages, as
-the stacks' below, in `frontend/src`: `pages/Orgs` (the user's orgs, and
-`/invitations`, the page an invitation's email links to), `pages/Org`
-(the overview, members, teams, a team and the settings), `orgs.tsx`
-(the org of the URL, which an org's pages share, and the text they make
-of the API's role names and times), `components/MainNav.tsx` and
-`ProofFields.tsx`. It updates `frontend/src/routes.tsx` (the pages'
-routes, an org's under `orgs/:org`), `frontend/src/Layout.tsx`
-(`<MainNav />` in place of the link to the home page) and
-`frontend/src/auth.tsx` (a user who logs in lands on their orgs). With
-the Vue SPA, the same pages as `.vue` files, `orgs.ts` (the shared
-parts) and `components/OrgLayout.vue` (the route of an org's pages),
-`components/MainNav.vue`, `ProofFields.vue` and `InlineProof.vue`; it
-updates `frontend/src/router.ts` (the org's pages as the children of
-`orgs/:org`, with `meta: { user: true }`), `frontend/src/Layout.vue`
-and `frontend/src/auth.ts` (`guardRoutes` and `loggedIn` send a user who
-logs in to `/orgs`). With the Svelte SPA, the pages are SvelteKit's
-folders: `routes/(user)/orgs` (the user's orgs and, under `[org]`, an
-org's pages, whose `+layout.ts` loads the org: each page's data has it,
-and the header reads it from `page.data`), `routes/invitations`, and in
-`lib`, `orgs.svelte.ts` (the shared parts), `components/MainNav.svelte`,
-`ProofFields.svelte` and `InlineProof.svelte`; a page loads its data in
-its `+page.ts`, and again after a change (`refreshAll`). It updates
-`frontend/src/routes/+layout.svelte` and `frontend/src/lib/auth.svelte.ts`
-(`guestOnly` and `loggedIn` send a user who logs in to `/orgs`;
-`returnAfterLogin` brings a visitor back to the invitation after logging
-in). Its
-`locales/en/orgs.yaml` is the pages' text, the API's with it. The
-pages take an org from the path only, `/orgs/<slug>/…`: keep
-`ORGS_STRATEGY=path`, the default, with them (`subdomain` would need
-the SPA served on each org's host).
-
-In a project of the react, vue or svelte stack it writes the same Go, with the
-pages' props in `app/handlers/org_pages.go` in place of `views/`, and
-the framework's pages: `frontend/src/pages/Orgs` (the user's orgs, the
-invitation's link and the invitation) and `frontend/src/pages/Org` (the
-overview, members, teams, a team and the settings), with
-`frontend/src/components/MainNav` (the header's nav) and `ProofFields`
-(a step's password and code; in Vue and Svelte, a table row's are
-`InlineProof`). It updates `app/handlers/pages.go` (every page gets the
-current `org` and the `error` message a handler flashed) and the
-frontend's layout, `frontend/src/Layout.tsx`, `.vue` or `.svelte`
-(`<MainNav />` in the header, the error message under the notice, and
-the org's slug given to `route()`, which in Svelte goes in
-`frontend/src/routes.ts`), then the frontend's types (`go run .
-types`).
+That is the web stack's. In the other stacks the Go is the same, the
+pages differ: [By stack](#by-stack) says what each gets, where its
+pages live and how to change one.
 
 Every user gets a personal org when they register; users from before
 get theirs with `go run . orgs:personal`. `go tool anetos make:orgs
@@ -184,25 +132,109 @@ By hand, embed `orgs.Owned` in a model and list it in `ownedModels` in
 `orgs.go`, as [Add organizations](add-organizations.md#3-make-the-models-org-owned)
 shows.
 
+## By stack
+
+Whatever the stack, `orgs.go`, `app/access/access.go`, the handlers in
+`app/handlers`, `routes/orgs.go` and the tests are Go, and the text is
+in `locales/en/orgs.yaml`: change a message there (and in your other
+languages' `orgs.yaml`, which `go tool anetos locale:add` copies for
+bn, es and fr). A page's look is the stack's own file.
+
+### Web stack
+
+The pages are templ components: `views/orgs.templ` (the user's orgs,
+the invitation's link and the invitation) and `views/org.templ`
+(`mainNav`, the org's own nav `orgNav`, the overview, members, teams, a
+team and the settings), with their data types in `views/orgs.go` and
+`public/static/invitation.js` (it posts the token after `#`). The
+layout's nav becomes `@mainNav()`. Change a page in its `.templ` file,
+then `go tool templ generate` (or let `anetos dev` do it).
+
+### API project
+
+No pages: JSON under `/api/v1` (step 3's table), `handlers.OrgsAPI` in
+`app/handlers/orgs.go`, its routes in `routes/orgs.go`, and
+`openapi.json` updated. The org's endpoint (`GET /api/v1/orgs/{org}`)
+answers the roles its members page gives (`roles`) and what the user
+may do there (`can`: `manage_members`, `invite`, `manage_teams`,
+`rename`, `transfer`, `delete`); a pending transfer or deletion says
+which step the user may take (`can.approve`, `can.confirm`). A client
+shows the buttons its user may use; the API still checks each request.
+Point the invitations at your client (step 4).
+
+### React, Vue and Svelte stacks
+
+The handlers are the web stack's, with Inertia's renders: each page is
+declared in `app/handlers/org_pages.go` with its props, which carry
+what the page shows in its language (a role's name, what an invitation
+gives, a pending step) and whether the user may act (`canManage`,
+`canInvite`). The pages are the framework's components:
+`frontend/src/pages/Orgs/` (`Index`, `InvitationLink`, `Invitation`)
+and `frontend/src/pages/Org/` (`Overview`, `Members`, `Teams`, `Team`,
+`Settings`), with `frontend/src/components/MainNav` (the header's nav)
+and `ProofFields` (a step's password and code; in Vue and Svelte, a
+table row's are `InlineProof`). `make:orgs` also updates
+`app/handlers/pages.go` (every page gets the current `org` and the
+`error` message a handler flashed) and the layout,
+`frontend/src/Layout.tsx`, `.vue` or `.svelte` (`<MainNav />`, the
+error message under the notice). Links use `route()`: in an org, the
+layout gives it the org's slug (`setRouteParams({ org })`; in Svelte,
+`frontend/src/routes.ts` calls it), so `route('members.index')` is
+`/orgs/acme/members`. Links into an org from outside it (the user's
+orgs) come from the server as URLs (`orgs.URL`), on the org's own host
+with `ORGS_STRATEGY=subdomain`. Change a page's props in
+`org_pages.go`, then `go run . types`; change its look in its
+component.
+
+### React SPA
+
+An API project with `--frontend=react` gets the API above and the SPA's
+pages in `frontend/src`: `pages/Orgs/` (`Index`, and `InvitationLink`,
+the `/invitations` page an invitation's email links to), `pages/Org/`
+(`Overview`, `Members`, `Teams`, `Team`, `Settings`), `orgs.tsx` (the
+org of the URL, which an org's pages share through `OrgLayout`, and the
+text they make of the API's role names and times),
+`components/MainNav.tsx` and `ProofFields.tsx`. It updates `frontend/src/routes.tsx` (the
+pages' routes, an org's under `orgs/:org`), `frontend/src/Layout.tsx`
+(`<MainNav />` in place of the link to the home page) and
+`frontend/src/auth.tsx` (a user who logs in lands on their orgs).
+
+### Vue SPA
+
+With `--frontend=vue`: the same pages as `.vue` files, `orgs.ts` (the
+shared parts), `components/OrgLayout.vue` (the route of an org's pages),
+`MainNav.vue`; the vue stack's `ProofFields.vue` and
+`InlineProof.vue`. It updates `frontend/src/router.ts` (the org's pages
+as the children of `orgs/:org`, with `meta: { user: true }`),
+`frontend/src/Layout.vue` and `frontend/src/auth.ts` (`guardRoutes` and
+`loggedIn` send a user who logs in to `/orgs`).
+
+### Svelte SPA
+
+With `--frontend=svelte`, the pages are SvelteKit's folders:
+`frontend/src/routes/(user)/orgs/` (the user's orgs and, under
+`[org]/`, an org's pages: its `+layout.ts` loads the org, each page's
+`+page.ts` its data, again after a change with `refreshAll`) and
+`frontend/src/routes/invitations/`; in `frontend/src/lib`,
+`orgs.svelte.ts` (the shared parts), `components/MainNav.svelte` (it
+reads the org from `page.data`), `ProofFields.svelte` and
+`InlineProof.svelte`. It updates `frontend/src/routes/+layout.svelte`
+and `frontend/src/lib/auth.svelte.ts` (`guestOnly` and `loggedIn` send
+a user who logs in to `/orgs`; `returnAfterLogin` brings a visitor back
+to the invitation after logging in).
+
+In the three SPAs, the pages' text is in `locales/en/orgs.yaml` (the
+API's with it), and the pages take an org from the path only,
+`/orgs/<slug>/…`: keep `ORGS_STRATEGY=path`, the default (`subdomain`
+would need the SPA served on each org's host). After changing what the
+API answers, run `go run . types` and rebuild the SPA.
+
 ## Complete example
 
 [`examples/orgs`](../../../examples/orgs) is a web app with the same
 pages, written by hand, with projects and their tasks in each org.
 
 ## How it works
-
-- In the react, vue and svelte stacks, the handlers are the web stack's,
-  with Inertia's renders: each page is declared in `org_pages.go` with
-  its props, which
-  carry what the page shows in the page's language (a role's name, what
-  an invitation gives, a pending step) and whether the user may act
-  (`canManage`, `canInvite`). The pages' links use `route()`: in an org,
-  the layout (Svelte's `routes.ts`) gives it the org's slug
-  (`setRouteParams({ org })`), so
-  `route('members.index')` is `/orgs/acme/members`, as `web.URL` is in
-  Go. Links into an org from outside it (the user's orgs) come from the
-  server as URLs (`orgs.URL`), on the org's own host with
-  `ORGS_STRATEGY=subdomain`.
 
 - `setupOrgs` (`orgs.go`) adds the migrations, sets up roles with
   `rbac.New` and the roles of `app/access`, then package `orgs`, and

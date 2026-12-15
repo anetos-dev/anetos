@@ -197,8 +197,12 @@ its entries. See [Transfer and delete orgs](../guides/org-transfer-and-deletion.
 ## See also
 
 - [Generate organizations](../guides/organizations-generated.md) with
-  `make:orgs` (since v0.9), in a web or API project, and [an org's
-  data](../guides/org-data-generated.md) with `make:crud --org`.
+  `make:orgs` (since v0.9), in a project of any stack and its
+  single-page app, and [an org's data](../guides/org-data-generated.md)
+  with `make:crud --org`.
+- [Manage organizations](../guides/admin.md#6-manage-organizations) in
+  the admin: staff holding `orgs.EnterAny` see every org and its
+  records, and act where support needs to.
 - [Add organizations](../guides/add-organizations.md), step by step, with
   [`examples/orgs`](../../../examples/orgs).
 - [Invite people to an org](../guides/org-invitations.md) and

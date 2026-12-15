@@ -37,7 +37,8 @@ rest:
 | `.mcp.json`, `.vscode/mcp.json`, `.cursor/mcp.json`, `.gemini/settings.json`, `.codex/config.toml` | Claude Code and Copilot; VS Code; Cursor; Gemini CLI; Codex | The project's MCP server, `go tool anetos mcp` (step 4) |
 
 The skills cover a resource (`anetos-crud`), accounts and access
-(`anetos-auth`), schema changes (`anetos-migration`), background work
+(`anetos-auth`), organizations and an org's data (`anetos-orgs`, since
+v0.9), schema changes (`anetos-migration`), background work
 (`anetos-job`), pages and forms (`anetos-page`; in an API project,
 `anetos-api` for endpoints), tests (`anetos-test`), deploying
 (`anetos-deploy`), checking security and fixing its findings

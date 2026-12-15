@@ -303,6 +303,25 @@ func (j SendWelcome) Handle(ctx context.Context) error {
 queue.Tries(5))`, where `anetos new` left a comment for it; see
 [Queues](queues.md).
 
+### 6. Add organizations
+
+`make:orgs` gives the app organizations: the user's orgs, an org's
+members, teams and settings, invitations, transfer and deletion, as
+templ pages in `views/orgs.templ` and `views/org.templ`. `make:crud …
+--org` adds data an org owns, with roles on each row, and `--parent` its
+children:
+
+```bash
+go tool anetos make:orgs
+go tool anetos make:crud Project name:string --org
+go tool anetos make:crud Task title:string --parent=Project
+go run . migrate
+```
+
+[Generate organizations](organizations-generated.md#web-stack) and
+[Generate an org's data](org-data-generated.md#web-stack) say what they
+write in the web stack.
+
 ## How it works
 
 The generated code is the same kind of code as

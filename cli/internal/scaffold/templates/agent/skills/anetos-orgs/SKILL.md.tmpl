@@ -1,0 +1,61 @@
+---
+name: anetos-orgs
+description: Add organizations to this Anetos app (orgs, members, teams, invitations, transfer and deletion) and data each org owns (resources with roles on each row, their children, the org's shared data). Use for anything about orgs, teams, tenants, workspaces, members' roles or data scoped to an org.
+---
+
+# Organizations and an org's data
+
+**Add organizations** (once, after `make:auth`):
+
+```sh
+go tool anetos make:orgs
+go run . migrate
+go test ./...
+```
+
+It writes `orgs.go` (`setupOrgs`: roles, package `orgs`, the org-owned
+models in `ownedModels`), `app/access/access.go` (the app's permissions
+and org roles), the handlers, `routes/orgs.go`, [[if .API]]the JSON endpoints under
+`/api/v1`[[if .SPA]] and the SPA's org pages[[end]][[else]]the pages[[end]], the text
+(`locales/en/orgs.yaml`) and tests calling every route as another org's
+owner and as members with and without the permission. Users need a
+verified email address to create orgs and invite.
+
+**Add an org's data** with `make:crud`:
+
+```sh
+go tool anetos make:crud Project name:string --org          # a resource: roles on each row
+go tool anetos make:crud Task title:string --parent=Project # a child, at any depth
+go tool anetos make:crud Tag name:string --org=shared       # the org's data, every member sees it
+```
+
+`--org=open` is a resource every member sees. A resource has three
+roles (`<kind>-manager`, `-editor`, `-viewer`) in `app/access/<table>.go`;
+a child's permissions go to its resource's roles. Change who may do what
+there, not in the handlers.
+
+**Rules to keep** (package `orgs` enforces them; don't work around them):
+
+- A model the org owns embeds `orgs.Owned` and is listed in
+  `ownedModels` (`o.Own`): every query on it is filtered by the current
+  org, and fails without one. In a request, the org comes from the URL
+  (`o.Group`); outside one, use `orgs.In(ctx, org)` (every row of the
+  org) or `orgs.As(ctx, org, userID)` (what that user would see).
+- No SQL written by hand (`db.Raw`, `db.Exec`, `WhereRaw`, `Join`…)
+  naming an org-owned table: it is refused (`orgs.ErrRawSQL`). Use the
+  query builder. `orgs.Unfiltered(ctx, reason)` is the escape hatch,
+  logged and listed by `security:check`: only for work that is truly
+  across orgs.
+- Find a record first (a 404 for another org's), then check the
+  permission on its chain: `rbac.AuthorizeIn(ctx, project.Scope(), perm)`.
+- Give and take roles in an org only through package `orgs`
+  (`orgs.Assign`, `orgs.Unassign`, `orgs.Sync`, `orgs.RemoveMember`; a
+  team's, `orgs.AssignTeam`, `orgs.UnassignTeam`, `orgs.SyncTeam`):
+  rbac refuses `rbac.Assign` in an org.
+- Test across orgs: the generated tests build two orgs
+  (`newOrgsWorld`); a route you add to an org's routes file needs its
+  test, or the test fails.
+
+Docs: `go tool anetos docs organizations-generated`, `org-data-generated`,
+`org-invitations`, `org-transfer-and-deletion`, and the concept page
+`go tool anetos docs concepts/organizations`. Then `go tool anetos check`.

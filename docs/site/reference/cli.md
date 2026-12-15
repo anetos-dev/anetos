@@ -325,7 +325,9 @@ project's `locales/<locale>/`, from the project's directory or below.
 2. Writes `framework.yaml` (validation messages, error pages, login
    messages, `format` and `relative`), and each of `auth.yaml`
    (`make:auth`'s pages and emails), `spa.yaml` and `spa-auth.yaml` (an
-   SPA's text and account pages, since v0.7) that the project has in
+   SPA's text and account pages, since v0.7), `orgs.yaml` and
+   `org_resources.yaml` (`make:orgs`' pages and `make:crud --org`'s
+   people cards, since v0.9) that the project has in
    `locales/en/`, with the keys of the project's English file only (an
    API's `auth.yaml` has fewer than a web project's), without the keys
    the project's other catalogs for the locale define (it lists them).

@@ -41,11 +41,8 @@ record (may this user edit this post?):
 (`go tool anetos docs authorization`).
 
 **Organizations** (members, teams, invitations, and data each org sees
-as its own): package `orgs`, set up by hand
-(`go tool anetos docs add-organizations`, then `org-invitations` and
-`org-transfer-and-deletion`). Check a project's permission on its chain
-(`rbac.AuthorizeIn(ctx, project.Scope(), perm)`) after finding it
-(`db.Find`), so another org's is a 404.
+as its own): `go tool anetos make:orgs`, and `make:crud … --org`; see
+the anetos-orgs skill.
 
 Users "log in" and "log out" in code, routes and text. Docs:
 `go tool anetos docs [[if .API]]api-accounts[[else]]guides/accounts[[end]]`, `go tool anetos docs guides/authentication`.

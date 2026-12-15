@@ -4086,6 +4086,55 @@ nothing of the orgs themselves.
   resource whose `Query` has SQL by hand on an org-owned table is left
   out of the Records section.
 
+**Docs and exit check** (E9, designed 2026-12-15, D560–D564; Samiul's
+choices: shared guides with a section per stack, an `anetos-orgs`
+skill, eight readers).
+
+- **The guides** (D560): "Generate organizations" and "Generate an
+  org's data" stay the two guides, with a short section per stack (the
+  web stack, an API project, the react, vue and svelte stacks, the
+  React, Vue and Svelte SPAs: what the command writes, where the pages
+  live, how to change one), in place of today's long paragraphs. Each
+  stack's own guide (the web stack's accounts guide, the API accounts
+  guide, "Build pages in React", "in Vue", "in Svelte", the three SPA
+  guides) gains a last step, "Add organizations", linking to them. The concept page and the
+  upgrade guide `upgrade/v0.9.md` (what v0.9 changes for an app: the
+  account hooks, the staff paths of `orgs`, the admin's org-owned
+  records) come with them.
+- **The coding agents** (D561): a new `anetos-orgs` skill in every new
+  project (`make:orgs`, kinds with `--org`, `--org=open|shared` and
+  `--parent`, the roles in `app/access`, the isolation rules: no SQL by
+  hand on owned tables outside `orgs.Unfiltered`, the org from the
+  request, tests across orgs), `agent:install` and `agent:update` with
+  it; `AGENTS.md`'s commands list `make:orgs` and `make:crud --org`.
+- **The translations** (D562): every catalog the org generators write,
+  `orgs.yaml` (the web stack's, a superset of the others') and
+  `org_resources.yaml`, in Bangla, Spanish and French in
+  `anetos-dev/locales`; `locale:add` copies them where the app has the
+  English file, with its keys, as `auth.yaml` (calls made without
+  Samiul: the scope the roadmap gave).
+- **The readers** (D563): eight docs-only readers, one per stack and SPA
+  (web, API with a curl client, react, vue, svelte, React SPA, Vue SPA,
+  Svelte SPA), each building an app with `make:auth`, `make:orgs`, an
+  org kind and a child from the guides alone, on SQLite, PostgreSQL and
+  MySQL, then a production binary, checked in a browser where it has
+  pages; and an audit of v0.9's API, docs and CHANGELOG against v0.8.0.
+- **Two parts** (D564; the call made without Samiul): E9a the guides,
+  the skill, the translations and the upgrade guide; E9b the readers,
+  the audit and their fixes, two readers at a time.
+- E9a (built 2026-12-15): the By stack sections (the three Inertia
+  stacks share one, their Go being the same), the "Add organizations"
+  steps with the commands, `upgrade/v0.9.md` (no migration; the staff
+  paths, the admin's org pages and records, setup order, the generated
+  projects; `agent:update`), the `anetos-orgs` skill, `AGENTS.md`'s
+  `make:orgs`, `--org` and `--parent` rows, and `orgs.yaml` and
+  `org_resources.yaml` in bn, es and fr (`locale:add` copies them;
+  `anetos.dev/locales`' test checks a web app, an API app with an SPA
+  and an API app). Review122's fixes: a broken anchor, the templ
+  command, the `--parent` row (refused with `--org`), the setup-order
+  note (no release made such a project), es and fr wording (the token
+  text, `{org}`'s gender in French, "Paramètres").
+
 ---
 
 ## 16. Plugin system
@@ -5216,6 +5265,11 @@ unless new information arrives), **Open**, **Superseded**.
 | D557 | An org's admin page has a Records section: each org-owned resource the staff member may view, with the org's count, its filtered list and "New" with the org picked | Accepted (Samiul's choice) | Support starts from the org; the list's filter and the two-step create meet it there |
 | D558 | `make:admin` and `make:orgs`, in either order, add `admin.Orgs(p)` to `setupAdmin` | Accepted (D547's wiring) | The generated admin has the orgs pages as soon as both are there, as with the roles (D499) |
 | D559 | `make:orgs` after `make:admin` sets up the roles in `setupOrgs`, the `admin` role beside the app's, and calls `setupOrgs` before `setupAdmin`: it moves `admin.go`'s roles as `make:admin` wrote them; with `admin.go` or `main.go` changed, it prints the steps left | Accepted (call made in AD3b) | The admin finds an org-owned model when the resource is added, which needs `o.Own` first; one place sets up the roles in either order |
+| D560 | E9's guides: "Generate organizations" and "Generate an org's data" with a section per stack and SPA; an Organizations section in each stack's guide linking there; the concept page and `upgrade/v0.9.md` | Accepted (Samiul's choice) | The generated code differs by stack in where it lives, not in what it does: one guide with sections repeats nothing |
+| D561 | An `anetos-orgs` skill in new projects and `agent:install`/`agent:update`; `AGENTS.md` lists `make:orgs` and `make:crud --org` | Accepted (Samiul's choice) | Organizations have rules a coding agent must follow (no hand-written SQL on owned tables, tests across orgs) that no other skill covers |
+| D562 | `orgs.yaml` and `org_resources.yaml` in bn, es and fr in `anetos-dev/locales`, copied by `locale:add` where the app has the English file | Accepted | As `auth.yaml` and the SPAs' catalogs (D417): the generated pages in the app's languages |
+| D563 | Eight docs-only readers, one per stack and SPA, on three databases and a production binary; an audit against v0.8.0 | Accepted (Samiul's choice) | v0.9's exit criterion is a reader per stack; the SPAs' org pages are each their own code |
+| D564 | E9 in two parts: E9a docs, skill, translations, upgrade guide; E9b readers, audit, fixes | Accepted | The readers read the finished docs; each part is reviewed and committed on its own |
 
 ---
 
@@ -5385,3 +5439,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-15 | AD3a (the admin's orgs pages) built: D552, D553 (after review120) |
 | 2026-12-15 | AD3b (org-owned records in the admin, the wiring) designed: D554–D558 |
 | 2026-12-15 | AD3b built: D559 |
+| 2026-12-15 | E9 (docs and exit check) designed: D560–D564 |
+| 2026-12-15 | E9a (the guides, the anetos-orgs skill, the translations, the upgrade guide) built |

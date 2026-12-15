@@ -142,6 +142,24 @@ if !auth.TokenCan(c, "orders:write") {
 }
 ```
 
+### 6. Add organizations
+
+`make:orgs` gives the app organizations: the user's orgs, an org's
+members, teams and settings, invitations, transfer and deletion: JSON
+endpoints under `/api/v1`, in `openapi.json`. `make:crud … --org` adds
+data an org owns, with roles on each row, and `--parent` its children:
+
+```bash
+go tool anetos make:orgs
+go tool anetos make:crud Project name:string --org
+go tool anetos make:crud Task title:string --parent=Project
+go run . migrate
+```
+
+[Generate organizations](organizations-generated.md#api-project) and
+[Generate an org's data](org-data-generated.md#api-project) say what
+they write in an API project.
+
 ## The endpoints
 
 | Method and path | With a token | Body | Answer |

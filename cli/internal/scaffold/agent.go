@@ -54,6 +54,7 @@ type skill struct {
 var skills = []skill{
 	{"anetos-crud", "a resource: model, table, pages or endpoints", ""},
 	{"anetos-auth", "accounts, login, protecting routes, roles", ""},
+	{"anetos-orgs", "organizations, teams and an org's data", ""},
 	{"anetos-migration", "schema changes", ""},
 	{"anetos-job", "queued jobs, events, scheduled tasks", ""},
 	{"anetos-page", "pages, forms and components", "web"},

@@ -377,7 +377,9 @@ validation:
 `anetos make:auth` writes its pages' and emails' text to
 `locales/en/auth.yaml`: `locale:add` brings its translation, or copy it to
 `locales/bn/auth.yaml` and translate. An SPA's text and account pages
-(`spa.yaml`, `spa-auth.yaml`) come the same way.
+(`spa.yaml`, `spa-auth.yaml`) come the same way, and `make:orgs`' pages
+and `make:crud --org`'s people cards (`orgs.yaml`, `org_resources.yaml`,
+since v0.9).
 
 ### 7. Check the catalogs
 

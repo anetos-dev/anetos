@@ -141,3 +141,32 @@ func TestLocaleAddSPA(t *testing.T) {
 		t.Errorf("bn/spa-auth.yaml:\n%s", b)
 	}
 }
+
+// A project with organizations: orgs.yaml with the keys of the app's
+// English file (an API project's has a part of the web stack's), and
+// org_resources.yaml when make:crud --org wrote its English file.
+func TestLocaleAddOrgs(t *testing.T) {
+	src := t.TempDir()
+	writeFiles(t, src, map[string]string{
+		"es/framework.yaml":     "validation: {required: \"obligatorio\"}\n",
+		"es/orgs.yaml":          "orgs:\n  personal: \"Personal\"\n  nav: {members: \"Miembros\"}\n",
+		"es/org_resources.yaml": "org_resources:\n  people: {title: \"Personas\"}\n",
+	})
+	app := t.TempDir()
+	writeFiles(t, app, map[string]string{
+		"go.mod":               "module example.com/app\n\ngo 1.26\n",
+		"locales/en/orgs.yaml": "orgs:\n  personal: \"Personal\"\n",
+	})
+	t.Chdir(app)
+	var out, errOut bytes.Buffer
+	if code := run([]string{"locale:add", "-from", src, "es"}, &out, &errOut); code != 0 {
+		t.Fatalf("%d %s%s", code, out.String(), errOut.String())
+	}
+	b, err := os.ReadFile(filepath.Join(app, "locales/es/orgs.yaml"))
+	if err != nil || strings.Contains(string(b), "Miembros") || !strings.Contains(string(b), "personal") {
+		t.Errorf("es/orgs.yaml, with the API's keys only: %v\n%s", err, b)
+	}
+	if _, err := os.Stat(filepath.Join(app, "locales/es/org_resources.yaml")); !os.IsNotExist(err) {
+		t.Errorf("org_resources.yaml without its English file: %v", err)
+	}
+}

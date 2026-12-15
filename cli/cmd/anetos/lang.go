@@ -33,11 +33,12 @@ es…) from ` + localesModule + ` into locales/<locale>/: framework.yaml
 (validation messages, error pages, date and number formats) and, for
 each of these the app has in locales/en/, the same file: auth.yaml
 (make:auth's pages and emails), spa.yaml and spa-auth.yaml (the
-single-page app's text and account pages, anetos new --frontend), with
-the keys of the app's English file only. The files are then the app's.
-Keys the app's catalogs for the locale already define are left out, and
-files the app has are kept unless --force. With no locale, it lists the
-locales available.
+single-page app's text and account pages, anetos new --frontend),
+orgs.yaml and org_resources.yaml (make:orgs' pages, make:crud --org's
+people cards), with the keys of the app's English file only. The files
+are then the app's. Keys the app's catalogs for the locale already
+define are left out, and files the app has are kept unless --force.
+With no locale, it lists the locales available.
 `
 
 // localeAdd runs anetos locale:add.
@@ -138,8 +139,9 @@ translate it.
 }
 
 // appLocaleFiles are the translations locale:add copies for the app's
-// own English files of the same names: make:auth's and the SPA's.
-var appLocaleFiles = []string{"auth.yaml", "spa.yaml", "spa-auth.yaml"}
+// own English files of the same names: make:auth's, the SPA's and the
+// org generators'.
+var appLocaleFiles = []string{"auth.yaml", "spa.yaml", "spa-auth.yaml", "orgs.yaml", "org_resources.yaml"}
 
 // addLocaleFile copies src/<locale>/<name> to dest/<locale>/<name>,
 // leaving out the keys the app's other catalogs for the locale define

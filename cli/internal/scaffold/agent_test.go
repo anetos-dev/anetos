@@ -452,9 +452,9 @@ func TestAgentFilesAPIs(t *testing.T) {
 	pkgs := map[string]string{
 		"web": "web", "db": "db", "auth": "auth", "rbac": "auth/rbac", "queue": "queue", "events": "events",
 		"schedule": "schedule", "mailer": "mailer", "anetostest": "anetostest", "view": "view", "i18n": "i18n",
-		"cache": "cache", "storage": "storage", "anetos": "", "migrate": "db/migrate",
+		"cache": "cache", "storage": "storage", "anetos": "", "migrate": "db/migrate", "orgs": "orgs",
 	}
-	re := regexp.MustCompile(`\b(web|db|auth|rbac|queue|events|schedule|mailer|anetostest|view|i18n|cache|storage|anetos|migrate)\.([A-Z]\w*)[(\[]`)
+	re := regexp.MustCompile(`\b(web|db|auth|rbac|queue|events|schedule|mailer|anetostest|view|i18n|cache|storage|anetos|migrate|orgs)\.([A-Z]\w*)[(\[]`)
 	checked := 0
 	for _, p := range []AgentProject{{Name: "a", Stack: "web", DB: "sqlite", Kit: "anetos", HasUI: true}, {Name: "b", Stack: "api", DB: "postgres"}} {
 		files, err := RenderAgentFiles(p, Agents)
