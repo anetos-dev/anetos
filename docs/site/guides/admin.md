@@ -343,7 +343,62 @@ database are created, edited and deleted here, from the permissions the
 admin has (no one makes a role with more than they have). Permissions:
 `admin.roles.view`, `.create`, `.update` and `.delete`.
 
-### 6. Impersonate a user
+### 6. Manage organizations
+
+In an app with [organizations](add-organizations.md), `admin.Orgs(p)` adds
+the orgs pages, after `orgs.New`:
+
+```go
+// illustrative
+if err := admin.Orgs(p); err != nil {
+	return err
+}
+```
+
+Staff see every org, searched by name and slug and filtered by kind
+(personal or shared) and status (in use or deleted). An org's page
+shows its members and their roles, its teams and their members, its
+pending invitations and its pending transfer or deletion; a deleted
+org's page shows who deleted it and when its data goes for good.
+Staff act where support needs to: rename the org, change a member's
+role or remove them, add members to a team or take them off, resend or
+revoke an invitation, cancel the pending transfer or deletion, and
+restore a deleted org within its grace. They never start a transfer or
+a deletion: those are the owners'.
+
+The pages need `admin.orgs.view`, the actions `admin.orgs.update`, and
+both `orgs.EnterAny`, given globally. Staff then act in the org with
+their own roles (`EnterAny` gives them their global roles' permissions
+there), so each action also takes the org's permission, given
+globally:
+
+| Action | Takes |
+|---|---|
+| Rename | `orgs.manage` |
+| Change a member's role, remove a member | `orgs.members`, and the roles involved: the org's owner and admin roles hold every permission in it, so only staff with a super role give, change or remove them |
+| Add to a team, take off a team | `orgs.teams`, and the team's roles |
+| Resend or revoke an invitation | `orgs.invite`; resending also takes the staff member's verified email address |
+| Cancel a pending transfer or deletion | `orgs.transfer` or `orgs.delete` |
+| Restore a deleted org | `orgs.delete` |
+
+Package `orgs` keeps its rules: the org keeps an owner, and a personal
+org's user stays its owner. A member's new role replaces their roles on
+the org (not those on its resources or from teams). Making someone an
+owner, or unmaking or removing one, takes the staff member's password
+(and two-factor code) in that request, and the owners are emailed.
+Entering an org is recorded once per session and org
+(`orgs.staff_entered`), and every change as package `orgs` records an
+owner's, with the staff member as who did it.
+
+An org deleted with its last member's account has no owner left: the
+admin can't restore it; the app's `orgs:restore` command does, giving it
+one (`orgs:restore --owner=<user-id> <slug>`).
+
+With [`admin.Users`](#4-manage-users), a user's page lists their orgs,
+their roles in each and when they joined, linked to the orgs' pages;
+their roles in an org are changed on the org's page.
+
+### 7. Impersonate a user
 
 To see what a user sees, an admin with `admin.users.impersonate` presses
 **Impersonate**: they are logged in as the user, and the app's pages show
@@ -368,7 +423,7 @@ admin's remember-me cookie goes when it starts. An admin at a host of
 its own (`ADMIN_HOST`) doesn't offer it: the app's pages are on another
 host, with another session.
 
-### 7. Put widgets on the dashboard
+### 8. Put widgets on the dashboard
 
 The admin's first page shows widgets above the resources:
 `p.Dashboard(widgets...)`, before `Mount`. A widget loads its content
@@ -413,7 +468,7 @@ Links and table rows without a leading `/` lead to the admin's own pages
 | `admin.AIUsage()` | Tokens and cost of the app's AI calls in 24 hours and 30 days, and tokens a day (recorded by the AI client's `TrackUsage`) | `admin.access` |
 | `admin.RecentActivity(n)` | The audit log's latest `n` entries | `admin.activity.view` |
 
-### 8. See who did what
+### 9. See who did what
 
 `admin.Activity(p)` adds the activity pages, over the app's
 [audit log](audit-log.md): its entries and bulk writes, newest first,
@@ -436,7 +491,7 @@ if err := admin.Activity(p); err != nil {
 }
 ```
 
-### 9. Watch jobs and scheduled tasks
+### 10. Watch jobs and scheduled tasks
 
 `admin.Jobs(p, q)` adds the jobs page: the queues' sizes, and the failed
 jobs with their error and payload, to retry or forget one by one or all
@@ -454,7 +509,7 @@ is for those who may see what jobs carry.
 scheduler of `anetos new`, and the activity when the app keeps an audit
 log.
 
-### 10. Protect it
+### 11. Protect it
 
 The admin asks for the password again before dangerous actions:
 deleting, disabling, giving and taking roles and permissions, editing

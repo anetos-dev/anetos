@@ -337,6 +337,28 @@ func testOrgChanges(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.
 	check(t, orgs.CancelChange(as("rcp", false), solo)) // no proof needed to cancel
 	_, err = orgs.PendingChange(ctx, solo)
 	is("a canceled transfer", err, orgs.ErrNoChange)
+	// Staff holding orgs.EnterAny and the change's permission, given
+	// globally, cancel a change and restore an org too (the admin's org
+	// pages), as themselves, without proof; EnterAny alone doesn't.
+	reg, err := rbac.From(ctx)
+	check(t, err)
+	check(t, reg.DeclareRoles(
+		rbac.Role{Name: "support", Permissions: []rbac.Permission{orgs.EnterAny, orgs.Delete, orgs.Transfer}},
+		rbac.Role{Name: "peeker", Permissions: []rbac.Permission{orgs.EnterAny}},
+	))
+	check(t, rbac.Assign(ctx, "helper", rbac.Global, "support"))
+	check(t, rbac.Assign(ctx, "peeker", rbac.Global, "peeker"))
+	sc := newOrg("staff-cancel")
+	_, err = orgs.StartTransfer(as("own1", true), sc, "rcp", sc.Slug)
+	check(t, err)
+	subjects()
+	is("canceling with EnterAny alone", orgs.CancelChange(as("peeker", false), sc), orgs.ErrNoChange)
+	is("canceling as another user through orgs.As", orgs.CancelChange(orgs.As(as("helper", false), sc, "peeker"), sc), orgs.ErrNoChange)
+	check(t, orgs.CancelChange(as("helper", false), sc))
+	has("canceled by staff", subjects(), "own1@example.test: The transfer of STAFF-CANCEL was canceled")
+	_, err = orgs.PendingChange(ctx, sc)
+	is("a transfer canceled by staff", err, orgs.ErrNoChange)
+	is("canceling as staff without a change", orgs.CancelChange(as("helper", false), sc), orgs.ErrNoChange)
 	_, err = orgs.StartTransfer(as("own1", true), solo, "rcp", solo.Slug)
 	check(t, err)
 	week := anetos.WithClock(ctx, func() time.Time { return time.Now().Add(8 * 24 * time.Hour) })
@@ -408,6 +430,8 @@ func testOrgChanges(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.
 		t.Errorf("an admin's DeletedOrgs: %+v", d)
 	}
 	is("restoring as an admin", orgs.Restore(as("adm", false), del), db.ErrNotFound)
+	_, err = orgs.Enter(as("own2", false), del)
+	is("entering a deleted org", err, db.ErrNotFound)
 	check(t, orgs.Restore(as("own2", false), del))
 	if _, err := orgs.Find(ctx, del.Slug); err != nil {
 		t.Errorf("a restored org: %v", err)
@@ -450,8 +474,17 @@ func testOrgChanges(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.
 	if g, _ := rbac.Of(ctx, "own1"); g.HasRoleIn(del.Scope(), orgs.OwnerRole) {
 		t.Error("grants left after the purge")
 	}
-	if again, err := orgs.Create(orgs.As(ctx, nil, "own1"), "delete-co", "Again"); err != nil || again.ID == del.ID {
-		t.Errorf("the purged org's slug: %v", err)
+	again, err := orgs.Create(orgs.As(ctx, nil, "own1"), "delete-co", "Again")
+	if err != nil || again.ID == del.ID {
+		t.Fatalf("the purged org's slug: %v", err)
+	}
+	if c, err := orgs.StartDeletion(as("own1", true), again, again.Slug); err != nil || c != nil {
+		t.Fatalf("a sole owner's deletion: %+v %v", c, err)
+	}
+	is("restoring with EnterAny alone", orgs.Restore(as("peeker", false), again), db.ErrNotFound)
+	check(t, orgs.Restore(as("helper", false), again))
+	if _, err := orgs.Find(ctx, again.Slug); err != nil {
+		t.Errorf("an org restored by staff: %v", err)
 	}
 
 	// Deleting users: their personal org, an org they're alone in; not
@@ -491,6 +524,7 @@ func testOrgChanges(t *testing.T, ctx context.Context, app *anetos.App, o *orgs.
 	if n := cnt(db.Query[orgs.Org](ctx).Where(db.C("id").Eq(pers.ID)).Count()); n != 0 {
 		t.Error("the personal org of a deleted user wasn't purged")
 	}
+	is("staff restoring an org with no owner left", orgs.Restore(as("helper", false), alone), orgs.ErrNoOwner)
 	if _, err := run("orgs:restore", alone.Slug); err == nil {
 		t.Error("orgs:restore of an org without an owner, without --owner")
 	}

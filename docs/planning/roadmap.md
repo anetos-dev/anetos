@@ -837,7 +837,8 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 | GEN3a | SPAs: React | The org pages in the React SPA, with the org API's `can` fields and what the SPAs share (D530–D537) |
 | GEN3b | SPAs: Vue | The same for the Vue SPA |
 | GEN3c | SPAs: Svelte | The same for the Svelte SPA |
-| AD3 | Admin | Orgs, members, teams, invitations and transfers in the admin |
+| AD3a | Admin: the orgs pages | Orgs, members, teams, invitations and pending changes in the admin, with support's actions; the user's orgs on their page (D547–D551) |
+| AD3b | Admin: org-owned records | An Org filter on org-owned records' lists, the org picked on their create form; `make:admin` and `make:orgs` wiring |
 | E9 | Docs and exit check | A guide per stack, translations (bn, es, fr), the coding-agent skill and `AGENTS.md`; a docs-only reader per stack and database, an audit |
 | R9 | Release | v0.9.0 |
 
@@ -867,6 +868,8 @@ was the GCS driver and AD2 the admin dashboard.
 | GEN3a | ✅ Built 2026-12-14 (design D538–D541, review117): `make:orgs` and `make:crud --org`/`--parent` in an API project's React SPA (the user's orgs, the invitation link's page, an org's overview, members, teams, a team and settings; a kind's Index/Show/Form, a child's link on its parent's page, the people cards), `orgs.tsx` shared by them; the org API's `can` and names; `make test-orgs ORGS_FRAMEWORK=react` and CI's react `orgs` job build the SPA too; checked in a browser (found an empty lookup on `/invitations`, fixed) |
 | GEN3b | ✅ Built 2026-12-15 (design D542, review118): `make:orgs` and `make:crud --org`/`--parent` in an API project's Vue SPA, GEN3a's pages as Vue components (`orgs.ts`, `OrgLayout.vue`); CI's vue `orgs` job builds the SPA too; checked in a browser (found removing oneself reading the dropped org, fixed) |
 | GEN3c | ✅ Built 2026-12-15 (design D543–D546, review119): `make:orgs` and `make:crud --org`/`--parent` in an API project's Svelte SPA, as SvelteKit folders under `routes/(user)/orgs/` (the org loaded by the `[org]` folder's layout, each page's data by its `+page.ts`); `auth.svelte.ts` gains `returnAfterLogin` for the invitation's page; CI's svelte `orgs` job builds the SPA too; checked in a browser |
+| AD3 Design | ✅ Designed 2026-12-15 (design D547–D551; Samiul's choices: support actions without starting a transfer or deletion, `admin.orgs.*` with `orgs.EnterAny`, an Org filter and the org picked on create for org-owned records, the user's orgs on their page, owner changes behind the staff member's password, two parts) |
+| AD3a | ✅ Built 2026-12-15 (design D552, D553, review120): `admin.Orgs(p)`, the orgs pages for staff holding `admin.orgs.view`/`.update` and `orgs.EnterAny` (every org, searched and filtered by kind and status; an org's members and roles, teams, invitations, pending change, a deleted org's grace), with support's actions (rename, a member's role or removal, team membership, resend and revoke, cancel the change, restore; owner changes behind the staff member's password); the user page's Organizations section; `orgs.Enter`, `orgs.ErrNoOwner`, `orgs.JoinedAt`, and `Restore`/`CancelChange` for staff holding `orgs.Delete`/`orgs.Transfer` too; staff entries once per session, org and user; admin guide step "Manage organizations"; checked in a browser |
 
 ---
 
@@ -1086,3 +1089,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-14 | GEN3a built: the React SPA's organizations (D538–D541) |
 | 2026-12-15 | GEN3b built: the Vue SPA's organizations (D542) |
 | 2026-12-15 | GEN3c built: the Svelte SPA's organizations (D543–D546); GEN3 done |
+| 2026-12-15 | AD3 designed (D547–D551) and split in AD3a (the orgs pages) and AD3b (org-owned records) |
+| 2026-12-15 | AD3a built: the admin's orgs pages (D552, D553) |

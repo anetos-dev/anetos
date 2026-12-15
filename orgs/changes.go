@@ -11,6 +11,7 @@ import (
 
 	"anetos.dev/anetos"
 	"anetos.dev/anetos/auth"
+	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/internal/tenantgate"
 )
@@ -514,8 +515,10 @@ func (o *Orgs) step(ctx context.Context, org *Org, state string, may func(c *Cha
 }
 
 // CancelChange cancels the org's pending transfer or deletion: whoever
-// started it, a transfer's recipient, or any owner, until it happens. It
-// needs no proof of who they are: canceling only undoes.
+// started it, a transfer's recipient, any owner, or staff holding
+// [EnterAny] and the change's permission ([Transfer] or [Delete]) given
+// globally (the admin; recorded as a staff entry), until it happens. It needs no proof of who they
+// are: canceling only undoes. The owners are emailed.
 func CancelChange(ctx context.Context, org *Org) error {
 	o, err := from(ctx)
 	if err != nil {
@@ -542,7 +545,18 @@ func CancelChange(ctx context.Context, org *Org) error {
 			return err
 		}
 		if !owner && user != c.StartedBy && user != c.To {
-			return ErrNoChange
+			p := Delete
+			if c.Kind == ChangeTransfer {
+				p = Transfer
+			}
+			if ok, err := staffMay(ctx, p); err != nil {
+				return err
+			} else if !ok {
+				return ErrNoChange
+			}
+			if err := o.staffEntered(ctx, cur, user); err != nil {
+				return err
+			}
 		}
 		return o.endChange(ctx, cur, c, "canceled", user)
 	})
@@ -551,6 +565,16 @@ func CancelChange(ctx context.Context, org *Org) error {
 	}
 	o.noticeStep(ctx, cur, c, c.Kind+"_canceled")
 	return nil
+}
+
+// staffMay reports whether the acting user ([As]'s, or the request's) is
+// site staff allowed p in every org: [EnterAny] and p given globally.
+func staffMay(ctx context.Context, p rbac.Permission) (bool, error) {
+	_, g, err := actorGrants(ctx)
+	if err != nil {
+		return false, err
+	}
+	return g.Can(EnterAny) && g.Can(p), nil
 }
 
 // endChange deletes a change that won't happen, as reason says

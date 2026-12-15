@@ -66,3 +66,104 @@
 </tr>{{end}}</tbody></table></div>
 {{if .All}}<p class="more"><a href="{{.All}}">All its history →</a></p>{{end}}
 {{else}}<p class="empty">Nothing recorded yet.</p>{{end}}{{end}}
+
+{{define "org"}}{{$csrf := .CSRF}}<dl class="details">
+{{if .Personal}}<dt>Personal organization of</dt><dd>{{.Personal}}</dd>{{end}}
+<dt>Created by</dt><dd>{{if .CreatedByURL}}<a href="{{.CreatedByURL}}">{{.CreatedBy}}</a>{{else}}{{.CreatedBy}}{{end}}</dd>
+{{if .Deleted}}<dt>Deleted</dt><dd><span class="danger">On {{.DeletedOn}}</span>, by {{if .DeletedByURL}}<a href="{{.DeletedByURL}}">{{.DeletedBy}}</a>{{else}}{{.DeletedBy}}{{end}}</dd>
+{{if .PurgeOn}}<dt>Its data goes for good</dt><dd>On {{.PurgeOn}}</dd>{{end}}{{end}}
+</dl>
+{{if .RestoreURL}}<form method="post" action="{{.RestoreURL}}" class="assign" data-confirm="Restore this organization? Its members, roles and teams come back; its owners are emailed.">
+  <input type="hidden" name="_token" value="{{$csrf}}">
+  <button type="submit" class="primary">Restore</button>
+</form>{{end}}
+{{if .RenameURL}}<form method="post" action="{{.RenameURL}}" class="query assign">
+  <input type="hidden" name="_token" value="{{$csrf}}">
+  <label>Name <input name="name" value="{{.Name}}" required maxlength="100"></label>
+  <button type="submit">Rename</button>
+</form>{{end}}{{end}}
+
+{{define "orgmembers"}}{{$csrf := .CSRF}}
+{{if .Members}}<div class="table"><table>
+<thead><tr><th>Member</th><th>Role</th><th>Joined</th><th></th></tr></thead>
+<tbody>
+{{range .Members}}<tr>
+  <td>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
+  <td>{{.Roles}}</td>
+  <td>{{.Joined}}</td>
+  <td class="actions">{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}" class="inline" data-confirm="Remove {{.Name}} from the organization? Their roles, teams and API tokens limited to it go.">
+    <input type="hidden" name="_token" value="{{$csrf}}">
+    {{if .Owner}}<input type="password" name="password" autocomplete="current-password" size="12" placeholder="Your password" aria-label="Your password, to remove {{.Name}}, an owner">
+    <input name="code" autocomplete="one-time-code" inputmode="numeric" size="6" placeholder="Code" aria-label="Your two-factor code">{{end}}
+    <button type="submit" class="danger">Remove</button>
+  </form>{{end}}</td>
+</tr>
+{{end}}
+</tbody></table></div>
+{{else}}<p class="empty">No members.</p>{{end}}
+{{if .RoleURL}}<form method="post" action="{{.RoleURL}}" class="query assign">
+  <input type="hidden" name="_token" value="{{$csrf}}">
+  <label>Member <select name="user">{{range .Members}}<option value="{{.User}}">{{.Name}}</option>{{end}}</select></label>
+  <label>Role <select name="role" required><option value="">Choose a role</option>{{range .Roles}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+  <label>Your password <input type="password" name="password" autocomplete="current-password" size="14"></label>
+  <label>Code <input name="code" autocomplete="one-time-code" inputmode="numeric" size="8"></label>
+  <button type="submit">Change role</button>
+</form>
+<p class="help">The role replaces the member's roles on the organization (not those on its resources or from teams). Your password (and two-factor code) are needed to make someone an owner, or to unmake or remove one; the owners are emailed.</p>{{end}}{{end}}
+
+{{define "orgteams"}}{{$csrf := .CSRF}}
+{{if .Teams}}{{range .Teams}}<h3>{{.Name}}</h3>
+{{if .Members}}<div class="table"><table><tbody>
+{{range .Members}}<tr>
+  <td>{{if .URL}}<a href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</td>
+  <td class="actions">{{if .RemoveURL}}<form method="post" action="{{.RemoveURL}}" class="inline" data-confirm="Take {{.Name}} off the team? They lose its roles, and their seat if it was their only access.">
+    <input type="hidden" name="_token" value="{{$csrf}}">
+    <button type="submit" class="danger">Take off the team</button>
+  </form>{{end}}</td>
+</tr>{{end}}
+</tbody></table></div>{{else}}<p class="empty">No members.</p>{{end}}
+{{if .AddURL}}<form method="post" action="{{.AddURL}}" class="query assign">
+  <input type="hidden" name="_token" value="{{$csrf}}">
+  <label>Member <select name="user">{{range .Candidates}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+  <button type="submit">Add to {{.Name}}</button>
+</form>{{end}}
+{{end}}{{else}}<p class="empty">No teams.</p>{{end}}{{end}}
+
+{{define "orginvitations"}}{{$csrf := .CSRF}}
+{{if .Invitations}}<div class="table"><table>
+<thead><tr><th>Email</th><th>Gives</th><th>Invited by</th><th>Expires</th><th></th></tr></thead>
+<tbody>
+{{range .Invitations}}<tr>
+  <td>{{.Email}}</td><td>{{.Gives}}</td><td>{{.InvitedBy}}</td><td>{{.Expires}}</td>
+  <td class="actions">{{if .ResendURL}}<form method="post" action="{{.ResendURL}}" class="inline">
+    <input type="hidden" name="_token" value="{{$csrf}}">
+    <button type="submit">Resend</button>
+  </form>{{end}}
+  {{if .RevokeURL}}<form method="post" action="{{.RevokeURL}}" class="inline" data-confirm="Revoke the invitation to {{.Email}}? Its link stops working.">
+    <input type="hidden" name="_token" value="{{$csrf}}">
+    <button type="submit" class="danger">Revoke</button>
+  </form>{{end}}</td>
+</tr>{{end}}
+</tbody></table></div>
+{{else}}<p class="empty">No pending invitations.</p>{{end}}{{end}}
+
+{{define "orgchange"}}<dl class="details">
+<dt>What</dt><dd>{{.Kind}}</dd>
+<dt>Step</dt><dd>{{.Step}}</dd>
+<dt>Started by</dt><dd>{{.StartedBy}}</dd>
+{{if .To}}<dt>To</dt><dd>{{.To}}</dd>{{end}}
+{{if .Due}}<dt>Happens on</dt><dd>{{.Due}}</dd>{{else}}<dt>Lapses on</dt><dd>{{.Expires}}</dd>{{end}}
+</dl>
+{{if .CancelURL}}<form method="post" action="{{.CancelURL}}" class="assign" data-confirm="Cancel this {{.What}}? Its owners are emailed.">
+  <input type="hidden" name="_token" value="{{.CSRF}}">
+  <button type="submit" class="danger">Cancel it</button>
+</form>{{end}}{{end}}
+
+{{define "userorgs"}}{{if .}}<div class="table"><table>
+<thead><tr><th>Organization</th><th>Their roles</th><th>Joined</th></tr></thead>
+<tbody>{{range .}}<tr>
+  <td><a href="{{.URL}}">{{.Name}}</a>{{if .Personal}} <span class="none">(personal)</span>{{end}}</td>
+  <td>{{.Role}}</td><td>{{.Joined}}</td>
+</tr>{{end}}</tbody></table></div>
+<p class="help">Their roles in an organization are changed on its page.</p>
+{{else}}<p class="empty">In no organization.</p>{{end}}{{end}}

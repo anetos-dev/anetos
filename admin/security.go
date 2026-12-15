@@ -23,6 +23,9 @@ type security struct {
 	confirmed func(ctx context.Context) bool
 	// confirm checks the user's password.
 	confirm func(ctx context.Context, pw string) error
+	// reauthenticate checks the user's password and two-factor code for
+	// this request only (auth.Reauthenticated: making an org's owner).
+	reauthenticate func(ctx context.Context, pw, code string) error
 	// hasPassword reports whether the user has a password to confirm.
 	hasPassword func(ctx context.Context) bool
 	// twoFactorOn reports whether the user has two-factor authentication on;
@@ -36,8 +39,9 @@ type security struct {
 
 func securityOf[U auth.Authenticatable](a *auth.Auth[U]) security {
 	s := security{
-		confirmed: a.PasswordConfirmed,
-		confirm:   a.ConfirmPassword,
+		confirmed:      a.PasswordConfirmed,
+		confirm:        a.ConfirmPassword,
+		reauthenticate: a.Reauthenticate,
 		hasPassword: func(ctx context.Context) bool {
 			u, ok := auth.User[U](ctx)
 			return ok && u.AuthPassword() != ""

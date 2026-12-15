@@ -251,7 +251,7 @@ In production, `queue:flush` and `queue:clear` need `--force`. In code,
 `queue.CountFailed(ctx, q.Store())` and `queue.FindFailed(ctx, q.Store(), id)`
 count them and find one (at once with the built-in stores; a store of
 your own may implement `queue.FailedCounter` and `queue.FailedFinder`).
-The [admin](admin.md#9-watch-jobs-and-scheduled-tasks) shows them too.
+The [admin](admin.md#10-watch-jobs-and-scheduled-tasks) shows them too.
 
 ### 5. Test
 

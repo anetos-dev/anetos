@@ -158,10 +158,13 @@ func findDeleted(ctx context.Context, id int64) (*Org, error) {
 }
 
 // Restore brings a deleted org back before it is purged: one of its
-// owners ([DeletedOrgs]), within ORGS_DELETE_GRACE (db.ErrNotFound for
-// any other org, once the grace has ended, or for a personal org). Its members,
-// grants and teams are as they were; its invitations, pending transfer
-// and limited API tokens don't come back.
+// owners ([DeletedOrgs]), or staff holding [EnterAny] and [Delete] given
+// globally (the admin; recorded as a staff entry), within
+// ORGS_DELETE_GRACE (db.ErrNotFound for anyone else, once the grace has
+// ended, or for a personal org; staff get [ErrNoOwner] for an org with no
+// owner left, which orgs:restore --owner restores). Its members, grants
+// and teams are as they were; its invitations, pending transfer and
+// limited API tokens don't come back. Its owners are emailed.
 func Restore(ctx context.Context, org *Org) error {
 	o, err := from(ctx)
 	if err != nil {
@@ -175,14 +178,19 @@ func Restore(ctx context.Context, org *Org) error {
 		return auth.ErrUnauthenticated
 	}
 	return o.restore(ctx, org, user, func(ctx context.Context, cur *Org) error {
-		owner, _, err := isOwner(ctx, cur, user)
-		if err != nil {
+		owner, owners, err := isOwner(ctx, cur, user)
+		if err != nil || owner {
 			return err
 		}
-		if !owner {
+		if ok, err := staffMay(ctx, Delete); err != nil {
+			return err
+		} else if !ok {
 			return db.ErrNotFound
 		}
-		return nil
+		if len(owners) == 0 {
+			return ErrNoOwner
+		}
+		return o.staffEntered(ctx, cur, user)
 	})
 }
 

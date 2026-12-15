@@ -156,6 +156,20 @@ func Of(ctx context.Context, userID string) ([]Org, error) {
 	return db.Query[Org](ctx).Where(colID.In(ids...), colDeletedAt.IsNull()).OrderBy(colName.Asc(), colID.Asc()).Get()
 }
 
+// JoinedAt returns when the user got their seat in each org they have
+// one in, by the org's ID; deleted orgs included.
+func JoinedAt(ctx context.Context, userID string) (map[int64]time.Time, error) {
+	rows, err := db.Query[memberRow](ctx).Where(colUserID.Eq(userID)).Get()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]time.Time, len(rows))
+	for _, r := range rows {
+		out[r.OrgID] = r.JoinedAt
+	}
+	return out, nil
+}
+
 // Member is a member of an org.
 type Member struct {
 	// UserID is the user's AuthID.

@@ -1949,6 +1949,7 @@ pkg anetos.dev/anetos/orgs, func DeclineInvitationByID(context.Context, int64) e
 pkg anetos.dev/anetos/orgs, func DeleteTeam(context.Context, *Org, int64) error
 pkg anetos.dev/anetos/orgs, func DeletedOrgs(context.Context, string) ([]Org, error)
 pkg anetos.dev/anetos/orgs, func Each(context.Context, func(context.Context, *Org) error) error
+pkg anetos.dev/anetos/orgs, func Enter(context.Context, *Org) (context.Context, error)
 pkg anetos.dev/anetos/orgs, func Find(context.Context, string) (*Org, error)
 pkg anetos.dev/anetos/orgs, func FindByID(context.Context, int64) (*Org, error)
 pkg anetos.dev/anetos/orgs, func FindTeam(context.Context, *Org, int64) (*Team, error)
@@ -1958,6 +1959,7 @@ pkg anetos.dev/anetos/orgs, func InvitationsFor(context.Context, string) ([]Invi
 pkg anetos.dev/anetos/orgs, func Invite(context.Context, *Org, string, Target) (*Invitation, error)
 pkg anetos.dev/anetos/orgs, func InvitedEmail(context.Context, string) (string, error)
 pkg anetos.dev/anetos/orgs, func IsMember(context.Context, *Org, string) (bool, error)
+pkg anetos.dev/anetos/orgs, func JoinedAt(context.Context, string) (map[int64]time.Time, error)
 pkg anetos.dev/anetos/orgs, func Last(context.Context) string
 pkg anetos.dev/anetos/orgs, func LimitTo(context.Context, *Org, string, rbac.Scope) (auth.TokenOption, error)
 pkg anetos.dev/anetos/orgs, func LookupInvitation(context.Context, string) (*Invited, error)
@@ -2222,6 +2224,7 @@ pkg anetos.dev/anetos/orgs, var ErrInvitationInvalid error
 pkg anetos.dev/anetos/orgs, var ErrLastOwner error
 pkg anetos.dev/anetos/orgs, var ErrNoChange error
 pkg anetos.dev/anetos/orgs, var ErrNoOrg error
+pkg anetos.dev/anetos/orgs, var ErrNoOwner error
 pkg anetos.dev/anetos/orgs, var ErrNoUser error
 pkg anetos.dev/anetos/orgs, var ErrNotMember error
 pkg anetos.dev/anetos/orgs, var ErrOwnersChanged error

@@ -75,8 +75,34 @@ All notable changes to this project are documented here. The format follows
   server fills from the request (an org's `{org}`), and
   `setRouteParams` gives `route()` their values (GEN2a);
   `web.RouteInfo.Filled` lists them.
+- `admin.Orgs(p)` (AD3a): the app's organizations in the admin, for
+  staff holding `admin.orgs.view` and `orgs.EnterAny`. Every org,
+  searched by name and slug and filtered by kind and status; an org's
+  page with its members and their roles, its teams, its pending
+  invitations, its pending transfer or deletion, or a deleted org's
+  grace. With `admin.orgs.update`, staff rename the org, change a
+  member's role or remove them, add members to a team or take them off,
+  resend or revoke an invitation, cancel the pending change and restore
+  a deleted org; making someone an owner or unmaking one takes their
+  password (and two-factor code) in that request. They never start a
+  transfer or a deletion. Each action takes the org's permission too
+  (`orgs.manage`, `orgs.members`, `orgs.teams`, `orgs.invite`,
+  `orgs.delete`, `orgs.transfer`), given globally. With `admin.Users`, a
+  user's page lists their orgs and their roles in each.
+- `orgs.Enter(ctx, org)` (AD3a): `ctx` in the org for the request's
+  user, with their grants, as `Orgs.Group` lets them in (a member, or
+  staff holding `EnterAny`, recorded); `orgs.ErrNoOwner` (409) for
+  restoring an org deleted with its last member; `orgs.JoinedAt`, when
+  a user got their seat in each org.
 
 ### Changed
+- `orgs.Restore` and `orgs.CancelChange` accept staff holding
+  `orgs.EnterAny` and `orgs.Delete` (or, to cancel a transfer,
+  `orgs.Transfer`) given globally (AD3a), as themselves, recorded as a
+  staff entry; the owners are emailed as when one of them acts.
+- Staff entering orgs are recorded once per session and org, however
+  they go between orgs (it was once per org in a row), and the record
+  is the user's own in a session another user logs in to.
 - `plugins/postmark` works with Anetos v0.9 too (`Requires`:
   `>= v0.2.0, < v0.10.0`) (after v0.8.0).
 - `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs`

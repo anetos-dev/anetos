@@ -189,8 +189,10 @@ func (h Orgs) AcceptTransfer(c *web.Ctx, in AcceptInput) (web.Responder, error) 
 
 `orgs.PendingChange` gives the org's transfer or deletion and the step
 it waits for (`Change.State`), for the settings page. Its starter, its
-recipient or any owner cancels it with `orgs.CancelChange`, without a
-password, until it happens; unless confirmed, it lapses after
+recipient or any owner (or site staff holding `orgs.EnterAny` and
+`orgs.Transfer` or `orgs.Delete` given globally, as from the admin)
+cancels it with `orgs.CancelChange`, without a password, until it
+happens; unless confirmed, it lapses after
 `ORGS_CHANGE_TTL` (7 days).
 
 ### 4. Let it happen
@@ -303,8 +305,11 @@ o.BeforePurge(func(ctx context.Context, org *orgs.Org) error {
 })
 ```
 
-Site staff restore a deleted org with `orgs:restore <slug>`, giving it
-an owner with `--owner=<user-id>` when it has none left.
+Site staff restore a deleted org from the [admin](admin.md#6-manage-organizations)
+(`orgs.Restore` lets them as it does owners when they hold
+`orgs.EnterAny` and `orgs.Delete` given globally), or with
+`orgs:restore <slug>`, which also gives an org with no owner left one:
+`--owner=<user-id>`.
 
 ### 7. Delete users
 

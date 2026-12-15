@@ -543,6 +543,11 @@ func (u *userAdmin[T, U, F]) sections(c *web.Ctx, row T) ([]section, error) {
 		}
 		out = append(out, section{"API tokens", body})
 	}
+	if in, err := p.userOrgs(c, U(&row).AuthID()); err != nil {
+		return nil, err
+	} else if in != nil {
+		out = append(out, *in)
+	}
 	return out, nil
 }
 

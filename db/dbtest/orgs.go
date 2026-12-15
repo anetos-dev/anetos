@@ -831,6 +831,30 @@ func testOrgRoutes(t *testing.T, ctx context.Context, o *orgs.Orgs, globex *orgs
 	if code, _ := call("/orgs/globex/projects", "staff"); code != http.StatusOK || got != "globex" {
 		t.Errorf("staff: %d %q", code, got)
 	}
+	// orgs.Enter, as the admin's org pages do: a member, staff, not
+	// others.
+	acme, err := orgs.Find(ctx, "acme")
+	check(t, err)
+	if ec, err := orgs.Enter(a.WithUser(ctx, "dan"), acme); err != nil {
+		t.Errorf("Enter as a member: %v", err)
+	} else if cur, ok := orgs.Current(ec); !ok || cur.ID != acme.ID {
+		t.Errorf("Enter's org: %+v", cur)
+	} else if n, err := db.Query[stOProject](ec).Count(); err != nil || n != 2 {
+		t.Errorf("a member's projects after Enter: %d %v", n, err)
+	}
+	if ec, err := orgs.Enter(a.WithUser(ctx, "staff"), globex); err != nil {
+		t.Errorf("Enter as staff: %v", err)
+	} else if !rbac.CanIn(ec, globex.Scope(), soView) {
+		t.Error("staff in an org they entered: their global roles' permissions")
+	}
+	if _, err := orgs.Enter(a.WithUser(ctx, "dan"), globex); !errors.Is(err, orgs.ErrNotMember) {
+		t.Errorf("Enter as a stranger: %v", err)
+	}
+	if ec, err := orgs.Enter(orgs.Unfiltered(a.WithUser(ctx, "dan"), "a test"), acme); err != nil {
+		t.Errorf("Enter from an unfiltered context: %v", err)
+	} else if n, err := db.Query[stOProject](ec).Count(); err != nil || n != 2 {
+		t.Errorf("projects after Enter from an unfiltered context: %d %v, want acme's 2", n, err)
+	}
 
 	// The subdomain strategy, in an app of its own on the same tables.
 	app, err := anetos.New(anetos.WithSource(config.Map{"APP_URL": "https://example.test", "ORGS_STRATEGY": "subdomain"}), anetos.WithLogOutput(io.Discard))

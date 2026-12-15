@@ -103,6 +103,8 @@ type Panel struct {
 	stop     web.HandlerFunc // stops impersonating a user
 	// usersName is the users resource's name (Users), "" without.
 	usersName string
+	// orgsName is the orgs resource's name (Orgs), "" without.
+	orgsName string
 	// widgets are the dashboard's.
 	widgets []Widget
 	// activity says the activity pages are added.
@@ -365,7 +367,7 @@ func (p *Panel) home(c *web.Ctx) error {
 	}{Widgets: p.loadWidgets(c)}
 	for _, r := range p.res {
 		in := r.info()
-		if !rbac.Can(c, in.perm("view")) || in.owned && !rbac.Can(c, orgs.EnterAny) {
+		if !rbac.Can(c, in.perm("view")) || in.staffOnly() && !rbac.Can(c, orgs.EnterAny) {
 			continue
 		}
 		ctx := context.Context(c)
@@ -439,7 +441,7 @@ func (p *Panel) render(c *web.Ctx, name string, pg page) error {
 	}
 	for _, r := range p.res {
 		in := r.info()
-		if rbac.Can(c, in.perm("view")) && (!in.owned || rbac.Can(c, orgs.EnterAny)) {
+		if rbac.Can(c, in.perm("view")) && (!in.staffOnly() || rbac.Can(c, orgs.EnterAny)) {
 			pg.Nav = append(pg.Nav, navItem{in.Title, p.base + "/" + in.Name, strings.HasPrefix(c.Request().URL.Path, p.base+"/"+in.Name)})
 		}
 	}

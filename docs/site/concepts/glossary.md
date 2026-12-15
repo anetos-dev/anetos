@@ -88,7 +88,7 @@ a new idea, and is listed here.
 | **Personal org** | The org each user has by default, created at registration (`orgs.CreatePersonal`): a generated slug, not transferable, deleted with its user. Since v0.8 | A personal account or workspace |
 | **Current org** | The org a request's (or `orgs.As`'s) statements are filtered to: the one in the URL, inside `o.Group`. Since v0.8 | The current tenant |
 | **Ability** | What an API token may do (names such as `posts:read`; `*` for all), checked with `auth.TokenCan` | A token's scopes or abilities (OAuth scopes, Sanctum's abilities) |
-| **Impersonate** | An admin using the app as another user, from the admin panel. See [Impersonate a user](../guides/admin.md#6-impersonate-a-user) | Impersonation in admin panels (Filament, Nova, django-hijack) |
+| **Impersonate** | An admin using the app as another user, from the admin panel. See [Impersonate a user](../guides/admin.md#7-impersonate-a-user) | Impersonation in admin panels (Filament, Nova, django-hijack) |
 | **`ActingAs`** | In tests, `anetostest.ActingAs(app, u)` logs `u` in for the requests that follow | Django's `force_login`, Laravel's `actingAs`, Devise's `sign_in` (Rails) |
 | **Audit log** | The record of who did what (`audit.Trail`). See [Keep an audit log](../guides/audit-log.md) | |
 

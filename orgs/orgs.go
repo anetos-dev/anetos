@@ -63,6 +63,8 @@ const Kind = "org"
 const (
 	// EnterAny lets site staff into any org, given globally: they then
 	// have their global roles' permissions there. Every entry is logged.
+	// With Delete (or Transfer) given globally too, staff restore a
+	// deleted org and cancel a pending deletion (or transfer).
 	EnterAny rbac.Permission = "orgs.enter-any"
 	// Manage allows renaming an org and changing its settings.
 	Manage rbac.Permission = "orgs.manage"

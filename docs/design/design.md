@@ -3969,6 +3969,83 @@ Samiul's choices unless marked):
   SvelteKit's history changes, so the walkthrough reads
   `location.href`.
 
+**The admin** (AD3, designed 2026-12-15, D547–D551; Samiul's choices:
+support actions, the resource's permissions with `orgs.EnterAny`, the
+org on org-owned records' lists and create form, the user's orgs on
+their page, owner changes behind the staff member's password, two
+parts). D460 left the admin showing staff every org's records and
+nothing of the orgs themselves.
+
+- **What staff do** (D547): they see every org, its members and their
+  roles, its teams and their members, its pending invitations, its
+  pending transfer or deletion, and the deleted orgs within their
+  grace. They act where support needs to: rename an org, change a
+  member's role or remove them, add a member to a team or take them
+  off, resend or revoke an invitation, cancel a pending transfer or
+  deletion, restore a deleted org. They never start a transfer or a
+  deletion, nor purge: those stay the owners' (and `RunDue`'s). AD3a is
+  the orgs pages with these actions and the user page; AD3b the
+  org-owned records (an Org filter on their lists, the org picked on
+  their create form) and the generators' wiring.
+- **`admin.Orgs(p)`** (D548) adds the orgs resource, built on `admin.Add` as
+  `admin.Users` is: a list (name, slug, kind: personal or shared,
+  status: in use, or deleted with the purge date; created; a personal
+  org's user and the members are on its page), searched by
+  name and slug, filtered by kind (personal or shared) and status; no
+  create, edit form or delete (an org is made, renamed and deleted
+  through package `orgs`, which keeps its rules, events and audit
+  entries). An org's page has the sections Members, Teams, Invitations
+  and Pending change, with the forms of the actions, and the actions
+  Rename, Cancel the pending change and Restore. Its routes need
+  `admin.orgs.view` (reading) or `admin.orgs.update` (acting), and
+  `orgs.EnterAny`, as org-owned records do (D460); the handlers act in
+  the org as the staff member (`orgs.Enter`, with the staff's grants:
+  `EnterAny` gives them their global roles' permissions there), so
+  `orgs` records them as the actor. Dangerous actions (removing a
+  member, revoking, canceling, restoring) go through the admin's
+  password confirmation when `ADMIN_CONFIRM` asks for it.
+- **Staff paths in `orgs`** (D549): `Restore` and `CancelChange`,
+  owners' today, accept staff holding `orgs.EnterAny` (and, D553,
+  `orgs.Delete` or `orgs.Transfer`) too, recorded as
+  staff (`orgs.StaffEntered` and the change's own entry) and emailed to
+  the owners as an owner's would be. The last-owner rule holds for
+  everyone. Making someone an owner or unmaking one stays behind
+  `auth.Reauthenticated` in `orgs`: the admin's form asks the staff
+  member's password (and two-factor code) in that request, as the
+  app's pages ask an owner's, and the owners are emailed (D481).
+- **Owner changes and the last owner** (D550): the member's row offers
+  the org's roles; giving or taking `org-owner` needs the password
+  fields, others don't; removing an owner too. `orgs.ErrLastOwner`,
+  `ErrOwnersChanged` and `ErrPersonalOrg` show as messages on the page.
+  A personal org's user stays its owner.
+- **The user's page** (D551): with the orgs resource, a user's page
+  lists their orgs (the org linked to its admin page, their role, when
+  they joined, "personal"), for staff holding `admin.orgs.view` and
+  `orgs.EnterAny`; their roles in an org are still changed on the org's
+  page (D464's refusal stays on the user's).
+- AD3a (built 2026-12-15): `admin.Orgs(p)` with these pages and
+  actions, and the user page's Organizations section. The admin enters
+  an org with `orgs.Enter(ctx, org)`, new: the request's user in the
+  org with their grants, as `Orgs.Group` lets them in (a seat, or
+  `EnterAny` recorded once per session) (D552), filtered even from an
+  unfiltered context. `orgs.Restore` refuses staff an org with no
+  owner left with `orgs.ErrNoOwner` (409), and the page names the
+  command that restores it with an owner. After review120, staff
+  restore and cancel only with `orgs.Delete` (or `orgs.Transfer`)
+  given globally besides `EnterAny`, checked on the acting user's
+  grants (`As`'s), and recorded as a staff entry (D553); staff entries
+  are once per session, org and user. Members' roles change in one form
+  below the members' table (member, a role to choose among those the
+  staff member may give, password, code), which replaces the member's
+  roles on the org; the table shows all of them. A form per row with
+  the password fields didn't fit the table; removing an owner keeps its
+  password fields on the row. The password is checked only for a change
+  that needs it, so one the browser fills in doesn't get in the way.
+  Role and team changes go through `ADMIN_CONFIRM` as role changes on
+  a user's page do. The user page reads the joined dates in one query
+  (`orgs.JoinedAt`). The orgs' list shows name, slug, kind, status and
+  created.
+
 ---
 
 ## 16. Plugin system
@@ -5086,6 +5163,13 @@ unless new information arrives), **Open**, **Superseded**.
 | D544 | A kind's Svelte pages in the folders of its list's and own paths; its form, a child's section and `ResourceCards` in `lib/components`; the kit's `kindFiles` and `showPage` take a `spaKind` | Accepted | A shallow child's list and items live in different folders, so the form shared by `new/` and `[id]/edit/` can't sit beside both; a child's section must find its parent's item page from the paths |
 | D545 | `make:orgs` adds `returnAfterLogin(to)` to the Svelte SPA's `auth.svelte.ts`, with the landing on `/orgs`; the invitation's page calls it before its links to logging in and registering | Accepted | The React and Vue SPAs pass the page to return to in the router's state; SvelteKit's return path is `auth.svelte.ts`' own variable, which only that module can set |
 | D546 | The Svelte SPA's org pages call `refreshAll`, not `invalidateAll` | Accepted | SvelteKit 3 deprecates `invalidateAll` (it also resets `page.state`); `make:auth`'s pages and `i18n.svelte.ts` still call it, to change later |
+| D547 | AD3: staff see every org and act where support needs to (rename, members' roles and removal, team membership, invitations' resend and revoke, cancel a pending change, restore); never start a transfer or deletion, nor purge; two parts: AD3a the orgs pages and the user page, AD3b org-owned records' org filter and org picker and the wiring | Accepted (Samiul's choices) | Support's everyday cases without taking the owners' decisions; each part reviewable on its own |
+| D548 | `admin.Orgs(p)`: an orgs resource on `admin.Add`, as `admin.Users`: list, search and filters; no create, edit form or delete; an org's page with Members, Teams, Invitations and Pending change sections; `admin.orgs.view`/`.update` and `orgs.EnterAny`; the handlers act in the org as the staff member | Accepted (Samiul's choice: the resource's permissions with `EnterAny`) | The admin's permissions as for every resource, and the permission that lets staff into an org; package `orgs` keeps its rules, events and audit entries because every change goes through it |
+| D549 | `orgs.Restore` and `orgs.CancelChange` accept staff holding `orgs.EnterAny`, recorded as staff and emailed to the owners | Accepted | Restoring and canceling only undo; support needs them when the owners can't act |
+| D550 | Staff give or take the owner role with their password (and two-factor code) in that request, as owners do (`auth.Reauthenticated` in `orgs`); the owners are emailed; the last-owner rule and a personal org's owner hold | Accepted (Samiul's choice) | "The only owner left: make someone else owner" is support's case; the proof and the email are the ones owners get (D481) |
+| D551 | A user's admin page lists their orgs (role, joined, personal) linked to the orgs pages, for staff with `admin.orgs.view` and `orgs.EnterAny` | Accepted (Samiul's choice) | Support starts from the user more often than from the org |
+| D552 | `orgs.Enter(ctx, org)`: the request's user in the org with their grants, a member with a seat or staff holding `EnterAny` (recorded as `Group` records them), `ErrNotMember` otherwise; `orgs.ErrNoOwner` when staff restore an org with no owner left | Accepted | The admin acts in an org outside the org's routes; `orgs.In` has no user, so `orgs` couldn't record the staff member as the actor nor check their roles; the org with no owner left needs the command line's `--owner` |
+| D553 | Staff restore an org and cancel its pending change with `orgs.EnterAny` and `orgs.Delete` (a transfer: `orgs.Transfer`) given globally, on the acting user's grants, recorded as a staff entry; staff entries once per session, org and user | Accepted (review120) | `EnterAny` lets staff in; acting takes the permission an owner holds, so a read-only support role can't cancel or restore through the app's routes, and an `As` context acts with its user's grants |
 
 ---
 
@@ -5251,3 +5335,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-14 | GEN3a (the React SPA's organizations) built: D538–D541 |
 | 2026-12-15 | GEN3b (the Vue SPA's organizations) built: D542 |
 | 2026-12-15 | GEN3c (the Svelte SPA's organizations) built: D543–D546 |
+| 2026-12-15 | AD3 (organizations in the admin) designed: D547–D551 |
+| 2026-12-15 | AD3a (the admin's orgs pages) built: D552, D553 (after review120) |

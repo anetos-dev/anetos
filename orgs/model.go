@@ -260,6 +260,9 @@ var (
 	ErrInvalidSlug error = &statusError{"orgs: invalid slug", http.StatusUnprocessableEntity}
 	// ErrSlugTaken is returned for a slug another org has (409).
 	ErrSlugTaken error = &statusError{"orgs: the slug is taken", http.StatusConflict}
+	// ErrNoOwner is returned when staff restore a deleted org with no
+	// owner left: restore it with orgs:restore --owner=<user-id> (409).
+	ErrNoOwner error = &statusError{"orgs: the org has no owner left", http.StatusConflict}
 	// ErrInvalidName is returned for an org's name that is empty or
 	// longer than 100 characters (422).
 	ErrInvalidName error = &statusError{"orgs: invalid name", http.StatusUnprocessableEntity}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -316,16 +317,9 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 				web.WriteError(w, r, notFound)
 				return
 			}
-			// Once per session and org (on every request without a session).
-			if s := session.From(ctx); s == nil || s.GetString(staffKey) != org.Slug {
-				o.log.InfoContext(ctx, "orgs: staff entered an org", "org", org.Slug, "user", user)
-				if err := o.notify(ctx, &org, "staff_entered", map[string]any{"user": user}, StaffEntered{Org: org, UserID: user}); err != nil {
-					web.WriteError(w, r, err)
-					return
-				}
-				if s != nil {
-					s.Put(staffKey, org.Slug)
-				}
+			if err := o.staffEntered(ctx, &org, user); err != nil {
+				web.WriteError(w, r, err)
+				return
 			}
 		}
 		ctx = context.WithValue(ctx, stateKey{}, &state{org: &org})
@@ -336,11 +330,78 @@ func (o *Orgs) middleware(next http.Handler) http.Handler {
 	})
 }
 
+// staffEntered records that staff entered the org: logged, and an
+// "orgs.staff_entered" entry with its StaffEntered event, once per
+// session, org and user (on every request without a session).
+func (o *Orgs) staffEntered(ctx context.Context, org *Org, user string) error {
+	s := session.From(ctx)
+	var seen []string
+	if s != nil {
+		seen = strings.Fields(s.GetString(staffKey + user))
+		if slices.Contains(seen, org.Slug) {
+			return nil
+		}
+	}
+	o.log.InfoContext(ctx, "orgs: staff entered an org", "org", org.Slug, "user", user)
+	if err := o.notify(ctx, org, "staff_entered", map[string]any{"user": user}, StaffEntered{Org: *org, UserID: user}); err != nil {
+		return err
+	}
+	if s != nil {
+		// The orgs entered in this session (slugs have no spaces), the
+		// latest staffSeen.
+		seen = append(seen, org.Slug)
+		s.Put(staffKey+user, strings.Join(seen[max(0, len(seen)-staffSeen):], " "))
+	}
+	return nil
+}
+
+// staffSeen is how many orgs entered a session remembers, not to record
+// them again.
+const staffSeen = 50
+
+// Enter makes org the current org of ctx, as [Orgs.Group] does for a
+// request, for the request's logged-in user: a member with a seat in it,
+// or staff holding [EnterAny], whose entry is recorded as Group records
+// it (the admin's org pages). It returns [ErrNotMember] for anyone else,
+// db.ErrNotFound for a deleted org, and auth.ErrTokenScope for an API
+// token limited to a resource. Unlike [In], the work then has the user,
+// and their grants, in the org.
+func Enter(ctx context.Context, org *Org) (context.Context, error) {
+	o, err := from(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	if limited(ctx) {
+		return ctx, auth.ErrTokenScope
+	}
+	user, err := auth.CurrentID(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	cur, err := db.Query[Org](rowfilter.Unfiltered(ctx)).Where(colID.Eq(org.ID), colDeletedAt.IsNull()).First()
+	if err != nil {
+		return ctx, err
+	}
+	seated, err := hasSeat(ctx, cur.ID, user)
+	if err != nil {
+		return ctx, err
+	}
+	if !seated {
+		if !rbac.Can(ctx, EnterAny) {
+			return ctx, ErrNotMember
+		}
+		if err := o.staffEntered(ctx, &cur, user); err != nil {
+			return ctx, err
+		}
+	}
+	return context.WithValue(rowfilter.Filtered(ctx), stateKey{}, &state{org: &cur}), nil // filtered, even from an Unfiltered context
+}
+
 // lastKey is the session key of the last org the user was in; staffKey
-// the last org staff entered.
+// (followed by the user's ID) the orgs staff entered.
 const (
 	lastKey  = "orgs.last"
-	staffKey = "orgs.staff"
+	staffKey = "orgs.staff:"
 )
 
 // Last returns the slug of the last org the session's user was in, ""

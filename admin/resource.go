@@ -196,7 +196,13 @@ type resInfo struct {
 	create   bool
 	delete   bool
 	owned    bool // an org-owned model (package orgs): staff see every org's
+	// staff says only staff holding orgs.EnterAny get in (the orgs).
+	staff bool
 }
+
+// staffOnly says whether only staff holding orgs.EnterAny see the
+// resource: org-owned records, and the orgs.
+func (in *resInfo) staffOnly() bool { return in.owned || in.staff }
 
 func (in *resInfo) perm(kind string) rbac.Permission {
 	return rbac.Permission("admin." + in.Name + "." + kind)
@@ -415,8 +421,11 @@ func (r *res[T, F]) query(ctx context.Context) *db.Q[T] {
 func (r *res[T, F]) count(ctx context.Context) (int64, error) { return r.query(ctx).Count() }
 
 func (r *res[T, F]) mount(g *web.Router) {
-	if r.in.owned {
+	switch {
+	case r.in.owned:
 		g = g.With(r.acrossOrgs)
+	case r.in.staff:
+		g = g.With(staffOnly)
 	}
 	n := "admin." + r.Name + "."
 	need := func(kind string) *web.Router { return g.With(rbac.Require(r.in.perm(kind))) }
@@ -448,6 +457,17 @@ func (r *res[T, F]) mount(g *web.Router) {
 	if r.hooks.routes != nil {
 		r.hooks.routes(g)
 	}
+}
+
+// staffOnly lets in only staff holding orgs.EnterAny (the orgs pages).
+func staffOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !rbac.Can(req.Context(), orgs.EnterAny) {
+			web.WriteError(w, req, web.Error(http.StatusForbidden, "Only staff who may enter any org see the orgs."))
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
 }
 
 // acrossOrgs lets in only staff holding orgs.EnterAny, and shows them
