@@ -3,7 +3,11 @@
   // the first resource kind (anetos make:crud --org): who has a role on it,
   // the invitation to it, and API tokens limited to it, each shown to those
   // whose roles allow it. Their text is in locales/en/org_resources.yaml.
+  // A token, made with the password, works only in the org's API routes,
+  // which the app adds (the guide "Generate an org's data" says how);
+  // without them, take its card out.
   import { Form } from '@inertiajs/svelte'
+  import ProofFields from './ProofFields.svelte'
   import { Actions, ActionsCell, Button, Card, Empty, Field, Input, Note, Select, Table } from './ui'
   import { useT } from '../i18n'
   import type { ResourcePeopleProps } from '../types/api'
@@ -76,11 +80,12 @@
       <Note>{t('org_resources.token.shown_once')} <code>{people.token}</code></Note>
     {/if}
     <p>{t('org_resources.token.text')}</p>
-    <Form action={people.tokenUrl} method="post" resetOnSuccess>
+    <Form action={people.tokenUrl} method="post" resetOnSuccess resetOnError={['password', 'code']}>
       {#snippet children({ errors, processing })}
         <Field name="name" label={t('org_resources.fields.token')} error={errors.name}>
           <Input />
         </Field>
+        <ProofFields {errors} />
         <Actions>
           <Button variant="secondary" disabled={processing}>{t('org_resources.token.create')}</Button>
         </Actions>

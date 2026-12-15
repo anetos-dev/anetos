@@ -1,30 +1,43 @@
 import { Head, Link, usePage } from '@inertiajs/react'
-import { Card, PageHeader } from '../../components/ui'
+import { Card, PageHeader, PostButton } from '../../components/ui'
 import { useT } from '../../i18n'
 import type { PageProps } from '../../types/pages'
 import { route } from '../../types/routes'
 
 // Org/Overview is an org's first page: its name, the user's place in it,
-// and its pages (anetos make:orgs).
+// the org's pages they may open, and leaving it (anetos make:orgs).
 export default function Overview({ lead }: PageProps<'Org/Overview'>) {
   const t = useT()
-  const name = usePage().props.org?.name ?? ''
+  const org = usePage().props.org
   return (
     <>
-      <Head title={name} />
-      <PageHeader title={name} lead={lead} />
+      <Head title={org?.name ?? ''} />
+      <PageHeader title={org?.name ?? ''} lead={lead} />
       <Card title={t('orgs.overview.pages')}>
-        <ul>
-          <li>
-            <Link href={route('members.index')}>{t('orgs.nav.members')}</Link>
-          </li>
-          <li>
-            <Link href={route('teams.index')}>{t('orgs.nav.teams')}</Link>
-          </li>
-          <li>
-            <Link href={route('orgs.settings')}>{t('orgs.nav.settings')}</Link>
-          </li>
-        </ul>
+        {(org?.viewMembers || org?.settings) && (
+          <ul>
+            {org.viewMembers && (
+              <li>
+                <Link href={route('members.index')}>{t('orgs.nav.members')}</Link>
+              </li>
+            )}
+            {org.viewMembers && (
+              <li>
+                <Link href={route('teams.index')}>{t('orgs.nav.teams')}</Link>
+              </li>
+            )}
+            {org.settings && (
+              <li>
+                <Link href={route('orgs.settings')}>{t('orgs.nav.settings')}</Link>
+              </li>
+            )}
+          </ul>
+        )}
+        <p>
+          <PostButton href={route('orgs.leave')} variant="secondary" small>
+            {t('orgs.members.leave')}
+          </PostButton>
+        </p>
       </Card>
     </>
   )

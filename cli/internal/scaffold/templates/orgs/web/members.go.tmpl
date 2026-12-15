@@ -34,6 +34,9 @@ func (Members) Index(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.ViewMembers); err != nil {
+		return err // a guest
+	}
 	members, err := orgs.Members(c, org)
 	if err != nil {
 		return err

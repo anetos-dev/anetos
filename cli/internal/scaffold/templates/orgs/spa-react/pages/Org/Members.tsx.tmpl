@@ -78,7 +78,7 @@ export default function Members() {
                       {({ errors, processing }) => (
                         <>
                           <Cluster>
-                            <Select name="role" id={'role-' + m.user_id} options={roles} defaultValue={m.role} aria-label={t('orgs.members.role')} />
+                            <Select name="role" id={'role-' + m.user_id} options={roles.some((r) => r.value === m.role) ? roles : [{ value: m.role, label: words.roleName(m.role) }, ...roles]} defaultValue={m.role} aria-label={t('orgs.members.role')} />
                             <InlineProof id={'role-' + m.user_id} />
                             <Button variant="secondary" small disabled={processing}>
                               {t('orgs.members.save')}
@@ -90,6 +90,7 @@ export default function Members() {
                     </Form>
                     <Form
                       send={async (v) => {
+                        if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
                         await api.members.remove({ org: org.slug, user: m.user_id, password: text(v, 'password'), code: text(v, 'code') })
                         if (m.user_id === String(user?.id)) {
                           // Out of the org: as leaving it.
@@ -119,23 +120,6 @@ export default function Members() {
           ))}
         </tbody>
       </Table>
-      <p>
-        <Button
-          type="button"
-          variant="secondary"
-          small
-          disabled={action.busy}
-          onClick={() =>
-            action.run(async () => {
-              await api.orgs.leave({ org: org.slug })
-              forgetOrgs()
-              navigate('/orgs', { state: { notice: t('orgs.status.left', { org: org.name }) } })
-            })
-          }
-        >
-          {t('orgs.members.leave')}
-        </Button>
-      </p>
       {org.can.invite && (
         <>
           <Card title={t('orgs.members.invite')}>
@@ -205,6 +189,7 @@ export default function Members() {
                           disabled={action.busy}
                           onClick={() =>
                             action.run(async () => {
+                              if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
                               await api.invitations.revoke({ org: org.slug, id: inv.id })
                               reload()
                               notify(t('orgs.status.revoked'))

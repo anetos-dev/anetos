@@ -1,5 +1,6 @@
 import { Form, Head, usePage } from '@inertiajs/react'
 import ProofFields, { InlineProof } from '../../components/ProofFields'
+import AskFirst from '../../components/AskFirst'
 import { Actions, ActionsCell, Button, Card, Cluster, ErrorText, Field, Input, PageHeader, PostButton, Select, SROnly, Table } from '../../components/ui'
 import { useT } from '../../i18n'
 import type { PageProps } from '../../types/pages'
@@ -40,7 +41,7 @@ export default function Members({ members, roles, targets, invitations, canManag
                     <Form action={route('members.update', { user: m.userId })} method="put" resetOnSuccess={['password', 'code']}>
                       {({ processing }) => (
                         <Cluster>
-                          <Select name="role" id={'role-' + m.userId} options={roles} defaultValue={m.role} aria-label={t('orgs.members.role')} />
+                          <Select name="role" id={'role-' + m.userId} options={m.role ? roles : [{ value: '', label: m.roleName }, ...roles]} defaultValue={m.role} aria-label={t('orgs.members.role')} />
                           <InlineProof id={'role-' + m.userId} />
                           <Button variant="secondary" small disabled={processing}>
                             {t('orgs.members.save')}
@@ -48,16 +49,18 @@ export default function Members({ members, roles, targets, invitations, canManag
                         </Cluster>
                       )}
                     </Form>
-                    <Form action={route('members.remove', { user: m.userId })} method="delete">
-                      {({ processing }) => (
-                        <Cluster>
-                          {m.owner && <InlineProof id={'remove-' + m.userId} />}
-                          <Button variant="danger" small disabled={processing}>
-                            {t('orgs.members.remove')}
-                          </Button>
-                        </Cluster>
-                      )}
-                    </Form>
+                    <AskFirst on="submit">
+                      <Form action={route('members.remove', { user: m.userId })} method="delete">
+                        {({ processing }) => (
+                          <Cluster>
+                            {m.owner && <InlineProof id={'remove-' + m.userId} />}
+                            <Button variant="danger" small disabled={processing}>
+                              {t('orgs.members.remove')}
+                            </Button>
+                          </Cluster>
+                        )}
+                      </Form>
+                    </AskFirst>
                   </>
                 )}
               </ActionsCell>
@@ -66,11 +69,6 @@ export default function Members({ members, roles, targets, invitations, canManag
         </tbody>
       </Table>
       {rowError && <ErrorText text={rowError} />}
-      <p>
-        <PostButton href={route('orgs.leave')} variant="secondary" small>
-          {t('orgs.members.leave')}
-        </PostButton>
-      </p>
       {canInvite && (
         <>
           <Card title={t('orgs.members.invite')}>
@@ -104,9 +102,11 @@ export default function Members({ members, roles, targets, invitations, canManag
                         <PostButton href={route('invitations.resend', { id: inv.id })} variant="secondary" small>
                           {t('orgs.members.resend')}
                         </PostButton>{' '}
-                        <PostButton href={route('invitations.revoke', { id: inv.id })} method="delete" variant="danger" small>
-                          {t('orgs.members.revoke')}
-                        </PostButton>
+                        <AskFirst>
+                          <PostButton href={route('invitations.revoke', { id: inv.id })} method="delete" variant="danger" small>
+                            {t('orgs.members.revoke')}
+                          </PostButton>
+                        </AskFirst>
                       </ActionsCell>
                     </tr>
                   ))}

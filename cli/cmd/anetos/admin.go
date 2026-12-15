@@ -143,7 +143,14 @@ Next:
   go run . rbac:assign <user-id> admin      let a user in
   go tool anetos dev                        then open /admin
 `
-	if !res.RBAC {
+	switch {
+	case res.AdminRole:
+		next = `
+orgs.go sets up the roles (make:orgs): its rbac.New now has the admin
+role too, which may do everything, staff pages and org-owned records
+included.
+` + next
+	case !res.RBAC:
 		next = `
 The app sets up roles already (rbac.New): give admin.access, and the
 resources' admin.<name>.view/create/update/delete, with a role of yours.

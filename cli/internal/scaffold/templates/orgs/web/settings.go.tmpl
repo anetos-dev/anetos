@@ -34,6 +34,9 @@ func (OrgSettings) Show(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	if !mayChangeSettings(c, org) { // nothing on it for them
+		return rbac.AuthorizeIn(c, org.Scope(), orgs.Manage)
+	}
 	data := [[.V]]OrgSettingsData{}
 	if rbac.CanIn(c, org.Scope(), orgs.Transfer) || rbac.CanIn(c, org.Scope(), orgs.Delete) {
 		data.Change, err = orgs.PendingChange(c, org)
@@ -147,7 +150,7 @@ func (h OrgSettings) ConfirmTransfer(c *web.Ctx, in ProofInput) (web.Responder, 
 		return nil, err
 	}
 	if _, err := orgs.ConfirmTransfer(c, org); err != nil {
-		return nil, orgFormError(c, err)
+		return nil, stepFormError(c, err)
 	}
 	c.Session().Flash("status", i18n.T(c, "orgs.status.transfer_confirmed"))
 	return web.RedirectRoute("orgs.settings"), nil
@@ -164,7 +167,7 @@ func (h OrgSettings) Approve(c *web.Ctx, in ProofInput) (web.Responder, error) {
 	}
 	change, err := orgs.ApproveChange(c, org)
 	if err != nil {
-		return nil, orgFormError(c, err)
+		return nil, stepFormError(c, err)
 	}
 	if change.Kind == orgs.ChangeDeletion { // approved: deleted now
 		c.Session().Flash("status", i18n.T(c, "orgs.status.deleted", "org", org.Name))

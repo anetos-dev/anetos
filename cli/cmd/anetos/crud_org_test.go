@@ -89,12 +89,12 @@ func TestMakeCrudOrg(t *testing.T) {
 	t.Run("web", func(t *testing.T) {
 		dir := orgCrudProject(t, "web", "")
 		for file, want := range map[string]string{
-			"orgs.go":                  `reg.DeclareOpenResource("board", orgs.Kind)`,
+			"orgs.go":                  `reg.DeclareResource("board", orgs.Kind, access.ViewBoards)`,
 			"routes/orgs.go":           "Projects(in, a) // anetos make:crud --org",
 			"views/org.templ":          `@orgLink("projects.index", "projects.*", i18n.T(ctx, "projects.title"))`,
 			"views/projects.templ":     "@ProjectNotes(row)",
 			"views/tasks.templ":        "@TaskSubtasks(row)",
-			"app/access/access.go":     "Permissions: []rbac.Permission{ManageTags, ViewCards}",
+			"app/access/access.go":     "Permissions: []rbac.Permission{ViewMembers, ViewTags, ManageTags, ViewBoards, ViewCards}",
 			"app/access/projects.go":   "ViewReplies, CreateReplies, EditReplies, DeleteReplies,",
 			"routes/replies.go":        `"/projects/{project}/tasks/{task}/subtasks/{subtask}/comments/{comment}/replies/{id}"`,
 			"routes/tasks.go":          `"/projects/{project}/tasks/new"`,
@@ -149,7 +149,7 @@ func TestMakeCrudOrg(t *testing.T) {
 			t.Fatal(err)
 		}
 		code, out, errOut := runCmd(t, "make:crud", "Label", "name:string", "--org=shared")
-		if code != 0 || !strings.Contains(out, "Change by hand") || !strings.Contains(out, `link to the labels: @orgLink("labels.index"`) {
+		if code != 0 || !strings.Contains(out, "Change by hand") || !strings.Contains(out, `link to the labels: @orgDataLink("labels.view", "labels.index"`) {
 			t.Errorf("make:crud with the nav changed: %d\n%s\n%s", code, out, errOut)
 		}
 	})
@@ -197,7 +197,7 @@ func TestMakeCrudOrg(t *testing.T) {
 			"frontend/src/pages/Projects/Show.tsx": "<MilestonesSection to={path('/projects/' + item.id + '/milestones')} />",
 			"frontend/src/pages/Items/Show.tsx":    "<StepsSection to={path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')} />",
 			"frontend/src/routes.tsx":              "{ path: 'labels', element: <LabelsIndex /> },\r\n",
-			"frontend/src/components/MainNav.tsx":  "<NavLink to={home + '/labels'} label={t('labels.title')} />\r\n",
+			"frontend/src/components/MainNav.tsx":  "{members && <NavLink to={home + '/labels'} label={t('labels.title')} />}\r\n",
 		}, "<CardsIndex />", `<NavLink to="/posts" label={t('posts.title')} />`},
 		{"spa-vue", "frontend/src/router.ts", "frontend/src/components/MainNav.vue", map[string]string{
 			"frontend/src/Layout.vue":                   "<MainNav />",
@@ -215,7 +215,7 @@ func TestMakeCrudOrg(t *testing.T) {
 			"frontend/src/pages/Items/Show.vue":    `<StepsSection :to="path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')" />`,
 			"frontend/src/router.ts":               "{ path: 'labels', component: LabelsIndex },\r\n",
 			"frontend/src/auth.ts":                 ": '/orgs')",
-			"frontend/src/components/MainNav.vue":  `<NavLink :to="home + '/labels'" :label="t('labels.title')" />` + "\r\n",
+			"frontend/src/components/MainNav.vue":  `<NavLink v-if="org.can.view_members" :to="home + '/labels'" :label="t('labels.title')" />` + "\r\n",
 		}, "component: CardsIndex", `<NavLink to="/posts" :label="t('posts.title')" />`},
 		{"spa-svelte", "", "frontend/src/lib/components/MainNav.svelte", map[string]string{
 			"frontend/src/routes/+layout.svelte": "<MainNav />",
@@ -234,7 +234,7 @@ func TestMakeCrudOrg(t *testing.T) {
 			svelteOrg + "items/[id]/+page.svelte":        "<StepsSection to={path('/projects/' + item.project_id + '/tasks/' + item.task_id + '/items/' + item.id + '/steps')} />",
 			svelteOrg + "labels/+page.ts":                "api.labels.index({ org: params.org, page:",
 			"frontend/src/lib/auth.svelte.ts":            "returnTo ?? '/orgs'",
-			"frontend/src/lib/components/MainNav.svelte": "<NavLink to={home + '/labels'} label={t('labels.title')} />\r\n",
+			"frontend/src/lib/components/MainNav.svelte": "{#if org.can.view_members}<NavLink to={home + '/labels'} label={t('labels.title')} />{/if}\r\n",
 		}, "", `<NavLink to="/posts" label={t('posts.title')} />`},
 	} {
 		t.Run(spa.name, func(t *testing.T) {

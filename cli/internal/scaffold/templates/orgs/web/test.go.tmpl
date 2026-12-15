@@ -28,7 +28,7 @@ import (
 
 // orgsWorld is two orgs and their people. Ada owns Acme, Fay is an admin
 // there, Dan a member; Eve is on Acme's Design team, with no role on the
-// org; Carl owns Globex. Each has a personal org, and logs in with
+// org (a guest: she sees what the team is given only); Carl owns Globex. Each has a personal org, and logs in with
 // factories.UserPassword. An invitation into Acme is pending.
 type orgsWorld struct {
 	Ada, Carl, Dan, Eve, Fay models.User
@@ -154,21 +154,21 @@ func fay(w *orgsWorld) models.User { return w.Fay }
 // routes/orgs.go that is neither here nor in outsideOrgRoutes.
 var orgRoutes = []orgRoute{
 	{name: "orgs.home", method: "GET", path: "/orgs/{org}/overview", allowed: eve, allow: 200},
-	{name: "members.index", method: "GET", path: "/orgs/{org}/members", allowed: eve, allow: 200},
+	{name: "members.index", method: "GET", path: "/orgs/{org}/members", denied: eve, deny: 403, allowed: dan, allow: 200},
 	{name: "members.update", method: "PUT", path: "/orgs/{org}/members/{user}", form: url.Values{"role": {"org-admin"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "members.remove", method: "DELETE", path: "/orgs/{org}/members/{user}", denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "orgs.leave", method: "POST", path: "/orgs/{org}/leave", allowed: dan, allow: 303},
 	{name: "invitations.create", method: "POST", path: "/orgs/{org}/invitations", form: url.Values{"email": {"guest@example.com"}, "target": {"role:member"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "invitations.resend", method: "POST", path: "/orgs/{org}/invitations/{invitation}/resend", denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "invitations.revoke", method: "DELETE", path: "/orgs/{org}/invitations/{invitation}", denied: dan, deny: 403, allowed: fay, allow: 303},
-	{name: "teams.index", method: "GET", path: "/orgs/{org}/teams", allowed: eve, allow: 200},
+	{name: "teams.index", method: "GET", path: "/orgs/{org}/teams", denied: eve, deny: 403, allowed: dan, allow: 200},
 	{name: "teams.create", method: "POST", path: "/orgs/{org}/teams", form: url.Values{"name": {"Ops"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
-	{name: "teams.show", method: "GET", path: "/orgs/{org}/teams/{team}", allowed: dan, allow: 200},
+	{name: "teams.show", method: "GET", path: "/orgs/{org}/teams/{team}", denied: eve, deny: 403, allowed: dan, allow: 200},
 	{name: "teams.update", method: "PUT", path: "/orgs/{org}/teams/{team}", form: url.Values{"name": {"Designers"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "teams.delete", method: "DELETE", path: "/orgs/{org}/teams/{team}", denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "teams.members.add", method: "POST", path: "/orgs/{org}/teams/{team}/members", form: url.Values{"user": {"{dan}"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "teams.members.remove", method: "DELETE", path: "/orgs/{org}/teams/{team}/members/{eve}", denied: dan, deny: 403, allowed: fay, allow: 303},
-	{name: "orgs.settings", method: "GET", path: "/orgs/{org}/settings", allowed: eve, allow: 200},
+	{name: "orgs.settings", method: "GET", path: "/orgs/{org}/settings", denied: dan, deny: 403, allowed: fay, allow: 200},
 	{name: "orgs.rename", method: "PUT", path: "/orgs/{org}/settings", form: url.Values{"name": {"Acme Inc."}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 	{name: "orgs.transfer", method: "POST", path: "/orgs/{org}/transfer", form: url.Values{"email": {"carl@example.com"}, "slug": {"acme"}, "password": {factories.UserPassword}}, denied: fay, deny: 403},
 	{name: "orgs.transfer.confirm", method: "POST", path: "/orgs/{org}/transfer/confirm", form: url.Values{"password": {factories.UserPassword}}, denied: fay, deny: 403},

@@ -108,6 +108,19 @@ func orgFormError(ctx context.Context, err error) error {
 	return err
 }
 
+// stepFormError is orgFormError for a step's form (approving, confirming,
+// accepting), which has only the password and code: the errors
+// orgFormErrors puts on another field (the slug, the email) go on the
+// password.
+func stepFormError(ctx context.Context, err error) error {
+	for _, f := range orgFormErrors {
+		if f.field != "password" && f.field != "code" && errors.Is(err, f.err) {
+			return validate.Fail("password", i18n.T(ctx, f.key))
+		}
+	}
+	return orgFormError(ctx, err)
+}
+
 // errNotInOrg is a route of an org's without one: a bug in routes/orgs.go.
 var errNotInOrg = errors.New("handlers: the route isn't in o.Group")
 
@@ -185,6 +198,7 @@ type OrgDetail struct {
 
 // OrgCan is what the user may do in the org.
 type OrgCan struct {
+	ViewMembers   bool `json:"view_members"`   // see its members and teams: no guest
 	ManageMembers bool `json:"manage_members"` // change members' roles, remove members
 	Invite        bool `json:"invite"`
 	ManageTeams   bool `json:"manage_teams"`
@@ -204,6 +218,7 @@ func (OrgsAPI) Show(c *web.Ctx, _ struct{}) (OrgDetail, error) {
 		OrgResponse: orgResponse(org),
 		Roles:       access.OrgRoles,
 		Can: OrgCan{
+			ViewMembers:   rbac.CanIn(c, scope, access.ViewMembers),
 			ManageMembers: rbac.CanIn(c, scope, orgs.ManageMembers),
 			Invite:        rbac.CanIn(c, scope, orgs.InviteMembers),
 			ManageTeams:   rbac.CanIn(c, scope, orgs.ManageTeams),
@@ -245,11 +260,14 @@ type MemberResponse struct {
 	JoinedAt time.Time `json:"joined_at"`
 }
 
-// Members lists the org's members.
+// Members lists the org's members, to those who see them (no guest).
 func (OrgsAPI) Members(c *web.Ctx, _ struct{}) ([]MemberResponse, error) {
 	org, err := currentOrg(c)
 	if err != nil {
 		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.ViewMembers); err != nil {
+		return nil, err // a guest
 	}
 	members, err := orgs.Members(c, org)
 	if err != nil {
@@ -479,11 +497,14 @@ type TeamResponse struct {
 	Members []string `json:"members,omitempty"`
 }
 
-// Teams lists the org's teams.
+// Teams lists the org's teams, to those who see them (no guest).
 func (OrgsAPI) Teams(c *web.Ctx, _ struct{}) ([]TeamResponse, error) {
 	org, err := currentOrg(c)
 	if err != nil {
 		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.ViewMembers); err != nil {
+		return nil, err // a guest
 	}
 	teams, err := orgs.Teams(c, org)
 	if err != nil {
@@ -549,6 +570,9 @@ func (OrgsAPI) ShowTeam(c *web.Ctx, in TeamIDInput) (TeamResponse, error) {
 	org, err := currentOrg(c)
 	if err != nil {
 		return TeamResponse{}, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.ViewMembers); err != nil {
+		return TeamResponse{}, err // a guest
 	}
 	team, err := orgs.FindTeam(c, org, in.ID) // another org's team: not found
 	if err != nil {
@@ -750,7 +774,7 @@ func (h OrgsAPI) ConfirmTransfer(c *web.Ctx, in OrgProof) (PendingResponse, erro
 	}
 	ch, err := orgs.ConfirmTransfer(c, org)
 	if err != nil {
-		return PendingResponse{}, orgFormError(c, err)
+		return PendingResponse{}, stepFormError(c, err)
 	}
 	return PendingResponse{Change: changeResponse(c, ch)}, nil
 }
@@ -767,7 +791,7 @@ func (h OrgsAPI) Approve(c *web.Ctx, in OrgProof) (PendingResponse, error) {
 	}
 	ch, err := orgs.ApproveChange(c, org)
 	if err != nil {
-		return PendingResponse{}, orgFormError(c, err)
+		return PendingResponse{}, stepFormError(c, err)
 	}
 	if ch.Kind == orgs.ChangeDeletion {
 		return PendingResponse{Deleted: true}, nil
@@ -877,7 +901,7 @@ func (h OrgsAPI) AcceptTransfer(c *web.Ctx, in OfferInput) (web.Empty, error) {
 		return web.Empty{}, err
 	}
 	_, err = orgs.AcceptTransfer(c, &o.Org)
-	return web.Empty{}, orgFormError(c, err)
+	return web.Empty{}, stepFormError(c, err)
 }
 
 // CancelOffer declines a transfer offered to the user.

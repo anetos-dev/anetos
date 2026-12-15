@@ -49,6 +49,7 @@ export default function Show() {
               disabled={action.busy}
               onClick={() =>
                 action.run(async () => {
+                  if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
                   await api.[[.Client]].delete({ org: org.slug[[$o.SPAOwnArgs]], id })
                   navigate(back, { state: { notice: t('[[.Key]].deleted') } })
                 })

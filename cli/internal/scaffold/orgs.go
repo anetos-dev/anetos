@@ -34,16 +34,17 @@ var orgsFiles = [][2]string{
 	{"web/routes.go.tmpl", "routes/orgs.go"},
 	{"locale.yaml.tmpl", "locales/en/orgs.yaml"},
 	{"web/invitation.js.tmpl", "public/static/invitation.js"},
+	{"web/confirm.js.tmpl", "public/static/confirm.js"},
 }
 
 // orgsNames are the top-level names the web stack's files declare, by
 // package directory ("" is the root, package main).
 var orgsNames = map[string][]string{
-	"app/access":   {"Permissions", "Member", "Roles", "OrgRoles"},
-	"app/handlers": {"errNotInOrg", "currentOrg", "Proof", "prove", "orgFormErrors", "orgFormError", "orgUserID", "orgUsers", "Orgs", "NewOrg", "OfferID", "offerTo", "AcceptOffer", "OrgID", "Invitations", "InvitationToken", "InvitationID", "joinedOrg", "Members", "orgRole", "MemberRole", "MemberInput", "InviteMember", "notOrgMember", "Teams", "TeamInput", "manageTeams", "manageTeam", "TeamID", "TeamMemberInput", "TeamMemberPath", "OrgSettings", "OrgName", "OrgTransfer", "ProofInput", "OrgDeletion"},
-	"views":        {"OrgsHome", "MembersData", "MemberRow", "OrgSettingsData", "can", "currentOrg", "loggedIn", "overviewLead", "roleName", "roleOptions", "orgRoles", "inviteTargets", "memberOptions", "invitationTarget", "invitedTarget", "changeStep", "userName", "OrgsPage", "orgURL", "InvitationLinkPage", "InvitationGone", "InvitationPage", "proofFields", "optionalProofFields", "mainNav", "orgNav", "orgLink", "OrgOverviewPage", "MembersPage", "TeamsPage", "TeamPage", "OrgSettingsPage", "changeCard", "inlineProof"},
+	"app/access":   {"Permissions", "ViewMembers", "Member", "Roles", "OrgRoles"},
+	"app/handlers": {"errNotInOrg", "currentOrg", "Proof", "prove", "orgFormErrors", "orgFormError", "stepFormError", "mayChangeSettings", "orgUserID", "orgUsers", "Orgs", "NewOrg", "OfferID", "offerTo", "AcceptOffer", "OrgID", "Invitations", "InvitationToken", "InvitationID", "joinedOrg", "Members", "orgRole", "MemberRole", "MemberInput", "InviteMember", "notOrgMember", "Teams", "TeamInput", "manageTeams", "manageTeam", "TeamID", "TeamMemberInput", "TeamMemberPath", "OrgSettings", "OrgName", "OrgTransfer", "ProofInput", "OrgDeletion"},
+	"views":        {"OrgsHome", "MembersData", "MemberRow", "OrgSettingsData", "can", "currentOrg", "loggedIn", "overviewLead", "orgPageAllowed", "mayView", "askFirst", "roleName", "roleOptions", "orgRoles", "memberRoles", "inviteTargets", "memberOptions", "invitationTarget", "invitedTarget", "changeStep", "userName", "OrgsPage", "orgURL", "InvitationLinkPage", "InvitationGone", "InvitationPage", "proofFields", "optionalProofFields", "mainNav", "orgNav", "orgLink", "orgDataLink", "overviewLink", "OrgOverviewPage", "MembersPage", "TeamsPage", "TeamPage", "OrgSettingsPage", "changeCard", "inlineProof"},
 	"routes":       {"Orgs", "noStore"},
-	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "noPersonalOrgs", "actAs", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInForms", "orgProof", "withFields", "lastOrgInvitation", "registerUser", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgInvitationsDeclinedWrongAndRevoked", "TestOrgInvitationIntoATeam", "TestOrgOwners", "TestOrgAdminsDontMakeOwners", "TestOrgTransfer", "TestOrgTransferCanceled", "TestOrgStepsTakeThePassword", "TestOrgChangesLapse", "TestOrgDeletion", "TestOrgDeletionApprovedAndPurged", "TestOrgDeletionCanceled", "TestDeleteAccountLeavesOrgs"},
+	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "noPersonalOrgs", "actAs", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInForms", "orgProof", "withFields", "lastOrgInvitation", "registerUser", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgInvitationsDeclinedWrongAndRevoked", "TestOrgInvitationIntoATeam", "TestOrgOwners", "TestOrgAdminsDontMakeOwners", "TestOrgTransfer", "TestOrgTransferCanceled", "TestOrgStepsTakeThePassword", "TestOrgChangesLapse", "TestOrgDeletion", "TestOrgDeletionApprovedAndPurged", "TestOrgApprovalByANewOwner", "TestOrgDeletionCanceled", "TestDeleteAccountLeavesOrgs"},
 }
 
 // orgsInertiaFiles are the files make:orgs writes in a project of an
@@ -69,7 +70,7 @@ var orgsInertiaFiles = [][2]string{
 // of an Inertia stack, under templates/orgs/<framework> and the
 // project's frontend/src, without the framework's extension.
 var orgsPages = []string{
-	"components/MainNav", "components/ProofFields",
+	"components/MainNav", "components/ProofFields", "components/AskFirst",
 	"pages/Orgs/Index", "pages/Orgs/InvitationLink", "pages/Orgs/Invitation",
 	"pages/Org/Overview", "pages/Org/Members", "pages/Org/Teams", "pages/Org/Team", "pages/Org/Settings",
 }
@@ -100,10 +101,10 @@ var orgsAPIFiles = [][2]string{
 
 // orgsAPINames are orgsNames in an API project.
 var orgsAPINames = map[string][]string{
-	"app/access":   {"Permissions", "Member", "Roles", "OrgRoles"},
-	"app/handlers": {"OrgsAPI", "OrgResponse", "orgResponse", "orgResponses", "OrgProof", "orgFormErrors", "orgFormError", "errNotInOrg", "currentOrg", "orgUsers", "NewOrgInput", "OrgNameInput", "MemberResponse", "orgRole", "MemberRoleInput", "MemberInput", "notOrgMember", "InvitationResponse", "invitationResponse", "InviteInput", "InvitationIDInput", "TeamResponse", "TeamInput", "manageTeams", "manageTeam", "TeamIDInput", "TeamMemberInput", "TeamMemberPath", "ChangeResponse", "changeResponse", "PendingResponse", "TransferInput", "DeleteInput", "OfferResponse", "offerTo", "OfferInput", "OrgIDInput"},
+	"app/access":   {"Permissions", "ViewMembers", "Member", "Roles", "OrgRoles"},
+	"app/handlers": {"OrgsAPI", "OrgResponse", "orgResponse", "orgResponses", "OrgProof", "orgFormErrors", "orgFormError", "stepFormError", "errNotInOrg", "currentOrg", "orgUsers", "NewOrgInput", "OrgNameInput", "MemberResponse", "orgRole", "MemberRoleInput", "MemberInput", "notOrgMember", "InvitationResponse", "invitationResponse", "InviteInput", "InvitationIDInput", "TeamResponse", "TeamInput", "manageTeams", "manageTeam", "TeamIDInput", "TeamMemberInput", "TeamMemberPath", "ChangeResponse", "changeResponse", "PendingResponse", "TransferInput", "DeleteInput", "OfferResponse", "offerTo", "OfferInput", "OrgIDInput"},
 	"routes":       {"Orgs", "fullTokens"},
-	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "orgToken", "createOrgToken", "actAs", "sendJSON", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgProof", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInBodies", "withFields", "lastOrgInvitation", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgOwners", "TestOrgTransfer", "TestOrgTransferCanceled", "TestOrgDeletionPurged", "TestOrgTeams"},
+	"":             {"setupOrgs", "ownedModels", "orgContact", "eachOrgUser", "pruneInvitations", "orgsWorld", "newOrgsWorld", "orgToken", "createOrgToken", "actAs", "sendJSON", "orgID", "orgRoute", "ada", "dan", "eve", "fay", "orgProof", "orgRoutes", "TestOrgRoutes", "outsideOrgRoutes", "TestOutsideOrgRoutes", "TestOrgIDsInBodies", "withFields", "lastOrgInvitation", "withCoOwner", "changeState", "TestPersonalOrg", "TestOrgInvitations", "TestOrgOwners", "TestOrgTransfer", "TestOrgApprovalByANewOwner", "TestOrgTransferCanceled", "TestOrgDeletionPurged", "TestOrgTeams"},
 }
 
 // OrgsOptions are make:orgs' choices.

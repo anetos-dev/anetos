@@ -59,17 +59,12 @@
   }
 
   async function remove(m: MemberResponse, v: FormData) {
+    if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
     await api.members.remove({ org: data.org.slug, user: m.user_id, password: text(v, 'password'), code: text(v, 'code') })
     if (m.user_id === String(auth.user?.id)) return left()
     await done(t('orgs.status.member_removed'))
     saved++
   }
-
-  const leave = () =>
-    action.run(async () => {
-      await api.orgs.leave({ org: data.org.slug })
-      await left()
-    })
 
   async function invite(v: FormData) {
     const [kind, value] = text(v, 'target').split(':')
@@ -94,6 +89,7 @@
 
   const revoke = (id: number) =>
     action.run(async () => {
+      if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
       await api.invitations.revoke({ org: data.org.slug, id })
       await done(t('orgs.status.revoked'))
     })
@@ -124,7 +120,7 @@
               <SendForm send={(v) => save(m, v)}>
                 {#snippet children({ errors, processing })}
                   <Cluster>
-                    <Select name="role" id={'role-' + m.user_id} options={roles} selected={m.role} aria-label={t('orgs.members.role')} />
+                    <Select name="role" id={'role-' + m.user_id} options={roles.some((r) => r.value === m.role) ? roles : [{ value: m.role, label: words.roleName(m.role) }, ...roles]} selected={m.role} aria-label={t('orgs.members.role')} />
                     <InlineProof id={'role-' + m.user_id} />
                     <Button variant="secondary" small disabled={processing}>{t('orgs.members.save')}</Button>
                   </Cluster>
@@ -147,9 +143,6 @@
     {/key}
   </tbody>
 </Table>
-<p>
-  <Button type="button" variant="secondary" small disabled={action.busy} onclick={leave}>{t('orgs.members.leave')}</Button>
-</p>
 {#if data.org.can.invite}
   <Card title={t('orgs.members.invite')}>
     <!-- A new form after each invitation (key): what was typed stays only on an error. -->

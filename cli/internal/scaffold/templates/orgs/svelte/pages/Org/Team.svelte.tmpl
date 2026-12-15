@@ -2,6 +2,7 @@
   // Org/Team shows a team's members, with the forms to add and remove them,
   // rename the team and delete it (anetos make:orgs).
   import { Form, Link } from '@inertiajs/svelte'
+  import AskFirst from '../../components/AskFirst.svelte'
   import { Actions, ActionsCell, Button, Card, Empty, Field, Input, PageHeader, PostButton, Select, Table, Title } from '../../components/ui'
   import { useT } from '../../i18n'
   import { route } from '../../routes'
@@ -14,7 +15,7 @@
 <Title text={team.name} />
 <PageHeader title={team.name} lead={t('teams.lead')}>
   {#if canManage}
-    <PostButton href={route('teams.delete', { id: team.id })} method="delete" variant="danger">{t('teams.delete')}</PostButton>
+    <AskFirst><PostButton href={route('teams.delete', { id: team.id })} method="delete" variant="danger">{t('teams.delete')}</PostButton></AskFirst>
   {/if}
 </PageHeader>
 {#if members.length === 0}
@@ -27,7 +28,7 @@
           <td>{m.name}</td>
           <ActionsCell>
             {#if canManage}
-              <PostButton href={route('teams.members.remove', { id: team.id, user: m.userId })} method="delete" variant="danger" small>{t('teams.remove')}</PostButton>
+              <AskFirst><PostButton href={route('teams.members.remove', { id: team.id, user: m.userId })} method="delete" variant="danger" small>{t('teams.remove')}</PostButton></AskFirst>
             {/if}
           </ActionsCell>
         </tr>

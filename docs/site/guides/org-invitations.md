@@ -79,7 +79,10 @@ it. Inviting an owner takes the password, as making one does.
 ### 2. Invite to one project
 
 An invitation can give roles on a resource: the invitee joins the org
-with those roles on that project only. Whoever holds
+with those roles on that project only, a guest (no role on the org).
+What else of the org's a guest sees is the app's: the generated pages
+show them nothing else ([Organizations](../concepts/organizations.md)).
+Whoever holds
 `orgs.InviteMembers` on the project may send it, such as its lead
 (the role holds it in [`app/access`](../../../examples/orgs/app/access/access.go)):
 

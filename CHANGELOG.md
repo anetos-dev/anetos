@@ -21,10 +21,13 @@ All notable changes to this project are documented here. The format follows
   to end. Personal orgs at registration (`--no-personal`: none), and
   `ORGS_INVITE_URL` pointing at the client in an API project; managing
   or joining orgs through the API takes a token with every ability, not
-  limited to a resource. With `make:admin`, in either order, the project
-  builds and passes its tests (after `make:admin`, `setupOrgs` sets up
-  the roles, the admin's among them, since AD3b; after `make:orgs`,
-  `make:admin` sets up no roles of its own, as in any app with roles). Guide "Generate organizations".
+  limited to a resource. A guest, a member with roles on some of the
+  org's resources only, sees those and the overview, not the members or
+  teams (`access.ViewMembers`, held by the member role), and the settings
+  page is for those who may change it (E9b). Removing a member, a team
+  or an invitation asks first (E9b). With `make:admin`, in either order,
+  the project builds, passes its tests and has the admin's `admin` role
+  in `setupOrgs` (AD3b, E9b). Guide "Generate organizations".
 - `make:auth` writes `app/handlers/accounts.go`, the account hooks
   (GEN1a): `HomeURL` (where logging in leads), `userCreated` (in the
   transaction that creates a user: registration, a first social login)
@@ -40,9 +43,12 @@ All notable changes to this project are documented here. The format follows
   `-viewer`, in `app/access/<table>.go`), created by the org's owners
   and admins (the creator becomes its manager), whose page or endpoints
   give and take its roles to members and teams, invite by email to the
-  one row and create API tokens limited to it; `--org=open` a resource
-  every member sees; `--org=shared` the org's data, changed with
-  `<table>.manage`, which the member role holds. `--parent=<Model>` makes
+  one row and create API tokens limited to it (with the password, E9b);
+  `--org=open` a resource every org role sees (the member role holds its
+  view permission; a guest sees those they have a role on); `--org=shared`
+  the org's data, seen with `<table>.view` and changed with
+  `<table>.manage`, which the member role holds (E9b). Deleting asks
+  first (E9b). `--parent=<Model>` makes
   a child at any depth, with its own permissions given to its resource's
   roles and its rows deleted with their parent's; `--nesting=shallow`
   (the default), `full` or `inline` places its pages. Each kind's test
@@ -123,8 +129,16 @@ All notable changes to this project are documented here. The format follows
   `>= v0.2.0, < v0.10.0`) (after v0.8.0).
 - `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs`
   (GEN1a).
+- `make:auth`'s email verification link leads to `HomeURL`
+  (`AUTH_HOME_URL`), as logging in does, not to `/dashboard`: after
+  `make:orgs`, the user's org (E9b).
 
 ### Fixed
+- The single-page apps of `anetos new --frontend=react|vue|svelte` (since
+  v0.7) showed no error that wasn't a field's, such as a 403, a 404 or
+  too many attempts: their `Form` took the submit button, which has no
+  name, for the field of such a message (E9b). `upgrade/v0.9.md` gives
+  the line to change in an existing project.
 - `make:orgs` after `make:admin` moves `admin.go`'s `admin` role into
   `setupOrgs` and calls `setupOrgs` before `setupAdmin` (AD3b): setup
   added the admin's org-owned resources before package `orgs` knew

@@ -51,7 +51,7 @@ func TestRegisterAndVerify(t *testing.T) {
 	if len(sent) != 1 || sent[0].Email != "ada@example.com" {
 		t.Fatalf("verification emails: %+v", sent)
 	}
-	app.Get(authLink(t, sent[0].URL)).AssertRedirect("/dashboard").AssertSessionHas("status", "Your email address is verified.")
+	app.Get(authLink(t, sent[0].URL)).AssertRedirect(handlers.HomeURL).AssertSessionHas("status", "Your email address is verified.")
 	app.Get("/dashboard").AssertDontSee("Please verify your email address")
 
 	app.PostForm("/register", url.Values{"email": {"ada@example.com"}}).AssertStatus(http.StatusSeeOther) // logged in: to AUTH_HOME_URL

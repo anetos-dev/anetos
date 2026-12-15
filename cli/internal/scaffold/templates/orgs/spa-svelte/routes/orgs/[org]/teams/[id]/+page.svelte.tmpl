@@ -22,6 +22,7 @@
 
   const remove = (user: string) =>
     action.run(async () => {
+      if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
       await api.teams.members.remove({ org: data.org.slug, id: data.team.id, user })
       await refreshAll()
       added++
@@ -29,6 +30,7 @@
 
   const destroy = () =>
     action.run(async () => {
+      if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
       await api.teams.delete({ org: data.org.slug, id: data.team.id })
       await notice.show(t('teams.deleted'), orgPath(data.org, '/teams'))
     })

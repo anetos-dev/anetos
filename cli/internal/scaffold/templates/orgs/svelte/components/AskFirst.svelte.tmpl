@@ -1,0 +1,21 @@
+<script lang="ts">
+  // AskFirst asks the user before the button inside it (or, with
+  // on="submit", the form) deletes something (anetos make:orgs): a click
+  // or a submit they say no to stops here, before it reaches them.
+  import type { Snippet } from 'svelte'
+  import { useT } from '../i18n'
+
+  let { on = 'click', children }: { on?: 'click' | 'submit'; children: Snippet } = $props()
+  const t = useT()
+
+  function ask(e: Event, kind: 'click' | 'submit') {
+    if (kind === on && !window.confirm(t('orgs.confirm'))) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+</script>
+
+<span style="display: contents" onclickcapture={(e) => ask(e, 'click')} onsubmitcapture={(e) => ask(e, 'submit')}>
+  {@render children()}
+</span>

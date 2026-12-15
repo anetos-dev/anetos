@@ -1,0 +1,15 @@
+// Asks before a form marked data-confirm (askFirst in views/orgs.go) is
+// sent, with its text as the question: the org pages' forms that delete
+// something (anetos make:orgs). It runs first, before htmx, and stops the
+// form when the user says no.
+addEventListener(
+  "submit",
+  (e) => {
+    const question = e.target instanceof HTMLFormElement ? e.target.dataset.confirm : "";
+    if (question && !confirm(question)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);

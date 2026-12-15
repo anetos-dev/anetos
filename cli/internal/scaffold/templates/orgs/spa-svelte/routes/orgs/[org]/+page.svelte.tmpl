@@ -1,21 +1,44 @@
 <script lang="ts">
-  // An org's first page: its name, the user's place in it, and its pages
-  // (anetos make:orgs).
-  import { Card, PageHeader, Title } from '#lib/components/ui/index.js'
+  // An org's first page: its name, the user's place in it, the org's
+  // pages they may open, and leaving it (anetos make:orgs). A guest sees
+  // no members or teams, and the settings only those who may change one.
+  import { api } from '#lib/api.js'
+  import { Button, Card, Flash, PageHeader, Title } from '#lib/components/ui/index.js'
   import { useT } from '#lib/i18n.svelte.js'
-  import { orgPath } from '#lib/orgs.svelte.js'
+  import { useNotice } from '#lib/notice.svelte.js'
+  import { orgPath, useAction } from '#lib/orgs.svelte.js'
   import type { PageProps } from './$types'
 
   let { data }: PageProps = $props()
   const t = useT()
+  const notice = useNotice()
+  const action = useAction()
+  const members = $derived(data.org.can.view_members)
+  const settings = $derived(data.org.can.rename || data.org.can.transfer || data.org.can.delete)
+  const lead = $derived(t(data.org.personal ? 'orgs.overview.personal' : members ? 'orgs.overview.lead' : 'orgs.overview.guest'))
+
+  const leave = () =>
+    action.run(async () => {
+      const name = data.org.name
+      await api.orgs.leave({ org: data.org.slug })
+      await notice.show(t('orgs.status.left', { org: name }), '/orgs')
+    })
 </script>
 
 <Title text={data.org.name} />
-<PageHeader title={data.org.name} lead={t(data.org.personal ? 'orgs.overview.personal' : 'orgs.overview.lead')} />
+<PageHeader title={data.org.name} {lead} />
+{#if action.failure}<Flash tone="error">{action.failure}</Flash>{/if}
 <Card title={t('orgs.overview.pages')}>
-  <ul>
-    <li><a href={orgPath(data.org, '/members')}>{t('orgs.nav.members')}</a></li>
-    <li><a href={orgPath(data.org, '/teams')}>{t('orgs.nav.teams')}</a></li>
-    <li><a href={orgPath(data.org, '/settings')}>{t('orgs.nav.settings')}</a></li>
-  </ul>
+  {#if members || settings}
+    <ul>
+      {#if members}
+        <li><a href={orgPath(data.org, '/members')}>{t('orgs.nav.members')}</a></li>
+        <li><a href={orgPath(data.org, '/teams')}>{t('orgs.nav.teams')}</a></li>
+      {/if}
+      {#if settings}<li><a href={orgPath(data.org, '/settings')}>{t('orgs.nav.settings')}</a></li>{/if}
+    </ul>
+  {/if}
+  <p>
+    <Button type="button" variant="secondary" small disabled={action.busy} onclick={leave}>{t('orgs.members.leave')}</Button>
+  </p>
 </Card>

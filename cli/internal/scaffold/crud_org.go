@@ -131,7 +131,6 @@ type orgCrud struct {
 	TestSwaps []orgTestSwap
 	// The kind's permissions, roles and their names.
 	PView, PCreate, PEdit, PDelete, PPeople, PManage string
-	PRead                                            string // the API token ability reading an open or shared kind
 	RManager, REditor, RViewer                       string
 	NManager, NEditor, NViewer                       string
 	TManager, TEditor, TViewer                       string
@@ -490,16 +489,14 @@ func MakeOrgCrud(root, name string, args []string, opts OrgCrudOptions, now time
 func (o *orgCrud) names(d crudData) {
 	switch {
 	case o.Shared:
-		o.PManage, o.PRead = "Manage"+d.Plural, "Read"+d.Plural
+		o.PManage, o.PView = "Manage"+d.Plural, "View"+d.Plural
 	default:
 		o.PView, o.PCreate, o.PEdit, o.PDelete = "View"+d.Plural, "Create"+d.Plural, "Edit"+d.Plural, "Delete"+d.Plural
 	}
 	if o.Resource {
 		o.PPeople = d.Model + "People"
-		if o.Open {
-			o.PView = "" // every member sees an open resource
-			o.PRead = "Read" + d.Plural
-		}
+		// An open resource's view permission is the Member role's: every
+		// member sees it, a guest only those they have a role on.
 		o.RManager, o.REditor, o.RViewer = d.Model+"Manager", d.Model+"Editor", d.Model+"Viewer"
 		o.NManager, o.NEditor, o.NViewer = o.RKind+"-manager", o.RKind+"-editor", o.RKind+"-viewer"
 		o.TManager, o.TEditor, o.TViewer = d.OneW+" manager", d.OneW+" editor", d.OneW+" viewer"
@@ -556,7 +553,14 @@ func (o *orgCrud) chain(root string, d crudData, parent string, orgsGo []byte, a
 	slices.Reverse(up)
 	resM := up[0]
 	o.RKind = resM.Kind
-	o.Open = bytes.Contains(orgsGo, []byte("DeclareOpenResource(\""+resM.Kind+"\""))
+	// An open resource: the Member role (access.go) holds its view
+	// permission, declared as any resource's.
+	resTable := resM.Table
+	if resTable == "" {
+		resTable = naming.Plural(naming.Snake(resM.Name))
+	}
+	acc, _ := os.ReadFile(filepath.Join(root, "app", "access", "access.go"))
+	o.Open = memberHolds(acc, "View"+goName(resTable)) || bytes.Contains(orgsGo, []byte("DeclareOpenResource(\""+resM.Kind+"\""))
 	chain := make([]orgAncestor, len(up))
 	for i, a := range up {
 		s := naming.Snake(a.Name)
@@ -1008,9 +1012,9 @@ func (o *orgCrud) checkNames(root string, d crudData, api bool, files [][2]strin
 	names := map[string][]string{
 		"app/models":   {model, model + "Cols", model + "Rels"},
 		"app/handlers": {plural, model + "List", model + "ID", model + "Input"},
-		"app/access":   {o.PView, o.PCreate, o.PEdit, o.PDelete, o.PPeople, o.PManage, o.PRead, o.RManager, o.REditor, o.RViewer, o.Roles, d.Helper + "Roles"},
+		"app/access":   {o.PView, o.PCreate, o.PEdit, o.PDelete, o.PPeople, o.PManage, o.RManager, o.REditor, o.RViewer, o.Roles, d.Helper + "Roles"},
 		"routes":       {plural},
-		"":             {"Test" + plural, "Test" + model + "Routes", "Test" + plural + "WithoutView", "Test" + plural + "WithoutParentView", "new" + plural + "World", d.Helper + "Form", d.Helper + "OtherForm", d.Helper + "Body", d.Helper + "OtherBody", "last" + model, d.Helper + "Paths", d.Helper + "ListPath"},
+		"":             {"Test" + plural, "Test" + model + "Routes", "Test" + plural + "WithoutView", "Test" + plural + "PeopleForAGuest", "Test" + plural + "WithoutParentView", "new" + plural + "World", d.Helper + "Form", d.Helper + "OtherForm", d.Helper + "Body", d.Helper + "OtherBody", "last" + model, d.Helper + "Paths", d.Helper + "ListPath"},
 	}
 	switch {
 	case d.Inertia:
@@ -1049,7 +1053,7 @@ func (o *orgCrud) checkNames(root string, d crudData, api bool, files [][2]strin
 		names[""] = append(names[""], "checkOrgRoutes")
 	}
 	if writes["app/handlers/org_resources.go"] {
-		names["app/handlers"] = append(names["app/handlers"], "resourcePeople", "setResourceRole", "resourceToken", "RoleHolderResponse", "TokenCreated", "tokenTTLResource")
+		names["app/handlers"] = append(names["app/handlers"], "resourcePeople", "holdsRole", "setResourceRole", "resourceToken", "RoleHolderResponse", "TokenCreated", "tokenTTLResource")
 	}
 	if writes["app/handlers/org_resource_pages.go"] {
 		names["app/handlers"] = append(names["app/handlers"], "ResourcePeople", "Grant", "PersonChoice", "ResourcePeopleProps", "GrantItem", "resourcePeopleProps")
@@ -1117,7 +1121,9 @@ func (o *orgCrud) edits(root string, d crudData, api bool) ([]orgEdit, []string,
 	var grants []grant
 	switch {
 	case o.Shared:
-		grants = append(grants, grant{"app/access/access.go", "Member", []string{o.PManage}})
+		grants = append(grants, grant{"app/access/access.go", "Member", []string{o.PView, o.PManage}})
+	case o.Resource && o.Open:
+		grants = append(grants, grant{"app/access/access.go", "Member", []string{o.PView}})
 	case o.Child:
 		resFile := "app/access/" + o.Res.Table + ".go"
 		all := []string{o.PView, o.PCreate, o.PEdit, o.PDelete}
@@ -1148,10 +1154,7 @@ func (o *orgCrud) edits(root string, d crudData, api bool) ([]orgEdit, []string,
 		return nil, nil, err
 	}
 	var declare string
-	switch {
-	case o.Resource && o.Open:
-		declare = fmt.Sprintf("reg.DeclareOpenResource(%q, orgs.Kind)", o.RKind)
-	case o.Resource:
+	if o.Resource {
 		declare = fmt.Sprintf("reg.DeclareResource(%q, orgs.Kind, access.%s)", o.RKind, o.PView)
 	}
 	if out, ok := addOwnedModel(src, d.Module, d.Model, declare); ok {
@@ -1203,6 +1206,9 @@ func (o *orgCrud) edits(root string, d crudData, api bool) ([]orgEdit, []string,
 	// children.
 	if !o.Child {
 		link := fmt.Sprintf("@orgLink(%q, %q, i18n.T(ctx, %q))", d.Path+".index", d.Path+".*", d.Key+".title")
+		if o.Shared { // a guest may not see it: no link
+			link = fmt.Sprintf("@orgDataLink(%q, %q, %q, i18n.T(ctx, %q))", d.Table+".view", d.Path+".index", d.Path+".*", d.Key+".title")
+		}
 		src, err := read("views/org.templ")
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, nil, err
@@ -1446,6 +1452,40 @@ func addOrgRoutesCall(src []byte, call string, api bool) ([]byte, bool) {
 
 var orgNavMembers = regexp.MustCompile(`(?m)^([ \t]*)@orgLink\("members\.index"`)
 
+// memberHolds reports whether access.go's Member role (src) holds perm,
+// a permission's Go name.
+func memberHolds(src []byte, perm string) bool {
+	for line := range strings.SplitSeq(string(src), "\n") {
+		if strings.Contains(line, "{Name: Member,") && regexp.MustCompile(`\b`+regexp.QuoteMeta(perm)+`\b`).MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
+// sharedNavGuard shows link, the nav's link to the org's shared data
+// (--org=shared), to those who may see that, the org roles: as the
+// members, which the Inertia pages' org prop (viewMembers) and the SPAs'
+// org (can.view_members) say. A guest gets no link. where is the stack
+// and its framework: "inertia:react", "spa:vue"…
+func sharedNavGuard(where, link string) string {
+	switch where {
+	case "inertia:react":
+		return "{org?.viewMembers && " + link + "}"
+	case "inertia:vue":
+		return strings.Replace(link, "<NavLink ", `<NavLink v-if="page.props.org.viewMembers" `, 1)
+	case "inertia:svelte":
+		return "{#if page.props.org.viewMembers}" + link + "{/if}"
+	case "spa:react":
+		return "{members && " + link + "}"
+	case "spa:vue":
+		return strings.Replace(link, "<NavLink ", `<NavLink v-if="org.can.view_members" `, 1)
+	case "spa:svelte":
+		return "{#if org.can.view_members}" + link + "{/if}"
+	}
+	return link
+}
+
 // addOrgNavLink adds link to views/org.templ's orgNav, before the members'
 // link.
 func addOrgNavLink(src []byte, link string) ([]byte, bool) {
@@ -1521,6 +1561,9 @@ func (o *orgCrud) inertiaEdits(d crudData, manual []string, read func(string) ([
 	if !o.Child {
 		file := "frontend/src/components/MainNav" + d.Ext
 		link := stack.navLink(d.Path+".index", d.Key+".title")
+		if o.Shared {
+			link = sharedNavGuard("inertia:"+d.Framework, link)
+		}
 		src, err := read(file)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
@@ -1609,6 +1652,9 @@ func (o *orgCrud) spaEdits(d crudData, manual []string, read func(string) ([]byt
 	if !o.Child {
 		file := "frontend/" + k.lib + "/components/MainNav" + k.ext
 		link := o.spa.navLink(d.Path, d.Key+".title")
+		if o.Shared {
+			link = sharedNavGuard("spa:"+o.spaFw, link)
+		}
 		src, err := read(file)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err

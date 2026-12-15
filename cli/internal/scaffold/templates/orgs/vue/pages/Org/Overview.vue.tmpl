@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // Org/Overview is an org's first page: its name, the user's place in it,
-// and its pages (anetos make:orgs).
+// the org's pages they may open, and leaving it (anetos make:orgs).
 import { Head, Link, usePage } from '@inertiajs/vue3'
 import { computed } from 'vue'
-import { Card, PageHeader } from '../../components/ui'
+import { Card, PageHeader, PostButton } from '../../components/ui'
 import { useT } from '../../i18n'
 import type { OrgOverviewProps } from '../../types/pages'
 import { route } from '../../types/routes'
@@ -11,23 +11,26 @@ import { route } from '../../types/routes'
 defineProps<OrgOverviewProps>()
 const t = useT()
 const page = usePage()
-const name = computed(() => page.props.org?.name ?? '')
+const org = computed(() => page.props.org)
 </script>
 
 <template>
-  <Head :title="name" />
-  <PageHeader :title="name" :lead="lead" />
+  <Head :title="org?.name ?? ''" />
+  <PageHeader :title="org?.name ?? ''" :lead="lead" />
   <Card :title="t('orgs.overview.pages')">
-    <ul>
-      <li>
+    <ul v-if="org?.viewMembers || org?.settings">
+      <li v-if="org.viewMembers">
         <Link :href="route('members.index')">{{ t('orgs.nav.members') }}</Link>
       </li>
-      <li>
+      <li v-if="org.viewMembers">
         <Link :href="route('teams.index')">{{ t('orgs.nav.teams') }}</Link>
       </li>
-      <li>
+      <li v-if="org.settings">
         <Link :href="route('orgs.settings')">{{ t('orgs.nav.settings') }}</Link>
       </li>
     </ul>
+    <p>
+      <PostButton :href="route('orgs.leave')" variant="secondary" small>{{ t('orgs.members.leave') }}</PostButton>
+    </p>
   </Card>
 </template>

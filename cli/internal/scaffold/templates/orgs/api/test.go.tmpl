@@ -29,7 +29,7 @@ import (
 
 // orgsWorld is two orgs and their people. Ada owns Acme, Fay is an admin
 // there, Dan a member; Eve is on Acme's Design team, with no role on the
-// org; Carl owns Globex. Each has a personal org, and the password
+// org (a guest: she sees what the team is given only); Carl owns Globex. Each has a personal org, and the password
 // factories.UserPassword. An invitation into Acme is pending.
 type orgsWorld struct {
 	Ada, Carl, Dan, Eve, Fay models.User
@@ -155,7 +155,7 @@ var orgProof = map[string]any{"password": factories.UserPassword}
 var orgRoutes = []orgRoute{
 	{name: "api.orgs.show", method: "GET", path: "/api/v1/orgs/{org}", allowed: eve, allow: 200},
 	{name: "api.orgs.update", method: "PUT", path: "/api/v1/orgs/{org}", body: map[string]any{"name": "Acme Inc."}, denied: dan, deny: 403, allowed: fay, allow: 200},
-	{name: "api.members.index", method: "GET", path: "/api/v1/orgs/{org}/members", allowed: eve, allow: 200},
+	{name: "api.members.index", method: "GET", path: "/api/v1/orgs/{org}/members", denied: eve, deny: 403, allowed: dan, allow: 200},
 	{name: "api.members.update", method: "PUT", path: "/api/v1/orgs/{org}/members/{user}", body: map[string]any{"role": "org-admin"}, denied: dan, deny: 403, allowed: fay, allow: 204},
 	{name: "api.members.remove", method: "DELETE", path: "/api/v1/orgs/{org}/members/{user}", denied: dan, deny: 403, allowed: fay, allow: 204},
 	{name: "api.orgs.leave", method: "POST", path: "/api/v1/orgs/{org}/leave", allowed: dan, allow: 204},
@@ -163,9 +163,9 @@ var orgRoutes = []orgRoute{
 	{name: "api.invitations.create", method: "POST", path: "/api/v1/orgs/{org}/invitations", body: map[string]any{"email": "guest@example.com", "role": "member"}, denied: dan, deny: 403, allowed: fay, allow: 201},
 	{name: "api.invitations.resend", method: "POST", path: "/api/v1/orgs/{org}/invitations/{invitation}/resend", denied: dan, deny: 403, allowed: fay, allow: 200},
 	{name: "api.invitations.revoke", method: "DELETE", path: "/api/v1/orgs/{org}/invitations/{invitation}", denied: dan, deny: 403, allowed: fay, allow: 204},
-	{name: "api.teams.index", method: "GET", path: "/api/v1/orgs/{org}/teams", allowed: eve, allow: 200},
+	{name: "api.teams.index", method: "GET", path: "/api/v1/orgs/{org}/teams", denied: eve, deny: 403, allowed: dan, allow: 200},
 	{name: "api.teams.create", method: "POST", path: "/api/v1/orgs/{org}/teams", body: map[string]any{"name": "Ops"}, denied: dan, deny: 403, allowed: fay, allow: 201},
-	{name: "api.teams.show", method: "GET", path: "/api/v1/orgs/{org}/teams/{team}", allowed: dan, allow: 200},
+	{name: "api.teams.show", method: "GET", path: "/api/v1/orgs/{org}/teams/{team}", denied: eve, deny: 403, allowed: dan, allow: 200},
 	{name: "api.teams.update", method: "PUT", path: "/api/v1/orgs/{org}/teams/{team}", body: map[string]any{"name": "Designers"}, denied: dan, deny: 403, allowed: fay, allow: 200},
 	{name: "api.teams.delete", method: "DELETE", path: "/api/v1/orgs/{org}/teams/{team}", denied: dan, deny: 403, allowed: fay, allow: 204},
 	{name: "api.teams.members.add", method: "POST", path: "/api/v1/orgs/{org}/teams/{team}/members", body: map[string]any{"user": "{dan}"}, denied: dan, deny: 403, allowed: fay, allow: 204},
@@ -441,13 +441,15 @@ func TestOrgOwners(t *testing.T) {
 
 // TestOrgCan checks what the org's endpoint says each member may do
 // there, for a client's controls: Ada, its owner, everything; Dan, a
-// member, nothing of the org's management.
+// member, nothing of the org's management; Eve, a guest, not even its
+// members.
 func TestOrgCan(t *testing.T) {
 	app, w := newOrgsWorld(t)
 	actAs(t, app, w.Ada).GetJSON("/api/v1/orgs/acme").AssertOK().AssertJSONPath("slug", "acme").AssertJSONPath("roles.0", orgs.OwnerRole).
-		AssertJSONPath("can", map[string]any{"manage_members": true, "invite": true, "manage_teams": true, "rename": true, "transfer": true, "delete": true})
+		AssertJSONPath("can", map[string]any{"view_members": true, "manage_members": true, "invite": true, "manage_teams": true, "rename": true, "transfer": true, "delete": true})
 	actAs(t, app, w.Dan).GetJSON("/api/v1/orgs/acme").AssertOK().
-		AssertJSONPath("can", map[string]any{"manage_members": false, "invite": false, "manage_teams": false, "rename": false, "transfer": false, "delete": false})
+		AssertJSONPath("can", map[string]any{"view_members": true, "manage_members": false, "invite": false, "manage_teams": false, "rename": false, "transfer": false, "delete": false})
+	actAs(t, app, w.Eve).GetJSON("/api/v1/orgs/acme").AssertOK().AssertJSONPath("can.view_members", false)
 }
 
 // TestOrgTransfer hands Acme over to Carl, every step with the password
@@ -477,6 +479,19 @@ func TestOrgTransfer(t *testing.T) {
 	actAs(t, app, w.Carl).GetJSON("/api/v1/orgs/acme").AssertOK()
 	for _, u := range []models.User{w.Ada, w.Dan, w.Fay} {
 		actAs(t, app, u).GetJSON("/api/v1/orgs/acme").AssertNotFound()
+	}
+}
+
+// TestOrgApprovalByANewOwner checks that an owner of less than
+// ORGS_CHANGE_TTL can't approve a change yet: a 422 on the password.
+func TestOrgApprovalByANewOwner(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	withCoOwner(t, app, w)
+	actAs(t, app, w.Ada).PutJSON("/api/v1/orgs/acme/members/"+w.Dan.AuthID(), withFields(orgProof, "role", "org-owner")).AssertNoContent()
+	app.PostJSON("/api/v1/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertOK()
+	actAs(t, app, w.Dan).PostJSON("/api/v1/orgs/acme/change/approve", orgProof).AssertValidationErrors("password")
+	if s := changeState(t, app, w.Acme, w.Ada); s != orgs.AwaitingApproval {
+		t.Errorf("after the new owner's approval: %q", s)
 	}
 }
 

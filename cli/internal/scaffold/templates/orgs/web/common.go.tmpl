@@ -86,6 +86,26 @@ func orgFormError(ctx context.Context, err error) error {
 	return err
 }
 
+// stepFormError is orgFormError for a step's form (approving, confirming,
+// accepting), which has only the password and code: the errors
+// orgFormErrors puts on another field (the slug, the email) go on the
+// password.
+func stepFormError(ctx context.Context, err error) error {
+	for _, f := range orgFormErrors {
+		if f.field != "password" && f.field != "code" && errors.Is(err, f.err) {
+			return validate.Fail("password", i18n.T(ctx, f.key))
+		}
+	}
+	return orgFormError(ctx, err)
+}
+
+// mayChangeSettings reports whether the org's settings page has a form
+// for the user: renaming it, or transferring or deleting it.
+func mayChangeSettings(ctx context.Context, org *orgs.Org) bool {
+	s := org.Scope()
+	return rbac.CanIn(ctx, s, orgs.Manage) || rbac.CanIn(ctx, s, orgs.Transfer) || rbac.CanIn(ctx, s, orgs.Delete)
+}
+
 // orgUserID is a user's ID as packages auth and orgs take it.
 func orgUserID(id int64) string { return strconv.FormatInt(id, 10) }
 

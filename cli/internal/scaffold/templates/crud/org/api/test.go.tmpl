@@ -107,10 +107,13 @@ func Test[[.Plural]](t *testing.T) {
 	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
 	app.GetJSON(path).AssertOK()
 	app.PutJSON(path, [[.Helper]]Body()).AssertForbidden()
+	// Eve, a guest (no role on the org, none on it), doesn't see it.
+	actAs(t, app, w.Eve).GetJSON(list).AssertOK().AssertJSONPath("total", 0)
+	app.GetJSON(path).AssertNotFound()
 	// A token reads it with the ability [[.Table]].view (or "*").
-	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, "profile.read")).GetJSON(list).AssertForbidden()
-	app.GetJSON(path).AssertForbidden()
-	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, access.[[$o.PRead]])).GetJSON(path).AssertOK()
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, "profile.read")).GetJSON(list).AssertOK().AssertJSONPath("total", 0)
+	app.GetJSON(path).AssertNotFound()
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, string(access.[[$o.PView]]))).GetJSON(path).AssertOK()
 [[- else]]
 	// Dan, a member with no role on it, doesn't see it.
 	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("total", 0)
@@ -174,6 +177,18 @@ func Test[[.Plural]](t *testing.T) {
 		t.Errorf("its roles after deleting it: %v, %v", grants, err)
 	}
 	app.WithHeader("Authorization", "Bearer "+tok.Token).GetJSON(list).AssertStatus(http.StatusUnauthorized)
+}
+
+// Test[[.Plural]]PeopleForAGuest checks that a guest managing [[.AWords]] (Eve,
+// through the Design team) is offered only who holds a role on it, and
+// can give a role to no other member: she doesn't see the org's members.
+func Test[[.Plural]]PeopleForAGuest(t *testing.T) {
+	app, w, row := new[[.Plural]]World(t)
+	path := "/api/v1/orgs/acme/[[.Path]]/" + orgID(row.ID)
+	actAs(t, app, w.Fay).PutJSON(path+"/people/team:"+orgID(w.Design.ID), map[string]any{"role": access.[[$o.RManager]]}).AssertNoContent()
+	actAs(t, app, w.Eve).GetJSON(path + "/people").AssertOK().AssertSee("Dan").AssertDontSee("Ada")
+	app.PutJSON(path+"/people/user:"+w.Ada.AuthID(), map[string]any{"role": access.[[$o.RViewer]]}).AssertValidationErrors("who")
+	app.PutJSON(path+"/people/user:"+w.Dan.AuthID(), map[string]any{"role": access.[[$o.REditor]]}).AssertNoContent()
 }
 
 // Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
@@ -259,11 +274,9 @@ func Test[[.Plural]](t *testing.T) {
 	app.PutJSON(acme(own), [[.Helper]]Body()).AssertForbidden()
 	app.PostJSON(acme(list), [[.Helper]]OtherBody()).AssertForbidden()
 	app.DeleteJSON(acme(own)).AssertForbidden()
-[[- if not $o.Open]]
-	// Eve, with no role on the [[$o.Res.Words]], sees none of them.
+	// Eve, a guest with no role on the [[$o.Res.Words]], sees none of them.
 	actAs(t, app, w.Eve).GetJSON(acme(own)).AssertNotFound()
 	app.GetJSON(acme(list)).AssertNotFound()
-[[- end]]
 [[- if $o.Full]]
 	// Its URL with another [[range $i, $a := $o.TestSwaps]][[if $i]] or [[end]][[$a.Words]][[end]] in it finds nothing:
 	// each id is found in the one before it.
@@ -350,9 +363,9 @@ func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.M
 	return app, w, last[[.Model]](t, app, w)
 }
 
-// Test[[.Plural]] checks that every member sees the org's [[.PluralW]], that members
-// change them ([[.Table]].manage), that a token limited to a resource sees
-// none, and that another org's owner finds none.
+// Test[[.Plural]] checks that every org role sees the org's [[.PluralW]] and changes
+// them ([[.Table]].view, [[.Table]].manage), that a guest and a token limited to a
+// resource don't, and that another org's owner finds none.
 func Test[[.Plural]](t *testing.T) {
 	app, w, row := new[[.Plural]]World(t)
 	list := "/api/v1/orgs/acme/[[.Path]]"
@@ -360,20 +373,20 @@ func Test[[.Plural]](t *testing.T) {
 [[- if .Required]]
 	actAs(t, app, w.Dan).PostJSON(list, map[string]any{}).AssertValidationErrors([[.Required]])
 [[- end]]
-	// Eve, on a team with no role on the org, sees it and changes nothing.
-	actAs(t, app, w.Eve).GetJSON(list).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("can.create", false)
-	app.GetJSON(path).AssertOK().AssertJSONPath("can.update", false).AssertJSONPath("can.delete", false)
+	// Eve, a guest (on a team, with no role on the org), sees none of them.
+	actAs(t, app, w.Eve).GetJSON(list).AssertForbidden()
+	app.GetJSON(path).AssertForbidden()
 	app.PutJSON(path, [[.Helper]]Body()).AssertForbidden()
 	app.PostJSON(list, [[.Helper]]OtherBody()).AssertForbidden()
 	app.DeleteJSON(path).AssertForbidden()
 	actAs(t, app, w.Carl).GetJSON(path).AssertNotFound()
 	app.GetJSON("/api/v1/orgs/globex/[[.Path]]/" + orgID(row.ID)).AssertNotFound()
 	limited := createOrgToken(t, app, w.Dan, []string{"*"}, auth.LimitTo(w.Dan.AuthID(), string(w.Acme.Scope())+"/thing:1"))
-	app.WithHeader("Authorization", "Bearer "+limited).GetJSON(list).AssertOK().AssertJSONPath("total", 0)
+	app.WithHeader("Authorization", "Bearer "+limited).GetJSON(list).AssertForbidden()
 	// A token reads them with the ability [[.Table]].view (or "*").
 	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, "profile.read")).GetJSON(list).AssertForbidden()
 	app.GetJSON(path).AssertForbidden()
-	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, access.[[$o.PRead]])).GetJSON(list).AssertOK().AssertJSONPath("total", 1)
+	app.WithHeader("Authorization", "Bearer "+orgToken(t, app, w.Dan, string(access.[[$o.PView]]))).GetJSON(list).AssertOK().AssertJSONPath("total", 1).AssertJSONPath("can.create", false)
 	actAs(t, app, w.Dan).GetJSON(list).AssertOK().AssertJSONPath("can.create", true).AssertJSONPath("data.0.can.update", true)
 	app.PostJSON(list, [[.Helper]]OtherBody()).AssertCreated()
 	app.PutJSON(path, [[.Helper]]Body()).AssertOK()
@@ -382,16 +395,15 @@ func Test[[.Plural]](t *testing.T) {
 }
 
 // Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
-// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Eve, on a
-// team with no role on the org, gets a 403 where she would change
-// something, and Dan, a member, gets through. It fails for a route it
-// doesn't call.
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Eve, a
+// guest (on a team, with no role on the org), gets a 403, and Dan, a
+// member, gets through. It fails for a route it doesn't call.
 func Test[[.Model]]Routes(t *testing.T) {
 	path := "/api/v1/orgs/{org}/[[.Path]]/{id}"
 	routes := []orgRoute{
-		{name: "api.[[.Path]].index", method: "GET", path: "/api/v1/orgs/{org}/[[.Path]]", allowed: eve, allow: 200},
+		{name: "api.[[.Path]].index", method: "GET", path: "/api/v1/orgs/{org}/[[.Path]]", denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "api.[[.Path]].create", method: "POST", path: "/api/v1/orgs/{org}/[[.Path]]", body: [[.Helper]]OtherBody(), denied: eve, deny: 403, allowed: dan, allow: 201},
-		{name: "api.[[.Path]].show", method: "GET", path: path, allowed: eve, allow: 200},
+		{name: "api.[[.Path]].show", method: "GET", path: path, denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "api.[[.Path]].update", method: "PUT", path: path, body: [[.Helper]]Body(), denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "api.[[.Path]].delete", method: "DELETE", path: path, denied: eve, deny: 403, allowed: dan, allow: 204},
 	}

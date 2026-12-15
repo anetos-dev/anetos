@@ -19,10 +19,10 @@
   {#if page.props.user}<NavLink route="orgs.index" label={t('orgs.nav.orgs')} />{/if}
 {:else}
   <NavLink route="orgs.home" label={page.props.org.name} />
-  <!-- The org's pages: make:crud --org adds its kinds' lists before the members. -->
-  <NavLink route="members.index" label={t('orgs.nav.members')} />
-  <NavLink route="teams.index" label={t('orgs.nav.teams')} />
-  <NavLink route="orgs.settings" label={t('orgs.nav.settings')} />
+  <!-- The org's pages: make:crud --org adds its kinds' lists before the members. A guest sees no members or teams, and the settings only those who may change one. -->
+  {#if page.props.org.viewMembers}<NavLink route="members.index" label={t('orgs.nav.members')} />{/if}
+  {#if page.props.org.viewMembers}<NavLink route="teams.index" label={t('orgs.nav.teams')} />{/if}
+  {#if page.props.org.settings}<NavLink route="orgs.settings" label={t('orgs.nav.settings')} />{/if}
   <!-- Not marked current: every org page's path is under /orgs. -->
   <HeaderLink href={route('orgs.index')} label={t('orgs.nav.switch')} current={false} />
 {/if}

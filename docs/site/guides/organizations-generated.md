@@ -92,11 +92,20 @@ emails go to the log (`MAIL_DRIVER=log`).
 |---|---|
 | `/orgs` | The user's orgs, a new org, the invitations to their verified address, the transfers offered to them, the deleted orgs they may restore |
 | `/orgs/enter` | Where logging in leads: the last org of the session, else the personal one, else `/orgs` |
-| `/orgs/<slug>/overview` | The org's first page |
-| `/orgs/<slug>/members` | Its members and their role on the org (owner, admin, member), the invitations, leaving |
+| `/orgs/<slug>/overview` | The org's first page: links to the pages below the user may open, and leaving the org |
+| `/orgs/<slug>/members` | Its members and their role on the org (owner, admin, member, or guest), the invitations |
 | `/orgs/<slug>/teams` | Its teams and their members |
-| `/orgs/<slug>/settings` | Its name; to its owners, its transfer and deletion |
+| `/orgs/<slug>/settings` | Its name; to its owners, its transfer and deletion. Only for those who may change one of them |
 | `/invitations` | The page an invitation's email links to: it posts the token after `#` |
+
+A guest, someone with roles on some of the org's resources only (invited
+to one, or on a team given roles), sees those resources and the overview:
+the members and teams take `access.ViewMembers` (`members.view`), which
+the `member` role holds, as owners and admins hold every permission. An
+invitation into a team, with no role on the org, makes a guest too:
+they see what the team is given. On a resource's page a guest who
+manages it gives roles to those who hold one there, or invites by
+email. Removing a member, a team or an invitation asks first.
 
 In an API project, the same is under `/api/v1`: `GET`, `POST /orgs`;
 `/orgs/<slug>` (`GET`, `PUT` its name), `/members`, `/invitations`,
@@ -172,8 +181,11 @@ gives, a pending step) and whether the user may act (`canManage`,
 `frontend/src/pages/Orgs/` (`Index`, `InvitationLink`, `Invitation`)
 and `frontend/src/pages/Org/` (`Overview`, `Members`, `Teams`, `Team`,
 `Settings`), with `frontend/src/components/MainNav` (the header's nav)
-and `ProofFields` (a step's password and code; in Vue and Svelte, a
-table row's are `InlineProof`). `make:orgs` also updates
+`ProofFields` (a step's password and code; in Vue and Svelte, a
+table row's are `InlineProof`) and `AskFirst` (around a button or form
+that deletes something: it asks first). The shared `org` prop says
+whether the user sees the members and teams (`viewMembers`) and the
+settings (`settings`). `make:orgs` also updates
 `app/handlers/pages.go` (every page gets the current `org` and the
 `error` message a handler flashed) and the layout,
 `frontend/src/Layout.tsx`, `.vue` or `.svelte` (`<MainNav />`, the

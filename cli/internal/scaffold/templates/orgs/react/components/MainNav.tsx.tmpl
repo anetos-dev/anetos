@@ -31,14 +31,16 @@ export default function MainNav() {
 }
 
 // OrgNav links to the org's pages: make:crud --org adds its kinds' lists
-// before the members.
+// before the members. A guest sees no members or teams, and the settings
+// only those who may change one.
 function OrgNav() {
   const t = useT()
+  const { org } = usePage().props
   return (
     <>
-      <NavLink route="members.index" label={t('orgs.nav.members')} />
-      <NavLink route="teams.index" label={t('orgs.nav.teams')} />
-      <NavLink route="orgs.settings" label={t('orgs.nav.settings')} />
+      {org?.viewMembers && <NavLink route="members.index" label={t('orgs.nav.members')} />}
+      {org?.viewMembers && <NavLink route="teams.index" label={t('orgs.nav.teams')} />}
+      {org?.settings && <NavLink route="orgs.settings" label={t('orgs.nav.settings')} />}
     </>
   )
 }

@@ -59,6 +59,7 @@ async function save(m: MemberResponse, v: FormData) {
 }
 
 async function remove(m: MemberResponse, v: FormData) {
+  if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
   await api.members.remove({ org: org.value.slug, user: m.user_id, password: text(v, 'password'), code: text(v, 'code') })
   if (m.user_id === String(user.value?.id)) {
     // Out of the org: as leaving it (its name first: forgetOrgs drops it).
@@ -69,14 +70,6 @@ async function remove(m: MemberResponse, v: FormData) {
   }
   await done(t('orgs.status.member_removed'))
 }
-
-const leave = () =>
-  run(async () => {
-    const name = org.value.name // forgetOrgs drops it
-    await api.orgs.leave({ org: org.value.slug })
-    forgetOrgs()
-    await show(t('orgs.status.left', { org: name }), '/orgs')
-  })
 
 async function invite(v: FormData) {
   const [kind, value] = text(v, 'target').split(':')
@@ -102,6 +95,7 @@ const resend = (id: number) =>
 
 const revoke = (id: number) =>
   run(async () => {
+    if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
     await api.invitations.revoke({ org: org.value.slug, id })
     reload()
     void show(t('orgs.status.revoked'))
@@ -132,7 +126,7 @@ const revoke = (id: number) =>
             <template v-if="org.can.manage_members">
               <SendForm v-slot="{ errors, processing }" :send="(v: FormData) => save(m, v)">
                 <Cluster>
-                  <Select name="role" :id="'role-' + m.user_id" :options="roles" :selected="m.role" :aria-label="t('orgs.members.role')" />
+                  <Select name="role" :id="'role-' + m.user_id" :options="roles.some((r) => r.value === m.role) ? roles : [{ value: m.role, label: words.roleName(m.role) }, ...roles]" :selected="m.role" :aria-label="t('orgs.members.role')" />
                   <InlineProof :id="'role-' + m.user_id" />
                   <Button variant="secondary" small :disabled="processing">{{ t('orgs.members.save') }}</Button>
                 </Cluster>
@@ -150,9 +144,6 @@ const revoke = (id: number) =>
         </tr>
       </tbody>
     </Table>
-    <p>
-      <Button type="button" variant="secondary" small :disabled="busy" @click="leave">{{ t('orgs.members.leave') }}</Button>
-    </p>
     <template v-if="org.can.invite">
       <Card :title="t('orgs.members.invite')">
         <SendForm :key="version" v-slot="{ errors, processing }" :send="invite">

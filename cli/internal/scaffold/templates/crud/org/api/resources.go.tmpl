@@ -14,6 +14,7 @@ import (
 	"anetos.dev/anetos/validate"
 	"anetos.dev/anetos/web"
 
+	"[[.Module]]/app/access"
 	"[[.Module]]/app/models"
 )
 
@@ -120,8 +121,17 @@ func resourcePeople(c *web.Ctx, scope rbac.Scope, manage rbac.Permission, roles 
 			}
 		}
 	}
+	// The org's members, to those who see them (access.ViewMembers); to a
+	// guest, those who hold a role here.
+	all := rbac.CanIn(c, org.Scope(), access.ViewMembers)
+	holders := map[string]bool{}
+	for _, g := range grants {
+		holders[g.UserID] = true
+	}
 	for _, m := range members {
-		res.Choices = append(res.Choices, RoleHolderResponse{Who: "user:" + m.UserID, Name: users[m.UserID].Name})
+		if all || holders[m.UserID] {
+			res.Choices = append(res.Choices, RoleHolderResponse{Who: "user:" + m.UserID, Name: users[m.UserID].Name})
+		}
 	}
 	if res.Can.GiveTeams {
 		for _, t := range teams {
@@ -132,6 +142,22 @@ func resourcePeople(c *web.Ctx, scope rbac.Scope, manage rbac.Permission, roles 
 		res.Roles = roles
 	}
 	return res, nil
+}
+
+// holdsRole reports whether user holds a role in scope, a resource's
+// chain: the people a guest, who doesn't see the org's members
+// (access.ViewMembers), may give roles to there.
+func holdsRole(ctx context.Context, scope rbac.Scope, user string) (bool, error) {
+	grants, err := rbac.Assignments(ctx, scope)
+	if err != nil {
+		return false, err
+	}
+	for _, g := range grants {
+		if g.UserID == user {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // setResourceRole makes role ("": none) the only role in scope, a
@@ -145,7 +171,11 @@ func setResourceRole(c *web.Ctx, org *orgs.Org, scope rbac.Scope, who, role stri
 	kind, id, _ := strings.Cut(who, ":")
 	switch kind {
 	case "user":
-		if ok, err := orgs.IsMember(c, org, id); err != nil {
+		ok, err := orgs.IsMember(c, org, id)
+		if err == nil && ok && !rbac.CanIn(c, org.Scope(), access.ViewMembers) {
+			ok, err = holdsRole(c, scope, id) // a guest knows no other member
+		}
+		if err != nil {
 			return err
 		} else if !ok {
 			return validate.Fail("who", i18n.T(c, "orgs.errors.not_member"))

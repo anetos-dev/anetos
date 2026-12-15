@@ -162,7 +162,7 @@ func (h Orgs) AcceptTransfer(c *web.Ctx, in AcceptOffer) (web.Responder, error) 
 		return nil, err
 	}
 	if _, err := orgs.AcceptTransfer(c, &o.Org); err != nil {
-		return nil, orgFormError(c, err)
+		return nil, stepFormError(c, err)
 	}
 	c.Session().Flash("status", i18n.T(c, "orgs.status.transfer_accepted", "org", o.Org.Name))
 	return web.RedirectRoute("orgs.index"), nil

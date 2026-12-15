@@ -18,7 +18,9 @@ the [audit log](audit-log.md) for the models it tracks.
 - Users who log in with a session: [accounts with make:auth](accounts.md)
   or [authentication](authentication.md) of your own.
 - [Roles and permissions](roles-and-permissions.md) (`rbac.New`):
-  `make:admin` sets them up when the app doesn't.
+  `make:admin` sets them up when the app doesn't. After `make:orgs`,
+  whose `orgs.go` sets them up, it adds its `admin` role there (since
+  v0.9).
 
 The code here comes from [`examples/admin`](../../../examples/admin), a
 shop's back office.
@@ -414,9 +416,10 @@ orgs only: creating and editing, which run in one org, fail with
 takes the model for one of its own.
 
 `make:admin` in a project with organizations adds `admin.Orgs(p)` to
-`setupAdmin`, and `make:orgs` in a project with the admin does the same,
-moving the admin's role into `setupOrgs`, which `setup` then calls
-first.
+`setupAdmin` and its `admin` role to `setupOrgs`'s `rbac.New`; `make:orgs`
+in a project with the admin does the same, moving the admin's role into
+`setupOrgs`, which `setup` then calls first. Either way, `go run .
+rbac:assign <user-id> admin` lets a user in.
 
 With [`admin.Users`](#4-manage-users), a user's page lists their orgs,
 their roles in each and when they joined, linked to the orgs' pages;

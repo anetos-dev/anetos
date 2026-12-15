@@ -1,30 +1,63 @@
-import { Link } from 'react-router'
-import { Card, PageHeader } from '../../components/ui'
+import { Link, useNavigate } from 'react-router'
+import { api } from '../../api'
+import { Button, Card, Flash, PageHeader } from '../../components/ui'
 import { useT } from '../../i18n'
 import { useTitle } from '../../Layout'
-import { useOrg } from '../../orgs'
+import { forgetOrgs, useAction, useOrg } from '../../orgs'
 
 // Org/Overview is an org's first page: its name, the user's place in it,
-// and its pages (anetos make:orgs).
+// the org's pages they may open, and leaving it (anetos make:orgs). A
+// guest sees no members or teams, and the settings only those who may
+// change one.
 export default function Overview() {
   const t = useT()
+  const navigate = useNavigate()
+  const action = useAction()
   const { org, path } = useOrg()
   useTitle(org.name)
+  const members = org.can.view_members
+  const settings = org.can.rename || org.can.transfer || org.can.delete
   return (
     <>
-      <PageHeader title={org.name} lead={t(org.personal ? 'orgs.overview.personal' : 'orgs.overview.lead')} />
+      <PageHeader title={org.name} lead={t(org.personal ? 'orgs.overview.personal' : members ? 'orgs.overview.lead' : 'orgs.overview.guest')} />
+      {action.failure && <Flash tone="error">{action.failure}</Flash>}
       <Card title={t('orgs.overview.pages')}>
-        <ul>
-          <li>
-            <Link to={path('/members')}>{t('orgs.nav.members')}</Link>
-          </li>
-          <li>
-            <Link to={path('/teams')}>{t('orgs.nav.teams')}</Link>
-          </li>
-          <li>
-            <Link to={path('/settings')}>{t('orgs.nav.settings')}</Link>
-          </li>
-        </ul>
+        {(members || settings) && (
+          <ul>
+            {members && (
+              <li>
+                <Link to={path('/members')}>{t('orgs.nav.members')}</Link>
+              </li>
+            )}
+            {members && (
+              <li>
+                <Link to={path('/teams')}>{t('orgs.nav.teams')}</Link>
+              </li>
+            )}
+            {settings && (
+              <li>
+                <Link to={path('/settings')}>{t('orgs.nav.settings')}</Link>
+              </li>
+            )}
+          </ul>
+        )}
+        <p>
+          <Button
+            type="button"
+            variant="secondary"
+            small
+            disabled={action.busy}
+            onClick={() =>
+              action.run(async () => {
+                await api.orgs.leave({ org: org.slug })
+                forgetOrgs()
+                navigate('/orgs', { state: { notice: t('orgs.status.left', { org: org.name }) } })
+              })
+            }
+          >
+            {t('orgs.members.leave')}
+          </Button>
+        </p>
       </Card>
     </>
   )

@@ -4134,6 +4134,75 @@ skill, eight readers).
   command, the `--parent` row (refused with `--org`), the setup-order
   note (no release made such a project), es and fr wording (the token
   text, `{org}`'s gender in French, "Paramètres").
+- E9b's readers (2026-12-15): all eight finished every step on SQLite,
+  PostgreSQL, MySQL and a production binary; org isolation held for
+  each (guessed URLs and IDs, other orgs' slugs, forged requests). The
+  audit found no high finding. What they found, and what E9b does:
+  - **Guests see only what they're given** (D565, Samiul's choice): a
+    member with roles on some resources only (an invitation to one, or
+    a team's roles) saw every record of an open kind, the org's shared
+    data, its members, teams and an empty settings page. Now an open
+    kind is declared as any resource, with a view permission that the
+    `member` role holds (`DeclareResource`, not `DeclareOpenResource`,
+    which stays in rbac for apps that want every member, guests
+    included); shared data's list and record take `<table>.view`, which
+    `member` holds; `access.ViewMembers` (`members.view`, held by
+    `member`) guards the members and teams pages and endpoints; the
+    settings page needs a form for the user (rename, transfer or
+    delete). The nav, the overview and the API's `can.view_members`
+    follow, and the nav links to shared data only for the org roles. On
+    a resource's page, a guest who manages it is offered, and may give
+    roles to, only those who hold one there (review123: the choices
+    listed every member). A token's ability strings don't change (`<table>.view`):
+    rbac caps the permission by them, so the explicit `TokenCan` checks
+    went. "Leave the organization" moved from the members page to the
+    overview, which a guest reaches.
+  - **Deletes ask first** (D566, Samiul's choice): the web stack's
+    deleting forms carry `data-confirm` (`askFirst`), which
+    `public/static/confirm.js` (loaded by `mainNav` in an org) checks
+    in the capture phase, before htmx; the Inertia stacks wrap the
+    buttons and the member's removal form in `AskFirst`, which stops
+    the click or submit in the capture phase when the user says no (no
+    change to the kits' components, so `make:orgs` still works in a
+    project made by an older release); the SPAs ask in the handler.
+    The org's own deletion, which takes its slug typed again and the
+    password, doesn't ask again.
+  - **The resource token card stays** (D567, Samiul's choice): it takes
+    the password (and code) in its form, as the API's endpoint does, in
+    place of `a.RequireConfirmed`, whose return to the page lost the
+    submit; the comment above the card says the token needs the org's
+    API routes. The pointer is in the code, not the page: the card is
+    for the app's users, not its developers.
+  - **Bugs fixed** (D568, Claude's calls): the SPAs' `Form` dropped a
+    message for no field (a 403, a 404, a 429), as the submit button's
+    empty name counted as a field (since v0.7: the upgrade guide gives
+    the line); approving or confirming a change refused because the
+    owners changed recently showed nothing (the error was the slug's,
+    a field those forms lack: `stepFormError` puts it on the password);
+    a guest's row on the members page showed "Owner" in its select (it
+    starts on the member's own role, "Guest" for a guest); an inline
+    child's section left out long text, the only place it shows
+    (`RowFields`: the first five fields, text included); the SPAs'
+    child lists were blank for a parent the user can't see (now the
+    not-found page); the transfer and deletion texts stated a day and
+    30 days whatever `ORGS_TRANSFER_WAIT` and `ORGS_DELETE_GRACE` say;
+    the verification link went to `/dashboard` (now `HomeURL`, the
+    org after `make:orgs`); `make:admin` after `make:orgs` left no
+    admin role (it now adds it to `orgs.go`'s `rbac.New`, as
+    `make:orgs` after `make:admin` does).
+  - **Left** (D569, Claude's calls): two forms of a page share field
+    ids and Inertia's page-wide errors (the settings page's transfer
+    and deletion, a resource's role and invitation forms), as `Field`
+    takes its id from its name in every kit: a kit change for v0.10,
+    with an upgrade note; a resource invitation doesn't name the
+    resource; N+1 warnings inside package `orgs` and the deletion's
+    "carried work is gone" warnings; the scheduler's warning about the
+    memory cache in development; the header wrapping with several org
+    links; an API project's database sessions need `session.Migrations`
+    (the deployment guide says so in E9c; a doctor check later); the
+    SPAs' new and edit pages open for users who may not save (the save
+    now says why).
+- E9c: the docs and the audit's findings (D570).
 
 ---
 
@@ -5270,6 +5339,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D562 | `orgs.yaml` and `org_resources.yaml` in bn, es and fr in `anetos-dev/locales`, copied by `locale:add` where the app has the English file | Accepted | As `auth.yaml` and the SPAs' catalogs (D417): the generated pages in the app's languages |
 | D563 | Eight docs-only readers, one per stack and SPA, on three databases and a production binary; an audit against v0.8.0 | Accepted (Samiul's choice) | v0.9's exit criterion is a reader per stack; the SPAs' org pages are each their own code |
 | D564 | E9 in two parts: E9a docs, skill, translations, upgrade guide; E9b readers, audit, fixes | Accepted | The readers read the finished docs; each part is reviewed and committed on its own |
+| D565 | A guest (roles on some of an org's resources only) sees those and nothing else: an open kind's view permission is the `member` role's, shared data takes `<table>.view`, the members and teams take `access.ViewMembers`, the settings page a form for the user | Accepted (Samiul's choice) | The invitations guide promised "that project only", and an open kind showed a guest its records but not their children: an org role, not a membership, is what lets someone see the org's own data |
+| D566 | The generated org pages ask before deleting a record or a team and removing a member, a team's member or an invitation: `data-confirm` and `confirm.js` in the web stack, an `AskFirst` wrapper in the Inertia stacks, `window.confirm` in the SPAs' handlers (taking a resource's role and leaving the org don't ask) | Accepted (Samiul's choice) | One click deleted a resource with all its children; wrapping in the capture phase leaves the kits' components alone, so older projects can run `make:orgs` |
+| D567 | The resource token card takes the password (and code) in its form, not `a.RequireConfirmed` | Accepted (Samiul's choice: keep the card) | The confirmation page sent the user back to the page, not the form: the first submit was lost; the API's endpoint already takes the password in its body |
+| D568 | E9b's fixes to the generated code: the SPAs' form errors, the steps' errors on the password, the guest's role select, an inline child's long text, the SPAs' child lists' not found, the texts without durations, the verification link to `HomeURL`, the admin role from `make:admin` after `make:orgs` | Accepted | Each found by a reader, with a reproduction |
+| D569 | Left for later: shared field ids across a page's forms (a kit change), the resource invitation's text, `orgs`' N+1 warnings, the dev warnings, the header's wrapping, database sessions in API projects, the SPAs' new and edit pages for users who may not save | Accepted | Each costs more than its harm now: the data stays safe, and the docs say what to do |
+| D570 | E9c: the docs the readers and the audit found wrong or missing, apart from E9b's code | Accepted | Docs changes reviewed on their own, after the code they describe |
 
 ---
 
@@ -5441,3 +5516,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-15 | AD3b built: D559 |
 | 2026-12-15 | E9 (docs and exit check) designed: D560–D564 |
 | 2026-12-15 | E9a (the guides, the anetos-orgs skill, the translations, the upgrade guide) built |
+| 2026-12-15 | E9b (the readers, the audit, the generated code's fixes): D565–D570 |

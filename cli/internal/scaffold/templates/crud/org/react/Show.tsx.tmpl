@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/react'
 [[- if $o.Resource]]
 import ResourceCards from '../../components/ResourceCards'
 [[- end]]
+import AskFirst from '../../components/AskFirst'
 import { [[if .HasBool]]Badge, [[end]]Card, Cluster, Detail, Details, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader, PostButton } from '../../components/ui'
 import { useFormat, useT } from '../../i18n'
 import type { PageProps } from '../../types/pages'
@@ -29,9 +30,11 @@ export default function Show(p: PageProps<'[[.Plural]]/Show'>) {
             </LinkButton>
           )}
           {item.deleteUrl && (
-            <PostButton href={item.deleteUrl} method="delete" variant="danger">
-              {t('[[.Key]].delete')}
-            </PostButton>
+            <AskFirst>
+              <PostButton href={item.deleteUrl} method="delete" variant="danger">
+                {t('[[.Key]].delete')}
+              </PostButton>
+            </AskFirst>
           )}
         </Cluster>
       </PageHeader>

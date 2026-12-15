@@ -90,6 +90,9 @@ func Test[[.Plural]](t *testing.T) {
 	actAs(t, app, w.Dan).Get(list).AssertOK().[[if .Inertia]]AssertInertiaProp("page.total", 1).AssertInertiaProp("newUrl", "")[[else]]AssertDontSee("No [[.PluralW]] yet.")[[end]]
 	app.Get(path).AssertOK()[[if .Inertia]].AssertInertiaProp("item.editUrl", "")[[end]]
 	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
+	// Eve, a guest (no role on the org, none on it), doesn't see it.
+	actAs(t, app, w.Eve).Get(list).AssertOK().[[if .Inertia]]AssertInertiaProp("page.total", 0)[[else]]AssertSee("No [[.PluralW]] yet.")[[end]]
+	app.Get(path).AssertNotFound()
 [[- else]]
 	// Dan, a member with no role on it, doesn't see it.
 	actAs(t, app, w.Dan).Get(list).AssertOK().[[if .Inertia]]AssertInertiaProp("page.total", 0).AssertInertiaProp("newUrl", "")[[else]]AssertSee("No [[.PluralW]] yet.")[[end]]
@@ -141,7 +144,8 @@ func Test[[.Plural]](t *testing.T) {
 	if !invited {
 		t.Errorf("no invitation to the [[.Words]]: %+v", invs)
 	}
-	app.PostForm(path+"/tokens", url.Values{"name": {"CI"}}).AssertRedirect(path).AssertSessionHas("token")
+	app.PostForm(path+"/tokens", url.Values{"name": {"CI"}}).AssertValidationErrors("password") // it takes the password
+	app.PostForm(path+"/tokens", withFields(orgProof, "name", "CI")).AssertRedirect(path).AssertSessionHas("token")
 [[- if .Inertia]]
 	if p := app.Get(path).AssertOK().InertiaPage(); !p.EncryptHistory { // the page showing the token
 		t.Error("the page showing the new token doesn't encrypt its history")
@@ -154,6 +158,18 @@ func Test[[.Plural]](t *testing.T) {
 	if grants, err := rbac.Assignments(acme, row.Scope()); err != nil || len(grants) != 0 {
 		t.Errorf("its roles after deleting it: %v, %v", grants, err)
 	}
+}
+
+// Test[[.Plural]]PeopleForAGuest checks that a guest managing [[.AWords]] (Eve,
+// through the Design team) is offered only who holds a role on it, and
+// can give a role to no other member: she doesn't see the org's members.
+func Test[[.Plural]]PeopleForAGuest(t *testing.T) {
+	app, w, row := new[[.Plural]]World(t)
+	path := "/orgs/acme/[[.Path]]/" + orgID(row.ID)
+	actAs(t, app, w.Fay).PostForm(path+"/people", url.Values{"who": {"team:" + orgID(w.Design.ID)}, "role": {access.[[$o.RManager]]}}).AssertRedirect(path)
+	actAs(t, app, w.Eve).Get(path).AssertOK().AssertSee("Dan").AssertDontSee("Ada")
+	app.PostForm(path+"/people", url.Values{"who": {"user:" + w.Ada.AuthID()}, "role": {access.[[$o.RViewer]]}}).AssertValidationErrors("who")
+	app.PostForm(path+"/people", url.Values{"who": {"user:" + w.Dan.AuthID()}, "role": {access.[[$o.REditor]]}}).AssertRedirect(path)
 }
 
 // Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
@@ -173,7 +189,7 @@ func Test[[.Model]]Routes(t *testing.T) {
 		{name: "[[.Path]].people.give", method: "POST", path: path + "/people", form: url.Values{"who": {"user:{dan}"}, "role": {access.[[$o.REditor]]}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 		{name: "[[.Path]].people.remove", method: "POST", path: path + "/people/remove", form: url.Values{"who": {"user:{dan}"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
 		{name: "[[.Path]].invite", method: "POST", path: path + "/invitations", form: url.Values{"email": {"guest@example.com"}, "role": {access.[[$o.RViewer]]}}, denied: dan, deny: 403, allowed: fay, allow: 303},
-		{name: "[[.Path]].tokens.create", method: "POST", path: path + "/tokens", form: url.Values{"name": {"CI"}}, denied: dan, deny: 403, allowed: fay, allow: 303},
+		{name: "[[.Path]].tokens.create", method: "POST", path: path + "/tokens", form: withFields(orgProof, "name", "CI"), denied: dan, deny: 403, allowed: fay, allow: 303},
 		{name: "[[.Path]].delete", method: "DELETE", path: path, denied: dan, deny: 403, allowed: fay, allow: 303},
 	}
 	checkOrgRoutes(t, "routes/[[.Table]].go", routes, func(t *testing.T) (*anetostest.App, *orgsWorld, map[string]string) {
@@ -252,12 +268,10 @@ func Test[[.Plural]](t *testing.T) {
 	actAs(t, app, w.Dan).Get(acme(own) + "/edit").AssertStatus(http.StatusForbidden)
 	app.PostForm(acme(list), [[.Helper]]OtherForm()).AssertStatus(http.StatusForbidden)
 	app.DeleteForm(acme(own), nil).AssertStatus(http.StatusForbidden)
-[[- if not $o.Open]]
-	// Eve, with no role on the [[$o.Res.Words]], sees none of them.
+	// Eve, a guest with no role on the [[$o.Res.Words]], sees none of them.
 	actAs(t, app, w.Eve).Get(acme(own) + "/edit").AssertNotFound()
 [[- if not $o.Inline]]
 	app.Get(acme(list)).AssertNotFound()
-[[- end]]
 [[- end]]
 [[- if $o.Full]]
 	// Its URL with another [[range $i, $a := $o.TestSwaps]][[if $i]] or [[end]][[$a.Words]][[end]] in it finds nothing:
@@ -353,8 +367,9 @@ func new[[.Plural]]World(t *testing.T) (*anetostest.App, *orgsWorld, models.[[.M
 	return app, w, last[[.Model]](t, app, w)
 }
 
-// Test[[.Plural]] checks that every member sees the org's [[.PluralW]], that members
-// change them ([[.Table]].manage) and that another org's owner finds none.
+// Test[[.Plural]] checks that every org role sees the org's [[.PluralW]] and changes
+// them ([[.Table]].view, [[.Table]].manage), that a guest doesn't, and that another
+// org's owner finds none.
 func Test[[.Plural]](t *testing.T) {
 	app, w := newOrgsWorld(t)
 	list := "/orgs/acme/[[.Path]]"
@@ -364,13 +379,9 @@ func Test[[.Plural]](t *testing.T) {
 	actAs(t, app, w.Dan).PostForm(list, [[.Helper]]Form()).Follow().AssertOK().[[if .Inertia]]AssertInertia("[[.Plural]]/Show").AssertInertiaProp("notice", "[[.OneW]] created.")[[with .SeeSample]].AssertInertiaProp("item.[[$.TitleF.Name]]", [[.]])[[end]][[else]]AssertSee("[[.OneW]] created."[[with .SeeSample]], [[.]][[end]])[[end]]
 	row := last[[.Model]](t, app, w)
 	path := list + "/" + orgID(row.ID)
-	// Eve, on a team with no role on the org, sees it and changes nothing.
-[[- if .Inertia]]
-	orgSees(t, actAs(t, app, w.Eve).Get(list).AssertOK().AssertInertiaProp("newUrl", ""), false, `"total":0`)
-[[- else]]
-	actAs(t, app, w.Eve).Get(list).AssertOK().AssertDontSee("No [[.PluralW]] yet.")
-[[- end]]
-	app.Get(path).AssertOK()[[if .Inertia]].AssertInertiaProp("item.editUrl", "").AssertInertiaProp("item.deleteUrl", "")[[end]]
+	// Eve, a guest (on a team, with no role on the org), sees none of them.
+	actAs(t, app, w.Eve).Get(list).AssertStatus(http.StatusForbidden)
+	app.Get(path).AssertStatus(http.StatusForbidden)
 	app.Get(path + "/edit").AssertStatus(http.StatusForbidden)
 	app.DeleteForm(path, nil).AssertStatus(http.StatusForbidden)
 	actAs(t, app, w.Carl).Get(path).AssertNotFound()
@@ -381,18 +392,17 @@ func Test[[.Plural]](t *testing.T) {
 }
 
 // Test[[.Model]]Routes calls each route of routes/[[.Table]].go: another org's owner
-// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Eve, on a
-// team with no role on the org, gets a 403 where she would change
-// something, and Dan, a member, gets through. It fails for a route it
-// doesn't call.
+// gets a 404 (at Acme's URL, and at Globex's with Acme's ids), Eve, a
+// guest (on a team, with no role on the org), gets a 403, and Dan, a
+// member, gets through. It fails for a route it doesn't call.
 func Test[[.Model]]Routes(t *testing.T) {
 	path := "/orgs/{org}/[[.Path]]/{id}"
 	form := [[.Helper]]Form()
 	routes := []orgRoute{
-		{name: "[[.Path]].index", method: "GET", path: "/orgs/{org}/[[.Path]]", allowed: eve, allow: 200},
+		{name: "[[.Path]].index", method: "GET", path: "/orgs/{org}/[[.Path]]", denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "[[.Path]].new", method: "GET", path: "/orgs/{org}/[[.Path]]/new", denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "[[.Path]].create", method: "POST", path: "/orgs/{org}/[[.Path]]", form: [[.Helper]]OtherForm(), denied: eve, deny: 403, allowed: dan, allow: 303},
-		{name: "[[.Path]].show", method: "GET", path: path, allowed: eve, allow: 200},
+		{name: "[[.Path]].show", method: "GET", path: path, denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "[[.Path]].edit", method: "GET", path: path + "/edit", denied: eve, deny: 403, allowed: dan, allow: 200},
 		{name: "[[.Path]].update", method: "PUT", path: path, form: form, denied: eve, deny: 403, allowed: dan, allow: 303},
 		{name: "[[.Path]].delete", method: "DELETE", path: path, denied: eve, deny: 403, allowed: dan, allow: 303},

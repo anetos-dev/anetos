@@ -6,6 +6,7 @@
 [[- if $o.Resource]]
   import ResourceCards from '../../components/ResourceCards.svelte'
 [[- end]]
+  import AskFirst from '../../components/AskFirst.svelte'
   import { [[if .HasBool]]Badge, [[end]]Card, Cluster, Detail, Details, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader, PostButton, Title } from '../../components/ui'
   import { useFormat, useT } from '../../i18n'
   import type { [[.Model]]Props } from '../../types/pages'
@@ -25,7 +26,7 @@
 <PageHeader {title}>
   <Cluster>
     {#if item.editUrl}<LinkButton href={item.editUrl} variant="secondary">{t('[[.Key]].edit')}</LinkButton>{/if}
-    {#if item.deleteUrl}<PostButton href={item.deleteUrl} method="delete" variant="danger">{t('[[.Key]].delete')}</PostButton>{/if}
+    {#if item.deleteUrl}<AskFirst><PostButton href={item.deleteUrl} method="delete" variant="danger">{t('[[.Key]].delete')}</PostButton></AskFirst>{/if}
   </Cluster>
 </PageHeader>
 <Card>

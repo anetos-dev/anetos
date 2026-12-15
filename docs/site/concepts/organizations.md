@@ -48,6 +48,15 @@ given in the org's scope (`org:3`) or in one of its resources' chain
 - **Teams**: groups of the org's members, given roles together. A
   member of a team has what the team has.
 
+A member with roles on some of the org's resources only, and none on
+the org, is a **guest**: someone invited to one project, or on a team
+given roles on a few. The generated pages (`make:orgs`, `make:crud
+--org`) show a guest those resources and nothing else of the org's (no
+open resource, shared data, members or teams), since v0.9; with
+package `orgs` alone, what a guest sees is the app's choice (rbac's
+`DeclareOpenResource` shows every member an open kind, guests
+included).
+
 A user's global roles stop at an org's edge: a site administrator has
 no access to customers' orgs. Site staff who must go in hold
 `orgs.EnterAny`, given globally; each entry is logged and emitted

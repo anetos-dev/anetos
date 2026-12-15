@@ -33,7 +33,10 @@
       if (reset) el.reset()
     } catch (err) {
       const msgs = errorMessages(err)
-      const fields = new Set(Array.from(el.elements, (f) => (f as HTMLInputElement).name))
+      // A message for no field (the key "") goes above them: an unnamed
+      // element, such as the submit button, is no field.
+      const names = Array.from(el.elements, (f) => (f as HTMLInputElement).name)
+      const fields = new Set(names.filter((n) => n))
       errors = msgs
       others = Object.entries(msgs)
         .filter(([name]) => !fields.has(name))

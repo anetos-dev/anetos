@@ -1,0 +1,22 @@
+<script setup lang="ts">
+// AskFirst asks the user before the button inside it (or, with
+// on="submit", the form) deletes something (anetos make:orgs): a click or
+// a submit they say no to stops here, before it reaches them.
+import { useT } from '../i18n'
+
+const { on = 'click' } = defineProps<{ on?: 'click' | 'submit' }>()
+const t = useT()
+
+function ask(e: Event, kind: 'click' | 'submit') {
+  if (kind === on && !window.confirm(t('orgs.confirm'))) {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+}
+</script>
+
+<template>
+  <span style="display: contents" @click.capture="ask($event, 'click')" @submit.capture="ask($event, 'submit')">
+    <slot />
+  </span>
+</template>

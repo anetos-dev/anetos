@@ -97,8 +97,11 @@ templ resourceInviteCard(scope rbac.Scope, roles []string, inviteURL string) {
 	}
 }
 
-// resourceTokenCard creates an API token limited to the resource, for
-// those with perm in scope, and shows a new one once.
+// resourceTokenCard creates an API token limited to the resource, with
+// the password, for those with perm in scope, and shows a new one once.
+// The token works only in the org's API routes, which the app adds (the
+// guide "Generate an org's data" says how); without them, take the card
+// out.
 templ resourceTokenCard(scope rbac.Scope, perm rbac.Permission, tokenURL string) {
 	if can(ctx, scope, perm) {
 		@ui.Card(i18n.T(ctx, "org_resources.token.title")) {
@@ -113,6 +116,7 @@ templ resourceTokenCard(scope rbac.Scope, perm rbac.Permission, tokenURL string)
 				@ui.Field("name", i18n.T(ctx, "org_resources.fields.token"), "") {
 					@ui.Input("name", "", "", nil)
 				}
+				@proofFields()
 				@ui.Actions() {
 					@ui.Button(ui.Secondary, nil) {
 						{ i18n.T(ctx, "org_resources.token.create") }

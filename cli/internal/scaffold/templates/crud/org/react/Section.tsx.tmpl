@@ -44,6 +44,7 @@
 [[- $o := .Org -]]
 [[- if $o.Inline -]]
 import { Form } from '@inertiajs/react'
+import AskFirst from './AskFirst'
 import { Actions, ActionsCell, [[if .HasBool]]Badge, [[end]]Button, Card, [[if .HasBool]]Checkbox, [[end]]Empty, Field, [[if .HasInput]]Input, [[end]]LinkButton, PostButton, SROnly, Table[[if .HasText]], Textarea[[end]] } from './ui'
 import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../i18n'
 import type { [[.Model]]Item, [[.Plural]]Section as Section } from '../types/api'
@@ -69,7 +70,7 @@ export default function [[.Plural]]Section({ section }: { section: Section | nul
 [[- if not .TitleF]]
               <th>#</th>
 [[- end]]
-[[- range .ListFields]]
+[[- range .RowFields]]
               <th>{t('[[$.Key]].fields.[[.Name]]')}</th>
 [[- end]]
               <th>
@@ -83,7 +84,7 @@ export default function [[.Plural]]Section({ section }: { section: Section | nul
 [[- if not .TitleF]]
                 <td>{row.id}</td>
 [[- end]]
-[[- range .ListFields]]
+[[- range .RowFields]]
 [[- if eq .Kind "bool"]]
                 <td>
                   <YesNo yes={row.[[.Name]]} />
@@ -103,9 +104,11 @@ export default function [[.Plural]]Section({ section }: { section: Section | nul
                     </LinkButton>
                   )}{' '}
                   {row.deleteUrl && (
-                    <PostButton href={row.deleteUrl} method="delete" variant="danger" small>
-                      {t('[[.Key]].delete')}
-                    </PostButton>
+                    <AskFirst>
+                      <PostButton href={row.deleteUrl} method="delete" variant="danger" small>
+                        {t('[[.Key]].delete')}
+                      </PostButton>
+                    </AskFirst>
                   )}
                 </ActionsCell>
               </tr>

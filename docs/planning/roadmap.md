@@ -840,7 +840,8 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 | AD3a | Admin: the orgs pages | Orgs, members, teams, invitations and pending changes in the admin, with support's actions; the user's orgs on their page (D547–D551) |
 | AD3b | Admin: org-owned records | An Org filter on org-owned records' lists, the org picked on their create form; `make:admin` and `make:orgs` wiring |
 | E9a | Docs | The two org guides with a section per stack, an Organizations section in each stack's guide, the concept page, `upgrade/v0.9.md`, the `anetos-orgs` skill and `AGENTS.md`, `orgs.yaml` and `org_resources.yaml` in bn, es, fr (D560–D562, D564) |
-| E9b | Exit check | Eight docs-only readers (one per stack and SPA, three databases, a production binary) and an audit; their fixes (D563) |
+| E9b | Exit check | Eight docs-only readers (one per stack and SPA, three databases, a production binary) and an audit; their fixes to the generated code (D563, D565–D569) |
+| E9c | Docs | The docs the readers and the audit found wrong or missing (D570) |
 | R9 | Release | v0.9.0 |
 
 The plan's G1–G3 and AD2 were renamed GEN1–GEN3 and AD3 (D495): G1
@@ -875,6 +876,7 @@ was the GCS driver and AD2 the admin dashboard.
 | AD3b | ✅ Built 2026-12-15 (design D559, review121): org-owned records in the admin (the Org column as the org's name, linked; an Org filter; creating in the org picked first; editing in the record's org, so selects list its records; an org's Records section); `make:admin` and `make:orgs` add `admin.Orgs(p)` in either order, and `make:orgs` after `make:admin` sets up the roles in `setupOrgs`, called first (org-owned admin resources failed in that order); checked in a browser. AD3 done |
 | E9 Design | ✅ Designed 2026-12-15 (design D560–D564; Samiul's choices: shared guides with a section per stack, an `anetos-orgs` skill, eight readers) |
 | E9a | ✅ Built 2026-12-15 (design D560–D562, review122): the two org guides with a section per stack and SPA; a last step "Add organizations" in each stack's guide; `upgrade/v0.9.md`; the `anetos-orgs` skill and `AGENTS.md`'s rows; `orgs.yaml` and `org_resources.yaml` in bn, es and fr (`anetos-dev/locales`), copied by `locale:add` |
+| E9b | ✅ Built 2026-12-15 (design D565–D569, review123): eight readers and the audit, every reader done on three databases and a production binary, isolation held; guests see only what they're given (open kinds and shared data take a view permission the `member` role holds, `access.ViewMembers`), deletes ask first, the token card takes the password, and the bugs they found (the SPAs' form errors, the steps' hidden errors, the guest's role select, an inline child's text, the SPAs' child lists, durations in texts, the verification link, `make:admin` after `make:orgs`) |
 
 ---
 
@@ -1100,3 +1102,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | AD3b built: org-owned records in the admin, the wiring (D559); AD3 done |
 | 2026-12-15 | E9 designed (D560–D564) and split in E9a (docs) and E9b (readers, audit) |
 | 2026-12-15 | E9a built: the org guides by stack, the anetos-orgs skill, the translations, the upgrade guide |
+| 2026-12-15 | E9b built: the readers, the audit, the generated code's fixes; E9c (their docs) next |

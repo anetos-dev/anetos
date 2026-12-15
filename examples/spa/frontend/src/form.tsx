@@ -33,7 +33,10 @@ export function Form({ submit, send, children }: FormProps) {
     } catch (err) {
       const msgs = errorMessages(err)
       // The messages no field shows: a link's "token", or the error's own.
-      const fields = new Set(Array.from(el.elements, (f) => (f as HTMLInputElement).name))
+      // A message for no field (the key "") goes above them: an unnamed
+      // element, such as the submit button, is no field.
+      const names = Array.from(el.elements, (f) => (f as HTMLInputElement).name)
+      const fields = new Set(names.filter((n) => n))
       setMessages(msgs)
       setOthers(Object.entries(msgs).filter(([name]) => !fields.has(name)).map(([, m]) => m))
     } finally {

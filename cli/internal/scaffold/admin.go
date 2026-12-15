@@ -54,6 +54,9 @@ type AdminResult struct {
 	// Orgs says the app has organizations (orgs.New, anetos make:orgs):
 	// setupAdmin adds the orgs pages (admin.Orgs).
 	Orgs bool
+	// AdminRole says orgs.go's rbac.New (make:orgs') now has the admin
+	// role too, which may do everything: make:admin after make:orgs.
+	AdminRole bool
 }
 
 // adminCall is what make:admin puts in setup in place of make:auth's call.
@@ -193,9 +196,14 @@ func MakeAdmin(root string) (AdminResult, error) {
 	}
 	layout := filepath.Join(root, filepath.FromSlash(LayoutFile(root)))
 	layoutBefore, layoutErr := os.ReadFile(layout)
+	orgsGo := filepath.Join(root, "orgs.go")
+	orgsBefore, orgsErr := os.ReadFile(orgsGo)
 	undo := func(err error) (AdminResult, error) {
 		if res.Banner {
 			_ = os.WriteFile(layout, layoutBefore, 0o644)
+		}
+		if res.AdminRole {
+			_ = os.WriteFile(orgsGo, orgsBefore, 0o644)
 		}
 		for _, c := range res.Created {
 			_ = os.Remove(filepath.Join(root, filepath.FromSlash(c)))
@@ -233,6 +241,15 @@ func MakeAdmin(root string) (AdminResult, error) {
 			}
 			res.Banner = true
 		}
+	}
+	// After make:orgs, whose orgs.go sets up the roles: the admin role
+	// goes there, as make:orgs writes it after make:admin.
+	if !res.RBAC && res.Orgs && orgsErr == nil && bytes.Count(orgsBefore, []byte(orgsRBACNew)) == 1 {
+		if err := os.WriteFile(orgsGo, bytes.Replace(orgsBefore, []byte(orgsRBACNew), []byte(orgsRBACNewAdmin), 1), 0o644); err != nil {
+			_ = os.WriteFile(orgsGo, orgsBefore, 0o644)
+			return undo(err)
+		}
+		res.AdminRole = true
 	}
 	main := filepath.Join(root, "main.go")
 	src, err := os.ReadFile(main)
@@ -286,6 +303,17 @@ func addBanner(src []byte) ([]byte, bool) {
 	s = s[:imp] + "import (\n\t\"anetos.dev/anetos/admin\"\n" + s[imp+len("import (\n"):]
 	return []byte(s), true
 }
+
+// orgsRBACNew is make:orgs' rbac.New in orgs.go without make:admin, and
+// orgsRBACNewAdmin the same with the admin role (templates/orgs/setup.go.tmpl).
+const (
+	orgsRBACNew      = "\treg, err := rbac.New(app, access.Permissions, access.Roles...)\n"
+	orgsRBACNewAdmin = `	// The admin role (anetos make:admin: every permission) and the app's
+	// roles (app/access).
+	roles := append([]rbac.Role{{Name: "admin", Title: "Administrator", Super: true}}, access.Roles...)
+	reg, err := rbac.New(app, access.Permissions, roles...)
+`
+)
 
 // noRBAC reports whether no Go file of the project calls rbac.New.
 func noRBAC(root string) (bool, error) {

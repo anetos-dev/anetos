@@ -50,6 +50,7 @@ const resource = {
 const destroy = () =>
   run(async () => {
     const to = back.value
+    if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
     await api.[[.Client]].delete({ org: org.value.slug[[$o.SPAOwnArgs]], id })
     await show(t('[[.Key]].deleted'), to)
   })

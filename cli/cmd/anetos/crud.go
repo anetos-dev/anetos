@@ -59,9 +59,11 @@ org), routed in routes/orgs.go's org group:
 	    members and teams, invites by email to the one row and creates
 	    API tokens limited to it. Owners and admins create rows, and the
 	    creator becomes the row's manager.
-	--org=open                  a resource every member sees.
-	--org=shared                data of the whole org: every member sees
-	    it; changing it takes <table>.manage, which the member role holds.
+	--org=open                  a resource every org role sees (a guest,
+	    with roles on some resources only, sees those it has a role on).
+	--org=shared                data of the whole org: every org role sees
+	    it (<table>.view); changing it takes <table>.manage. The member role
+	    holds both.
 	--parent=<Model>            a child of an org-owned row (a resource or
 	    another child), at any depth: a user sees the children of the
 	    resources they see; its permissions (<table>.view, .create, .edit,

@@ -1,4 +1,5 @@
 import { Form } from '@inertiajs/react'
+import ProofFields from './ProofFields'
 import { Actions, ActionsCell, Button, Card, Empty, Field, Input, Note, Select, Table } from './ui'
 import { useT } from '../i18n'
 import type { ResourcePeopleProps } from '../types/api'
@@ -7,6 +8,9 @@ import type { ResourcePeopleProps } from '../types/api'
 // the first resource kind (anetos make:crud --org): who has a role on it,
 // the invitation to it, and API tokens limited to it, each shown to those
 // whose roles allow it. Their text is in locales/en/org_resources.yaml.
+// A token, made with the password, works only in the org's API routes,
+// which the app adds (the guide "Generate an org's data" says how);
+// without them, take its card out.
 export default function ResourceCards({ people }: { people: ResourcePeopleProps }) {
   const t = useT()
   return (
@@ -85,12 +89,13 @@ export default function ResourceCards({ people }: { people: ResourcePeopleProps 
             </Note>
           )}
           <p>{t('org_resources.token.text')}</p>
-          <Form action={people.tokenUrl} method="post" resetOnSuccess>
+          <Form action={people.tokenUrl} method="post" resetOnSuccess resetOnError={['password', 'code']}>
             {({ errors, processing }) => (
               <>
                 <Field name="name" label={t('org_resources.fields.token')} error={errors.name}>
                   <Input />
                 </Field>
+                <ProofFields errors={errors} />
                 <Actions>
                   <Button variant="secondary" disabled={processing}>
                     {t('org_resources.token.create')}

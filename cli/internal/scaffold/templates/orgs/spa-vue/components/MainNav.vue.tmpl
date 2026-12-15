@@ -26,9 +26,10 @@ const home = computed(() => '/orgs/' + (org.value?.slug ?? ''))
 <template>
   <template v-if="org">
     <HeaderLink :href="home" :label="org.name" :current="route.path === home" />
-    <NavLink :to="home + '/members'" :label="t('orgs.nav.members')" />
-    <NavLink :to="home + '/teams'" :label="t('orgs.nav.teams')" />
-    <NavLink :to="home + '/settings'" :label="t('orgs.nav.settings')" />
+    <!-- A guest sees no members or teams, and the settings only those who may change one. -->
+    <NavLink v-if="org.can.view_members" :to="home + '/members'" :label="t('orgs.nav.members')" />
+    <NavLink v-if="org.can.view_members" :to="home + '/teams'" :label="t('orgs.nav.teams')" />
+    <NavLink v-if="org.can.rename || org.can.transfer || org.can.delete" :to="home + '/settings'" :label="t('orgs.nav.settings')" />
     <!-- Not marked current: every org page's path is under /orgs. -->
     <HeaderLink href="/orgs" :label="t('orgs.nav.switch')" :current="false" />
   </template>

@@ -21,10 +21,10 @@ const t = useT()
   </template>
   <template v-else>
     <NavLink route="orgs.home" :label="page.props.org.name" />
-    <!-- The org's pages: make:crud --org adds its kinds' lists before the members. -->
-    <NavLink route="members.index" :label="t('orgs.nav.members')" />
-    <NavLink route="teams.index" :label="t('orgs.nav.teams')" />
-    <NavLink route="orgs.settings" :label="t('orgs.nav.settings')" />
+    <!-- The org's pages: make:crud --org adds its kinds' lists before the members. A guest sees no members or teams, and the settings only those who may change one. -->
+    <NavLink v-if="page.props.org.viewMembers" route="members.index" :label="t('orgs.nav.members')" />
+    <NavLink v-if="page.props.org.viewMembers" route="teams.index" :label="t('orgs.nav.teams')" />
+    <NavLink v-if="page.props.org.settings" route="orgs.settings" :label="t('orgs.nav.settings')" />
     <!-- Not marked current: every org page's path is under /orgs. -->
     <HeaderLink :href="route('orgs.index')" :label="t('orgs.nav.switch')" :current="false" />
   </template>

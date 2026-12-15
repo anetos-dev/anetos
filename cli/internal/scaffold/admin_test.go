@@ -303,3 +303,25 @@ func TestAdminWithoutRoles(t *testing.T) {
 		t.Errorf("no admin.go: %v %q", err, out)
 	}
 }
+
+// TestAdminRoleInOrgs checks that the lines make:admin replaces in
+// make:orgs' orgs.go (orgsRBACNew) are the template's, and that its
+// replacement is what make:orgs writes after make:admin.
+func TestAdminRoleInOrgs(t *testing.T) {
+	data := map[string]any{"Module": "shop", "RBAC": true}
+	without, err := render("templates/orgs/setup.go.tmpl", "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data["AdminRole"] = true
+	with, err := render("templates/orgs/setup.go.tmpl", "", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(without), orgsRBACNew) != 1 {
+		t.Errorf("make:orgs' orgs.go has no %q", orgsRBACNew)
+	}
+	if got := strings.Replace(string(without), orgsRBACNew, orgsRBACNewAdmin, 1); got != string(with) {
+		t.Errorf("orgs.go with the admin role differs from make:orgs' after make:admin:\n%s", got)
+	}
+}

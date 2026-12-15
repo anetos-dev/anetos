@@ -7,6 +7,7 @@ import { computed } from 'vue'
 [[- if $o.Resource]]
 import ResourceCards from '../../components/ResourceCards.vue'
 [[- end]]
+import AskFirst from '../../components/AskFirst.vue'
 import { [[if .HasBool]]Badge, [[end]]Card, Cluster, Detail, Details, LinkButton, [[if .HasText]]Multiline, [[end]]PageHeader, PostButton } from '../../components/ui'
 import { useFormat, useT } from '../../i18n'
 import type { [[.Model]]Props } from '../../types/pages'
@@ -26,7 +27,7 @@ const title = computed(() => t('[[.Key]].one', { id: item.id }))
   <PageHeader :title="title">
     <Cluster>
       <LinkButton v-if="item.editUrl" :href="item.editUrl" variant="secondary">{{ t('[[.Key]].edit') }}</LinkButton>
-      <PostButton v-if="item.deleteUrl" :href="item.deleteUrl" method="delete" variant="danger">{{ t('[[.Key]].delete') }}</PostButton>
+      <AskFirst><PostButton v-if="item.deleteUrl" :href="item.deleteUrl" method="delete" variant="danger">{{ t('[[.Key]].delete') }}</PostButton></AskFirst>
     </Cluster>
   </PageHeader>
   <Card>

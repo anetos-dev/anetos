@@ -13,7 +13,7 @@ import (
 [[- $o := .Org]]
 [[if $o.Resource]]
 // [[.Model]] is [[.AWords]] of an org (anetos make:crud --org[[if $o.Open]]=open[[end]]): a resource,
-// on which roles are given (ScopeKind)[[if $o.Open]], that every member of the org sees[[end]]. Embedding
+// on which roles are given (ScopeKind)[[if $o.Open]], that every org role sees (a guest, those they have a role on)[[end]]. Embedding
 // orgs.Owned adds org_id, which package db fills on insert and filters
 // every statement by; orgs.go's ownedModels lists the model. `go tool
 // anetos gen` writes its typed columns ([[.Model]]Cols) to models_gen.go.
@@ -59,7 +59,7 @@ func (r [[.Model]]) Scope() rbac.Scope {
 }
 [[- else]]
 // [[.Model]] is [[.AWords]] of an org (anetos make:crud --org=shared): data
-// of the whole org, which every member sees. Embedding orgs.Owned adds
+// of the whole org, which every org role sees. Embedding orgs.Owned adds
 // org_id, which package db fills on insert and filters every statement
 // by; orgs.go's ownedModels lists the model. `go tool anetos gen` writes
 // its typed columns ([[.Model]]Cols) to models_gen.go.

@@ -107,7 +107,7 @@ var inertiaStacks = map[string]inertiaStack{
 			return fmt.Sprintf("import %s from '../../components/%s'", component, component)
 		},
 		pagePropsImport: regexp.MustCompile(`(?m)^()import type \{ PageProps \} from '\.\./\.\./types/pages'`),
-		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="members\.index" `),
+		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)\{org\?\.viewMembers && <NavLink route="members\.index" `),
 	},
 	"vue": {
 		name: "Vue", adapter: "@inertiajs/vue3", ext: ".vue", entry: "src/app.ts", ui: "src/components/ui/",
@@ -135,7 +135,7 @@ var inertiaStacks = map[string]inertiaStack{
 			return fmt.Sprintf("import %s from '../../components/%s.vue'", component, component)
 		},
 		pagePropsImport: regexp.MustCompile(`(?m)^()import type \{ \w+Props \} from '\.\./\.\./types/pages'`),
-		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="members\.index" `),
+		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink v-if="page\.props\.org\.viewMembers" route="members\.index" `),
 		orgPages:        []string{"components/InlineProof"},
 		navLinkImport:   regexp.MustCompile(`(?m)^import NavLink from '\./components/NavLink\.vue'\r?\n`),
 	},
@@ -166,7 +166,7 @@ var inertiaStacks = map[string]inertiaStack{
 			return fmt.Sprintf("import %s from '../../components/%s.svelte'", component, component)
 		},
 		pagePropsImport: regexp.MustCompile(`(?m)^([ \t]*)import type \{ \w+Props \} from '\.\./\.\./types/pages'`),
-		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)<NavLink route="members\.index" `),
+		orgNavMembers:   regexp.MustCompile(`(?m)^([ \t]*)\{#if page\.props\.org\.viewMembers\}<NavLink route="members\.index" `),
 		orgPages:        []string{"components/InlineProof"},
 		navLinkImport:   regexp.MustCompile(`(?m)^[ \t]*import NavLink from '\./components/NavLink\.svelte'\r?\n`),
 	},

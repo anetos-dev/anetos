@@ -7,6 +7,7 @@ import (
 	"anetos.dev/anetos/web"
 
 	"[[.Module]]/app/models"
+	"[[.Module]]/public"
 	"[[.Module]]/views/ui"
 )
 
@@ -16,12 +17,14 @@ import (
 
 // mainNav is the layout's nav: in an org, its name and pages, and a link
 // to the user's other orgs; elsewhere, the home page and, to a logged-in
-// user, their orgs.
+// user, their orgs. In an org it loads public/static/confirm.js, which
+// asks before a form marked askFirst deletes something.
 templ mainNav() {
 	if o, ok := orgs.Current(ctx); ok {
 		@ui.NavLink(web.MustURL(ctx, "orgs.home"), o.Name, web.RouteIs(ctx, "orgs.home"))
 		@orgNav()
 		@ui.NavLink(web.MustURL(ctx, "orgs.index"), i18n.T(ctx, "orgs.nav.switch"), false)
+		<script src={ public.Assets.URL("confirm.js") } defer></script>
 	} else {
 		@ui.NavLink(web.MustURL(ctx, "home"), i18n.T(ctx, "nav.home"), web.RouteIs(ctx, "home"))
 		if loggedIn(ctx) {
@@ -41,7 +44,18 @@ templ orgNav() {
 // orgLink links to an org's page, marked as the current page for the
 // routes of group (members.* for members.index's).
 templ orgLink(route, group, label string) {
-	@ui.NavLink(web.MustURL(ctx, route), label, web.RouteIs(ctx, route, group))
+	if orgPageAllowed(ctx, route) {
+		@ui.NavLink(web.MustURL(ctx, route), label, web.RouteIs(ctx, route, group))
+	}
+}
+
+// orgDataLink is orgLink to the org's shared data (make:crud
+// --org=shared), for those who may see it (perm, its view permission,
+// which the org roles hold): a guest gets no link.
+templ orgDataLink(perm, route, group, label string) {
+	if mayView(ctx, perm) {
+		@orgLink(route, group, label)
+	}
 }
 
 // OrgOverviewPage is an org's first page: its name, the user's place in
@@ -50,12 +64,25 @@ templ OrgOverviewPage(o orgs.Org) {
 	@Layout(o.Name) {
 		@ui.PageHeader(o.Name, overviewLead(ctx, o))
 		@ui.Card(i18n.T(ctx, "orgs.overview.pages")) {
-			<ul>
-				<li><a href={ web.URL(ctx, "members.index") }>{ i18n.T(ctx, "orgs.nav.members") }</a></li>
-				<li><a href={ web.URL(ctx, "teams.index") }>{ i18n.T(ctx, "orgs.nav.teams") }</a></li>
-				<li><a href={ web.URL(ctx, "orgs.settings") }>{ i18n.T(ctx, "orgs.nav.settings") }</a></li>
-			</ul>
+			if orgPageAllowed(ctx, "members.index") || orgPageAllowed(ctx, "orgs.settings") {
+				<ul>
+					@overviewLink("members.index", i18n.T(ctx, "orgs.nav.members"))
+					@overviewLink("teams.index", i18n.T(ctx, "orgs.nav.teams"))
+					@overviewLink("orgs.settings", i18n.T(ctx, "orgs.nav.settings"))
+				</ul>
+			}
+			@ui.PostButton(web.MustURL(ctx, "orgs.leave"), "POST", ui.Secondary, ui.Small) {
+				{ i18n.T(ctx, "orgs.members.leave") }
+			}
 		}
+	}
+}
+
+// overviewLink is an item of the overview's list of the org's pages, if
+// the user may open it.
+templ overviewLink(route, label string) {
+	if orgPageAllowed(ctx, route) {
+		<li><a href={ web.URL(ctx, route) }>{ label }</a></li>
 	}
 }
 
@@ -90,13 +117,13 @@ templ MembersPage(data MembersData) {
 						@ui.ActionsCell() {
 							if can(ctx, currentOrg(ctx).Scope(), orgs.ManageMembers) {
 								@ui.InlineForm(web.MustURL(ctx, "members.update", m.Member.UserID), "PUT", nil) {
-									@ui.Select("role", orgRoles(ctx), m.OrgRole, templ.Attributes{"aria-label": i18n.T(ctx, "orgs.members.role")})
+									@ui.Select("role", memberRoles(ctx, m.OrgRole), m.OrgRole, templ.Attributes{"aria-label": i18n.T(ctx, "orgs.members.role")})
 									@inlineProof()
 									@ui.Button(ui.Secondary, nil, ui.Small) {
 										{ i18n.T(ctx, "orgs.members.save") }
 									}
 								}
-								@ui.InlineForm(web.MustURL(ctx, "members.remove", m.Member.UserID), "DELETE", nil) {
+								@ui.InlineForm(web.MustURL(ctx, "members.remove", m.Member.UserID), "DELETE", askFirst(ctx)) {
 									if m.OrgRole == orgs.OwnerRole {
 										@inlineProof()
 									}
@@ -113,9 +140,6 @@ templ MembersPage(data MembersData) {
 		@ui.FieldError("role")
 		@ui.FieldError("password")
 		@ui.FieldError("code")
-		@ui.PostButton(web.MustURL(ctx, "orgs.leave"), "POST", ui.Secondary, ui.Small) {
-			{ i18n.T(ctx, "orgs.members.leave") }
-		}
 		if can(ctx, currentOrg(ctx).Scope(), orgs.InviteMembers) {
 			@ui.Card(i18n.T(ctx, "orgs.members.invite")) {
 				@ui.Form(web.MustURL(ctx, "invitations.create"), "POST", nil) {
@@ -146,8 +170,10 @@ templ MembersPage(data MembersData) {
 										@ui.PostButton(web.MustURL(ctx, "invitations.resend", inv.ID), "POST", ui.Secondary, ui.Small) {
 											{ i18n.T(ctx, "orgs.members.resend") }
 										}
-										@ui.PostButton(web.MustURL(ctx, "invitations.revoke", inv.ID), "DELETE", ui.Danger, ui.Small) {
-											{ i18n.T(ctx, "orgs.members.revoke") }
+										@ui.InlineForm(web.MustURL(ctx, "invitations.revoke", inv.ID), "DELETE", askFirst(ctx)) {
+											@ui.Button(ui.Danger, nil, ui.Small) {
+												{ i18n.T(ctx, "orgs.members.revoke") }
+											}
 										}
 									}
 								</tr>
@@ -197,8 +223,10 @@ templ TeamPage(team orgs.Team, onTeam []string, members []orgs.Member, users map
 	@Layout(team.Name) {
 		@ui.PageHeader(team.Name, i18n.T(ctx, "teams.lead")) {
 			if can(ctx, currentOrg(ctx).Scope(), orgs.ManageTeams) {
-				@ui.PostButton(web.MustURL(ctx, "teams.delete", team.ID), "DELETE", ui.Danger) {
-					{ i18n.T(ctx, "teams.delete") }
+				@ui.InlineForm(web.MustURL(ctx, "teams.delete", team.ID), "DELETE", askFirst(ctx)) {
+					@ui.Button(ui.Danger, nil) {
+						{ i18n.T(ctx, "teams.delete") }
+					}
 				}
 			}
 		}
@@ -212,8 +240,10 @@ templ TeamPage(team orgs.Team, onTeam []string, members []orgs.Member, users map
 							<td>{ userName(users, id) }</td>
 							@ui.ActionsCell() {
 								if can(ctx, currentOrg(ctx).Scope(), orgs.ManageTeams) {
-									@ui.PostButton(web.MustURL(ctx, "teams.members.remove", team.ID, id), "DELETE", ui.Danger, ui.Small) {
-										{ i18n.T(ctx, "teams.remove") }
+									@ui.InlineForm(web.MustURL(ctx, "teams.members.remove", team.ID, id), "DELETE", askFirst(ctx)) {
+										@ui.Button(ui.Danger, nil, ui.Small) {
+											{ i18n.T(ctx, "teams.remove") }
+										}
 									}
 								}
 							}

@@ -10,6 +10,7 @@ import { api } from '../../api'
 import { ActionsCell, [[if .HasBool]]Badge, [[end]]Button, Empty, Flash, LinkButton, PageHeader, Pagination, SROnly, Table } from '../../components/ui'
 import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
 import { useNotice } from '../../notice'
+import NotFound from '../NotFound.vue'
 import { useAction, useData, useOrg } from '../../orgs'
 import { useTitle } from '../../title'
 
@@ -26,7 +27,7 @@ const params = route.params
 [[- end]]
 const number = computed(() => Number(route.query.page) || 1)
 const list = [[$o.SPAListURL]]
-const { data: page, failure, reload } = useData(
+const { data: page, failure, notFound, reload } = useData(
   () => api.[[.Client]].index({ org: org.value.slug[[$o.SPAListArgs]], page: number.value }),
   () => String(number.value),
 )
@@ -36,6 +37,7 @@ const at = (n: number) => (page.value && n >= 1 && n <= page.value.last_page ? '
 
 const destroy = (id: number) =>
   run(async () => {
+    if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
     await api.[[.Client]].delete({ org: org.value.slug[[$o.SPAOwnArgs]], id })
     reload()
     void show(t('[[.Key]].deleted'))
@@ -43,7 +45,8 @@ const destroy = (id: number) =>
 </script>
 
 <template>
-  <Flash v-if="failure" tone="error">{{ failure }}</Flash>
+  <NotFound v-if="notFound" />
+  <Flash v-else-if="failure" tone="error">{{ failure }}</Flash>
   <template v-else-if="page">
     <PageHeader :title="t('[[.Key]].title')"[[if not $o.Child]] :lead="org.name"[[end]]>
       <LinkButton v-if="page.can.create" :href="list + '/new'">{{ t('[[.Key]].new') }}</LinkButton>

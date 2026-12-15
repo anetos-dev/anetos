@@ -31,7 +31,7 @@ export default function MainNav() {
   return (
     <>
       <HeaderLink href={home} label={org.name} current={path === home} />
-      <OrgNav home={home} />
+      <OrgNav home={home} members={org.can.view_members} settings={org.can.rename || org.can.transfer || org.can.delete} />
       {/* Not marked current: every org page's path is under /orgs. */}
       <HeaderLink href="/orgs" label={t('orgs.nav.switch')} current={false} />
     </>
@@ -39,14 +39,16 @@ export default function MainNav() {
 }
 
 // OrgNav links to the org's pages (home is the org's path): make:crud
-// --org adds its kinds' lists before the members.
-function OrgNav({ home }: { home: string }) {
+// --org adds its kinds' lists before the members. A guest sees no
+// members or teams (members), and the settings only those who may
+// change one (settings).
+function OrgNav({ home, members, settings }: { home: string; members: boolean; settings: boolean }) {
   const t = useT()
   return (
     <>
-      <NavLink to={home + '/members'} label={t('orgs.nav.members')} />
-      <NavLink to={home + '/teams'} label={t('orgs.nav.teams')} />
-      <NavLink to={home + '/settings'} label={t('orgs.nav.settings')} />
+      {members && <NavLink to={home + '/members'} label={t('orgs.nav.members')} />}
+      {members && <NavLink to={home + '/teams'} label={t('orgs.nav.teams')} />}
+      {settings && <NavLink to={home + '/settings'} label={t('orgs.nav.settings')} />}
     </>
   )
 }

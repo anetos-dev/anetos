@@ -1,0 +1,20 @@
+import type { ReactNode, SyntheticEvent } from 'react'
+import { useT } from '../i18n'
+
+// AskFirst asks the user before the button inside it (or, with
+// on="submit", the form) deletes something (anetos make:orgs): a click or
+// a submit they say no to stops here, before it reaches them.
+export default function AskFirst({ on = 'click', children }: { on?: 'click' | 'submit'; children: ReactNode }) {
+  const t = useT()
+  const ask = (e: SyntheticEvent) => {
+    if (!window.confirm(t('orgs.confirm'))) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+  return (
+    <span style={{ display: 'contents' }} onClickCapture={on === 'click' ? ask : undefined} onSubmitCapture={on === 'submit' ? ask : undefined}>
+      {children}
+    </span>
+  )
+}

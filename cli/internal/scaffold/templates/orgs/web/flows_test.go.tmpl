@@ -202,11 +202,15 @@ func TestOrgInvitationIntoATeam(t *testing.T) {
 	actAs(t, app, w.Dan).PostForm("/invitations/"+orgID(invs[0].Invitation.ID)+"/accept", nil).AssertRedirect("/orgs").
 		AssertSessionHas("error", "This invitation has expired, or was used or revoked.")
 	actAs(t, app, w.Carl).PostForm("/invitations/"+orgID(invs[0].Invitation.ID)+"/accept", nil).AssertRedirect("/orgs/acme/overview")
+	// Carl is on the team, a guest (no role on the org): Ada sees him
+	// there, he sees no team page.
+	team := "/orgs/acme/teams/" + orgID(w.Design.ID)
 [[- if .Inertia]]
-	orgSees(t, app.Get("/orgs/acme/teams/"+orgID(w.Design.ID)), true, `"name":"Carl","userId":"`+w.Carl.AuthID()+`"`)
+	orgSees(t, actAs(t, app, w.Ada).Get(team), true, `"name":"Carl","userId":"`+w.Carl.AuthID()+`"`)
 [[- else]]
-	app.Get("/orgs/acme/teams/" + orgID(w.Design.ID)).AssertSee("Carl")
+	actAs(t, app, w.Ada).Get(team).AssertOK().AssertSee("Carl")
 [[- end]]
+	actAs(t, app, w.Carl).Get(team).AssertStatus(http.StatusForbidden)
 }
 
 // TestOrgOwners checks that making or unmaking an owner takes the
@@ -429,6 +433,19 @@ func TestOrgDeletionApprovedAndPurged(t *testing.T) {
 	}
 	actAs(t, app, w.Ada).PostForm("/deleted-orgs/"+orgID(w.Acme.ID)+"/restore", nil).AssertNotFound()
 	app.PostForm("/orgs", url.Values{"slug": {"acme"}, "name": {"Acme again"}}).AssertRedirect("/orgs/acme/overview")
+}
+
+// TestOrgApprovalByANewOwner checks that an owner of less than
+// ORGS_CHANGE_TTL can't approve a change yet, and that the form says why.
+func TestOrgApprovalByANewOwner(t *testing.T) {
+	app, w := newOrgsWorld(t)
+	withCoOwner(t, app, w)
+	actAs(t, app, w.Ada).PutForm("/orgs/acme/members/"+w.Dan.AuthID(), withFields(orgProof, "role", "org-owner")).AssertRedirect("/orgs/acme/members")
+	app.PostForm("/orgs/acme/delete", withFields(orgProof, "slug", "acme")).AssertRedirect("/orgs/acme/settings")
+	actAs(t, app, w.Dan).PostForm("/orgs/acme/change/approve", orgProof).AssertValidationErrors("password")
+	if s := changeState(t, app, w.Acme, w.Ada); s != orgs.AwaitingApproval {
+		t.Errorf("after the new owner's approval: %q", s)
+	}
 }
 
 // TestOrgDeletionCanceled cancels a deletion waiting for approval.

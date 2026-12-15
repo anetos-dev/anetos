@@ -9,7 +9,7 @@ import (
 [[if .HasDate]]
 	"anetos.dev/anetos"
 [[- end]]
-[[- if or $o.Resource $o.Shared]]
+[[- if $o.Resource]]
 	"anetos.dev/anetos/auth"
 [[- end]]
 	"anetos.dev/anetos/auth/rbac"
@@ -27,7 +27,8 @@ import (
 // list, [[.A]] [[.Words]], creating, replacing and deleting one, who has a role on it,
 // giving and taking its roles, inviting to it and creating API tokens
 // limited to it. Package orgs filters every query: a user finds only the
-// org's [[.PluralW]][[if not $o.Open]] they may view; any other is a 404[[else]], every one of them (an open resource); changing one takes a role on it[[end]]. Yours to
+// org's [[.PluralW]] they may view[[if $o.Open]] (an open resource: every org role views them, a guest
+// those they have a role on)[[end]]; any other is a 404. Yours to
 // change; routes/[[.Table]].go routes them, from routes/orgs.go's org group.
 type [[.Plural]] struct {
 	Auth *auth.Auth[*models.User]
@@ -43,9 +44,10 @@ type [[.Plural]] struct {
 type [[.Plural]] struct{}
 [[- else]]
 // [[.Plural]] serves an org's [[.PluralW]] in the API (anetos make:crud --org=shared):
-// data of the whole org, which every member sees; creating, replacing and
-// deleting one takes access.[[$o.PManage]]. Package orgs filters every query by
-// the org. Yours to change; routes/[[.Table]].go routes them.
+// data of the whole org, which every org role sees (access.[[$o.PView]]; a guest doesn't);
+// creating, replacing and deleting one takes access.[[$o.PManage]]. Package orgs
+// filters every query by the org. Yours to change; routes/[[.Table]].go routes
+// them.
 type [[.Plural]] struct{}
 [[- end]]
 
@@ -215,9 +217,9 @@ func (in [[.Model]]Input) fill(row *models.[[.Model]]) {
 }
 [[- if $o.Resource]]
 
-// [[.Helper]]For returns the org's [[.Words]] with the id[[if not $o.Open]], if the user may view it,[[end]] and checks that
-// they may do perm on it: found first (another org's[[if not $o.Open]], or one they can't
-// see,[[end]] is a 404), then checked (403).
+// [[.Helper]]For returns the org's [[.Words]] with the id, if the user may view it, and checks that
+// they may do perm on it: found first (another org's, or one they can't
+// see, is a 404), then checked (403).
 func [[.Helper]]For(c *web.Ctx, id int64, perm rbac.Permission) (models.[[.Model]], error) {
 	row, err := db.Find[models.[[.Model]]](c, id)
 	if err != nil {
@@ -226,15 +228,9 @@ func [[.Helper]]For(c *web.Ctx, id int64, perm rbac.Permission) (models.[[.Model
 	return row, rbac.AuthorizeIn(c, row.Scope(), perm)
 }
 
-// Index lists the [[.PluralW]] the user [[if $o.Open]]sees (every one: an open resource)[[else]]may view[[end]], a page at a
-// time: the query names no org and no grant, package orgs adds both.[[if $o.Open]] An
-// API token needs the ability access.[[$o.PRead]] (or "*").[[end]]
+// Index lists the [[.PluralW]] the user may view[[if $o.Open]] (every one, for an org role: an open resource)[[end]], a page at a
+// time: the query names no org and no grant, package orgs adds both.
 func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) ([[.Model]]Page, error) {
-[[- if $o.Open]]
-	if !auth.TokenCan(c, access.[[$o.PRead]]) {
-		return [[.Model]]Page{}, auth.ErrForbidden
-	}
-[[- end]]
 	org, err := currentOrg(c)
 	if err != nil {
 		return [[.Model]]Page{}, err
@@ -274,18 +270,13 @@ func ([[.Plural]]) Create(c *web.Ctx, in [[.Model]]Input) ([[.Model]]Response, e
 	return [[.Helper]]Response(c, row), nil
 }
 
-// Show answers [[.AWords]]; [[if $o.Open]]another org's[[else]]one of another org, or that the user may not
-// view,[[end]] is a 404.
+// Show answers [[.AWords]]; one of another org, or that the user may not
+// view, is a 404.
 func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) ([[.Model]]Response, error) {
 	row, err := db.Find[models.[[.Model]]](c, in.ID)
 	if err != nil {
 		return [[.Model]]Response{}, err
 	}
-[[- if $o.Open]]
-	if !auth.TokenCan(c, access.[[$o.PRead]]) {
-		return [[.Model]]Response{}, auth.ErrForbidden
-	}
-[[- end]]
 	return [[.Helper]]Response(c, row), nil
 }
 
@@ -571,24 +562,32 @@ func canManage[[.Plural]](ctx context.Context) bool {
 	return ok && rbac.CanIn(ctx, org.Scope(), access.[[$o.PManage]])
 }
 
-// Index lists the org's [[.PluralW]], a page at a time. An API token needs
-// the ability access.[[$o.PRead]] (or "*").
+// view[[.Plural]] checks that the user may see the org's [[.PluralW]]: every org
+// role may (access.[[$o.PView]]), a guest may not.
+func view[[.Plural]](c *web.Ctx) error {
+	org, err := currentOrg(c)
+	if err != nil {
+		return err
+	}
+	return rbac.AuthorizeIn(c, org.Scope(), access.[[$o.PView]])
+}
+
+// Index lists the org's [[.PluralW]], a page at a time.
 func ([[.Plural]]) Index(c *web.Ctx, in [[.Model]]List) ([[.Model]]Page, error) {
-	if !auth.TokenCan(c, access.[[$o.PRead]]) {
-		return [[.Model]]Page{}, auth.ErrForbidden
+	if err := view[[.Plural]](c); err != nil {
+		return [[.Model]]Page{}, err
 	}
 	return list[[.Plural]](c, db.Query[models.[[.Model]]](c), in, canManage[[.Plural]](c))
 }
 
-// Show answers [[.AWords]]; another org's is a 404. An API token needs the
-// ability access.[[$o.PRead]] (or "*").
+// Show answers [[.AWords]]; another org's is a 404.
 func ([[.Plural]]) Show(c *web.Ctx, in [[.Model]]ID) ([[.Model]]Response, error) {
+	if err := view[[.Plural]](c); err != nil {
+		return [[.Model]]Response{}, err
+	}
 	row, err := db.Find[models.[[.Model]]](c, in.ID)
 	if err != nil {
 		return [[.Model]]Response{}, err
-	}
-	if !auth.TokenCan(c, access.[[$o.PRead]]) {
-		return [[.Model]]Response{}, auth.ErrForbidden
 	}
 	return [[.Helper]]Response(c, row), nil
 }

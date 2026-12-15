@@ -1,4 +1,5 @@
 import { Form, Head, Link } from '@inertiajs/react'
+import AskFirst from '../../components/AskFirst'
 import { Actions, ActionsCell, Button, Card, Empty, Field, Input, PageHeader, PostButton, Select, Table } from '../../components/ui'
 import { useT } from '../../i18n'
 import type { PageProps } from '../../types/pages'
@@ -13,9 +14,11 @@ export default function Team({ team, members, candidates, canManage }: PageProps
       <Head title={team.name} />
       <PageHeader title={team.name} lead={t('teams.lead')}>
         {canManage && (
-          <PostButton href={route('teams.delete', { id: team.id })} method="delete" variant="danger">
-            {t('teams.delete')}
-          </PostButton>
+          <AskFirst>
+            <PostButton href={route('teams.delete', { id: team.id })} method="delete" variant="danger">
+              {t('teams.delete')}
+            </PostButton>
+          </AskFirst>
         )}
       </PageHeader>
       {members.length === 0 ? (
@@ -28,9 +31,11 @@ export default function Team({ team, members, candidates, canManage }: PageProps
                 <td>{m.name}</td>
                 <ActionsCell>
                   {canManage && (
-                    <PostButton href={route('teams.members.remove', { id: team.id, user: m.userId })} method="delete" variant="danger" small>
-                      {t('teams.remove')}
-                    </PostButton>
+                    <AskFirst>
+                      <PostButton href={route('teams.members.remove', { id: team.id, user: m.userId })} method="delete" variant="danger" small>
+                        {t('teams.remove')}
+                      </PostButton>
+                    </AskFirst>
                   )}
                 </ActionsCell>
               </tr>

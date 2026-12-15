@@ -10,19 +10,26 @@ import (
 	"anetos.dev/anetos/orgs"
 )
 
+// ViewMembers lets a member see the org's members and teams. The Member
+// role holds it, and owners and admins hold every permission; a guest (a
+// member with a role on some of the org's resources only) doesn't.
+const ViewMembers rbac.Permission = "members.view"
+
 // Permissions are the app's, for rbac.New.
 var Permissions = []rbac.Permission{
-	orgs.InviteMembers,
+	orgs.InviteMembers, ViewMembers,
 }
 
 // Member is the org role of its members who are neither owners nor
-// admins: it holds what every member may do in the org.
+// admins: it holds what every member may do in the org. A guest, invited
+// to some of its resources only, has no org role: they see those, and
+// nothing else of the org's.
 const Member = "member"
 
 // Roles are the app's roles. In says where each may be given: on an org
 // (orgs.Kind), or on a resource of a kind.
 var Roles = []rbac.Role{
-	{Name: Member, Title: "Member", Permissions: []rbac.Permission{}, In: []string{orgs.Kind}},
+	{Name: Member, Title: "Member", Permissions: []rbac.Permission{ViewMembers}, In: []string{orgs.Kind}},
 }
 
 // OrgRoles are the roles the members page gives on the org, from most to

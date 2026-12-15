@@ -11,8 +11,9 @@ import (
 	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/validate"
 	"anetos.dev/anetos/web"
-[[- if not .Inertia]]
 
+	"[[.Module]]/app/access"
+[[- if not .Inertia]]
 	"[[.Module]]/views"
 [[- end]]
 )
@@ -27,6 +28,9 @@ func (Teams) Index(c *web.Ctx) error {
 	org, err := currentOrg(c)
 	if err != nil {
 		return err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.ViewMembers); err != nil {
+		return err // a guest
 	}
 	teams, err := orgs.Teams(c, org)
 	if err != nil {
@@ -92,6 +96,9 @@ func (Teams) Show(c *web.Ctx, in TeamID) (web.Responder, error) {
 	org, err := currentOrg(c)
 	if err != nil {
 		return nil, err
+	}
+	if err := rbac.AuthorizeIn(c, org.Scope(), access.ViewMembers); err != nil {
+		return nil, err // a guest
 	}
 	team, err := orgs.FindTeam(c, org, in.ID) // another org's team: not found
 	if err != nil {

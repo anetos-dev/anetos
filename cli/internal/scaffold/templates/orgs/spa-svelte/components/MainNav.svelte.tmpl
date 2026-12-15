@@ -18,9 +18,10 @@
 
 {#if org}
   <HeaderLink href={home} label={org.name} current={page.url.pathname === home} />
-  <NavLink to={home + '/members'} label={t('orgs.nav.members')} />
-  <NavLink to={home + '/teams'} label={t('orgs.nav.teams')} />
-  <NavLink to={home + '/settings'} label={t('orgs.nav.settings')} />
+  <!-- A guest sees no members or teams, and the settings only those who may change one. -->
+  {#if org.can.view_members}<NavLink to={home + '/members'} label={t('orgs.nav.members')} />{/if}
+  {#if org.can.view_members}<NavLink to={home + '/teams'} label={t('orgs.nav.teams')} />{/if}
+  {#if org.can.rename || org.can.transfer || org.can.delete}<NavLink to={home + '/settings'} label={t('orgs.nav.settings')} />{/if}
   <!-- Not marked current: every org page's path is under /orgs. -->
   <HeaderLink href="/orgs" label={t('orgs.nav.switch')} current={false} />
 {:else}

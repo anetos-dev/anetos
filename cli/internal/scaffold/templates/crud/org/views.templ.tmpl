@@ -2,7 +2,7 @@
 [[- if not .TitleF]]
 						<th>#</th>
 [[- end]]
-[[- range .ListFields]]
+[[- range .RowFields]]
 						<th>{ i18n.T(ctx, "[[$.Key]].fields.[[.Name]]") }</th>
 [[- end]]
 						<th>
@@ -15,7 +15,7 @@
 [[- else if not .TitleF]]
 							<td><a href={ web.URL(ctx, "[[.Path]].show", [[.Org.OwnPre]]row.ID) }>{ strconv.FormatInt(row.ID, 10) }</a></td>
 [[- end]]
-[[- range .ListFields]]
+[[- range .RowFields]]
 [[- if and $.TitleF (eq .Name $.TitleF.Name)]]
 [[- if $.Org.Inline]]
 							<td>{ row.[[.Go]] }</td>
@@ -113,7 +113,7 @@ import (
 // in locales/en/[[.Key]].yaml; the people, invitation and token cards are
 // org_resources.templ's.
 
-// [[.Plural]]Page lists a page of the [[.PluralW]] the user [[if $o.Open]]sees[[else]]may view[[end]].
+// [[.Plural]]Page lists a page of the [[.PluralW]] the user may view.
 templ [[.Plural]]Page(page db.Page[models.[[.Model]]]) {
 	@Layout(i18n.T(ctx, "[[.Key]].title")) {
 		@ui.PageHeader(i18n.T(ctx, "[[.Key]].title"), currentOrg(ctx).Name) {
@@ -171,8 +171,10 @@ templ [[.Model]]Page(row models.[[.Model]], people ResourcePeople) {
 					}
 				}
 				if can(ctx, row.Scope(), access.[[$o.PDelete]]) {
-					@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", ui.Danger) {
-						{ i18n.T(ctx, "[[.Key]].delete") }
+					@ui.InlineForm(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", askFirst(ctx)) {
+						@ui.Button(ui.Danger, nil) {
+							{ i18n.T(ctx, "[[.Key]].delete") }
+						}
 					}
 				}
 			}
@@ -239,8 +241,10 @@ templ [[.Helper]]Card(parent models.[[$o.Parent.Model]], rows []models.[[.Model]
 									}
 								}
 								if can(ctx, row.Scope(), access.[[$o.PDelete]]) {
-									@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", ui.Danger, ui.Small) {
-										{ i18n.T(ctx, "[[.Key]].delete") }
+									@ui.InlineForm(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", askFirst(ctx)) {
+										@ui.Button(ui.Danger, nil, ui.Small) {
+											{ i18n.T(ctx, "[[.Key]].delete") }
+										}
 									}
 								}
 							}
@@ -356,8 +360,10 @@ templ [[.Model]]Page(p [[$o.Parents]], row models.[[.Model]]) {
 					}
 				}
 				if can(ctx, row.Scope(), access.[[$o.PDelete]]) {
-					@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", [[$o.OwnPre]]row.ID), "DELETE", ui.Danger) {
-						{ i18n.T(ctx, "[[.Key]].delete") }
+					@ui.InlineForm(web.MustURL(ctx, "[[.Path]].delete", [[$o.OwnPre]]row.ID), "DELETE", askFirst(ctx)) {
+						@ui.Button(ui.Danger, nil) {
+							{ i18n.T(ctx, "[[.Key]].delete") }
+						}
 					}
 				}
 			}
@@ -483,8 +489,10 @@ templ [[.Model]]Page(row models.[[.Model]]) {
 					@ui.LinkButton(web.MustURL(ctx, "[[.Path]].edit", row.ID), ui.Secondary) {
 						{ i18n.T(ctx, "[[.Key]].edit") }
 					}
-					@ui.PostButton(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", ui.Danger) {
-						{ i18n.T(ctx, "[[.Key]].delete") }
+					@ui.InlineForm(web.MustURL(ctx, "[[.Path]].delete", row.ID), "DELETE", askFirst(ctx)) {
+						@ui.Button(ui.Danger, nil) {
+							{ i18n.T(ctx, "[[.Key]].delete") }
+						}
 					}
 				}
 			}

@@ -546,7 +546,7 @@ func (h Accounts) VerifyEmail(c *web.Ctx, in TokenQuery) (web.Responder, error) 
 		}
 	}
 	c.Session().Flash("status", i18n.T(c, "auth.status.verified"))
-	return web.RedirectRoute("dashboard"), nil
+	return web.Redirect(web.LocalePath(c, h.Auth.Config().HomeURL)), nil // AUTH_HOME_URL
 }
 
 // ResendVerification emails the verification link again.

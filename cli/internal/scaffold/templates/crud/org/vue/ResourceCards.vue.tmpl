@@ -3,7 +3,11 @@
 // the first resource kind (anetos make:crud --org): who has a role on it,
 // the invitation to it, and API tokens limited to it, each shown to those
 // whose roles allow it. Their text is in locales/en/org_resources.yaml.
+// A token, made with the password, works only in the org's API routes,
+// which the app adds (the guide "Generate an org's data" says how);
+// without them, take its card out.
 import { Form } from '@inertiajs/vue3'
+import ProofFields from './ProofFields.vue'
 import { Actions, ActionsCell, Button, Card, Empty, Field, Input, Note, Select, Table } from './ui'
 import { useT } from '../i18n'
 import type { ResourcePeopleProps } from '../types/api'
@@ -59,10 +63,11 @@ const t = useT()
       {{ t('org_resources.token.shown_once') }} <code>{{ people.token }}</code>
     </Note>
     <p>{{ t('org_resources.token.text') }}</p>
-    <Form v-slot="{ errors, processing }" :action="people.tokenUrl" method="post" reset-on-success>
+    <Form v-slot="{ errors, processing }" :action="people.tokenUrl" method="post" reset-on-success :reset-on-error="['password', 'code']">
       <Field name="name" :label="t('org_resources.fields.token')" :error="errors.name">
         <Input />
       </Field>
+      <ProofFields :errors="errors" />
       <Actions>
         <Button variant="secondary" :disabled="processing">{{ t('org_resources.token.create') }}</Button>
       </Actions>

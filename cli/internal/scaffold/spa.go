@@ -764,7 +764,7 @@ var reactOrgs = &spaOrgs{
 	homeNav:       regexp.MustCompile(`(?m)^([ \t]*)<NavLink to="/" label=\{t\('nav\.home'\)\} />\n`),
 	mainNav:       "<MainNav />",
 	mainNavImport: "import MainNav from './components/MainNav'",
-	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink to=\{home \+ '/members'\} label=\{t\('orgs\.nav\.members'\)\} />[ \t]*\r?\n`),
+	navAt:         regexp.MustCompile(`(?m)^([ \t]*)\{members && <NavLink to=\{home \+ '/members'\} label=\{t\('orgs\.nav\.members'\)\} />\}[ \t]*\r?\n`),
 	navLink: func(path, key string) string {
 		return "<NavLink to={home + '/" + path + "'} label={t('" + key + "')} />"
 	},
@@ -857,7 +857,7 @@ var vueOrgs = &spaOrgs{
 	mainNav:       "<MainNav />",
 	mainNavImport: "import MainNav from './components/MainNav.vue'",
 	navImport:     regexp.MustCompile(`(?m)^import NavLink from '\./components/NavLink\.vue'\r?\n`),
-	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink :to="home \+ '/members'" :label="t\('orgs\.nav\.members'\)" />[ \t]*\r?\n`),
+	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink v-if="org\.can\.view_members" :to="home \+ '/members'" :label="t\('orgs\.nav\.members'\)" />[ \t]*\r?\n`),
 	navLink: func(path, key string) string {
 		return "<NavLink :to=\"home + '/" + path + "'\" :label=\"t('" + key + "')\" />"
 	},
@@ -941,7 +941,7 @@ var svelteOrgs = &spaOrgs{
 	mainNav:       "<MainNav />",
 	mainNavImport: "import MainNav from '#lib/components/MainNav.svelte'",
 	navImport:     regexp.MustCompile(`(?m)^[ \t]*import NavLink from '#lib/components/NavLink\.svelte'\r?\n`),
-	navAt:         regexp.MustCompile(`(?m)^([ \t]*)<NavLink to=\{home \+ '/members'\} label=\{t\('orgs\.nav\.members'\)\} />[ \t]*\r?\n`),
+	navAt:         regexp.MustCompile(`(?m)^([ \t]*)\{#if org\.can\.view_members\}<NavLink to=\{home \+ '/members'\} label=\{t\('orgs\.nav\.members'\)\} />\{/if\}[ \t]*\r?\n`),
 	navLink: func(path, key string) string {
 		return "<NavLink to={home + '/" + path + "'} label={t('" + key + "')} />"
 	},

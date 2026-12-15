@@ -15,10 +15,14 @@ orgs:
     members: "Members"
     teams: "Teams"
     settings: "Settings"
+  # The question before deleting or removing something: a record, a team,
+  # a member.
+  confirm: "Are you sure? This can't be undone."
   overview:
     lead: "Its members, teams and settings."
     personal: "Your personal organization."
-    pages: "Pages"
+    guest: "You're a guest: you see what you're given a role on."
+    pages: "This organization"
   fields:
     name: "Name"
     slug: "URL name"
@@ -88,10 +92,10 @@ orgs:
     slug_stays: "Its URL name, {slug}, never changes."
     save: "Save"
     transfer: "Transfer the organization"
-    transfer_text: "Hand the organization over to another user. Another owner approves (if there is one), they accept, you confirm, and it happens a day later: they are then its only owner, and its members, teams and invitations are gone. Its data stays."
+    transfer_text: "Hand the organization over to another user. Another owner approves (if there is one), they accept, you confirm, and it happens after a waiting period: they are then its only owner, and its members, teams and invitations are gone. Its data stays."
     start_transfer: "Start the transfer"
     delete: "Delete the organization"
-    delete_text: "Delete the organization and all its data. Another owner approves, if there is one. Its owners may restore it for 30 days; then it is gone for good."
+    delete_text: "Delete the organization and all its data. Another owner approves, if there is one. Its owners may restore it for a while from their organizations page; then it is gone for good."
     delete_org: "Delete the organization"
     deletion: "Deletion pending"
     type_slug: "Type {slug} to confirm"

@@ -51,6 +51,7 @@
   const destroy = () =>
     action.run(async () => {
       const to = back
+      if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
       await api.[[.Client]].delete({ org: data.org.slug[[$o.SPAOwnArgs]], id: item.id })
       await notice.show(t('[[.Key]].deleted'), to)
     })

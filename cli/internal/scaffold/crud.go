@@ -265,7 +265,7 @@ func (d crudData) HasTransform() bool {
 // HasListFormat reports whether the list (an Inertia page's) formats a
 // column: a number or a date, which useFormat writes.
 func (d crudData) HasListFormat() bool {
-	return slices.ContainsFunc(d.ListFields(), func(f crudField) bool {
+	return slices.ContainsFunc(d.RowFields(), func(f crudField) bool {
 		return f.Kind == "int" || f.Kind == "float" || f.Kind == "date"
 	})
 }
@@ -343,6 +343,16 @@ func (d crudData) ListFields() []crudField {
 		}
 	}
 	return out
+}
+
+// RowFields are the fields a row of the list shows: ListFields, but for
+// an inline child (which has no page of its own) the first five, long
+// text included, so its parent's page shows what it says.
+func (d crudData) RowFields() []crudField {
+	if d.Org == nil || !d.Org.Inline {
+		return d.ListFields()
+	}
+	return d.Fields[:min(len(d.Fields), 5)]
 }
 
 // CrudResult is what [MakeCrud] did.

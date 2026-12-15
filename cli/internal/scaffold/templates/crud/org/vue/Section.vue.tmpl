@@ -5,6 +5,7 @@
 // --parent=[[$o.Parent.Model]] --nesting=inline): the list, and the form to add one to those
 // whose roles allow; nothing for a user who may not view them.
 import { Form } from '@inertiajs/vue3'
+import AskFirst from './AskFirst.vue'
 import { Actions, ActionsCell, [[if .HasBool]]Badge, [[end]]Button, Card, [[if .HasBool]]Checkbox, [[end]]Empty, Field, [[if .HasInput]]Input, [[end]]LinkButton, PostButton, SROnly, Table[[if .HasText]], Textarea[[end]] } from './ui'
 import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../i18n'
 import type { [[.Model]]Item, [[.Plural]]Section as Section } from '../types/api'
@@ -26,7 +27,7 @@ const item = undefined as [[.Model]]Item | undefined // the form adds a new one
 [[- if not .TitleF]]
           <th>#</th>
 [[- end]]
-[[- range .ListFields]]
+[[- range .RowFields]]
           <th>{{ t('[[$.Key]].fields.[[.Name]]') }}</th>
 [[- end]]
           <th><SROnly :text="t('[[.Key]].actions')" /></th>
@@ -37,7 +38,7 @@ const item = undefined as [[.Model]]Item | undefined // the form adds a new one
 [[- if not .TitleF]]
           <td>{{ row.id }}</td>
 [[- end]]
-[[- range .ListFields]]
+[[- range .RowFields]]
 [[- if eq .Kind "bool"]]
           <td>
             <Badge v-if="row.[[.Name]]" tone="success">{{ t('[[$.Key]].answer_yes') }}</Badge>
@@ -54,7 +55,7 @@ const item = undefined as [[.Model]]Item | undefined // the form adds a new one
           <ActionsCell>
             <LinkButton v-if="row.editUrl" :href="row.editUrl" variant="secondary" small>{{ t('[[.Key]].edit') }}</LinkButton>
             {{ ' ' }}
-            <PostButton v-if="row.deleteUrl" :href="row.deleteUrl" method="delete" variant="danger" small>{{ t('[[.Key]].delete') }}</PostButton>
+            <AskFirst><PostButton v-if="row.deleteUrl" :href="row.deleteUrl" method="delete" variant="danger" small>{{ t('[[.Key]].delete') }}</PostButton></AskFirst>
           </ActionsCell>
         </tr>
       </tbody>

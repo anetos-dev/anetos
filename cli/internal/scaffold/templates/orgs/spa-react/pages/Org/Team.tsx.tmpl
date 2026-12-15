@@ -38,6 +38,7 @@ export default function Team() {
             disabled={action.busy}
             onClick={() =>
               action.run(async () => {
+                if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
                 await api.teams.delete({ org: org.slug, id })
                 navigate(path('/teams'), { state: { notice: t('teams.deleted') } })
               })
@@ -65,6 +66,7 @@ export default function Team() {
                       disabled={action.busy}
                       onClick={() =>
                         action.run(async () => {
+                          if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
                           await api.teams.members.remove({ org: org.slug, id, user })
                           reload()
                         })

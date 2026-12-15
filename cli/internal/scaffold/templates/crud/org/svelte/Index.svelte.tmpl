@@ -5,6 +5,7 @@
   // for those the user's roles don't allow. Its text is in
   // locales/en/[[.Key]].yaml.
   import { Link, usePage } from '@inertiajs/svelte'
+  import AskFirst from '../../components/AskFirst.svelte'
   import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, LinkButton, PageHeader, Pagination, PostButton, SROnly, Table, Title } from '../../components/ui'
   import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
   import type { [[.Plural]]IndexProps } from '../../types/pages'
@@ -60,7 +61,7 @@
 [[- end]]
           <ActionsCell>
             {#if row.editUrl}<LinkButton href={row.editUrl} variant="secondary" small>{t('[[.Key]].edit')}</LinkButton>{/if}
-            {#if row.deleteUrl}<PostButton href={row.deleteUrl} method="delete" variant="danger" small>{t('[[.Key]].delete')}</PostButton>{/if}
+            {#if row.deleteUrl}<AskFirst><PostButton href={row.deleteUrl} method="delete" variant="danger" small>{t('[[.Key]].delete')}</PostButton></AskFirst>{/if}
           </ActionsCell>
         </tr>
       {/each}

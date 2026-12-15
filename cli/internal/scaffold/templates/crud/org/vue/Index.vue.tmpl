@@ -5,6 +5,7 @@
 // for those the user's roles don't allow. Its text is in
 // locales/en/[[.Key]].yaml.
 import { Head, Link, usePage } from '@inertiajs/vue3'
+import AskFirst from '../../components/AskFirst.vue'
 import { ActionsCell, [[if .HasBool]]Badge, [[end]]Empty, LinkButton, PageHeader, Pagination, PostButton, SROnly, Table } from '../../components/ui'
 import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
 import type { [[.Plural]]IndexProps } from '../../types/pages'
@@ -65,7 +66,7 @@ const at = (n: number) => (n >= 1 && n <= page.last_page ? inertia.url.split('?'
           <ActionsCell>
             <LinkButton v-if="row.editUrl" :href="row.editUrl" variant="secondary" small>{{ t('[[.Key]].edit') }}</LinkButton>
             {{ ' ' }}
-            <PostButton v-if="row.deleteUrl" :href="row.deleteUrl" method="delete" variant="danger" small>{{ t('[[.Key]].delete') }}</PostButton>
+            <AskFirst><PostButton v-if="row.deleteUrl" :href="row.deleteUrl" method="delete" variant="danger" small>{{ t('[[.Key]].delete') }}</PostButton></AskFirst>
           </ActionsCell>
         </tr>
       </tbody>

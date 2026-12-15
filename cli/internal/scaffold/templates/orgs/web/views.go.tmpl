@@ -9,6 +9,7 @@ import (
 	"anetos.dev/anetos/auth/rbac"
 	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/orgs"
+	"github.com/a-h/templ"
 
 	"[[.Module]]/app/access"
 	"[[.Module]]/app/models"
@@ -68,10 +69,27 @@ func loggedIn(ctx context.Context) bool {
 
 // overviewLead is the line under an org's name on its overview.
 func overviewLead(ctx context.Context, o orgs.Org) string {
-	if o.IsPersonal() {
+	switch {
+	case o.IsPersonal():
 		return i18n.T(ctx, "orgs.overview.personal")
+	case !can(ctx, o.Scope(), access.ViewMembers):
+		return i18n.T(ctx, "orgs.overview.guest")
 	}
 	return i18n.T(ctx, "orgs.overview.lead")
+}
+
+// orgPageAllowed reports whether the nav and the overview link to an org
+// page: the members and teams take access.ViewMembers (no guest has it),
+// the settings a form for the user; any other page checks for itself.
+func orgPageAllowed(ctx context.Context, route string) bool {
+	s := currentOrg(ctx).Scope()
+	switch route {
+	case "members.index", "teams.index":
+		return can(ctx, s, access.ViewMembers)
+	case "orgs.settings":
+		return can(ctx, s, orgs.Manage) || can(ctx, s, orgs.Transfer) || can(ctx, s, orgs.Delete)
+	}
+	return true
 }
 
 // roleName is a role's name in the page's language.
@@ -90,6 +108,28 @@ func roleOptions(ctx context.Context, roles []string) []ui.Option {
 
 // orgRoles are the org's roles, for the members page.
 func orgRoles(ctx context.Context) []ui.Option { return roleOptions(ctx, access.OrgRoles) }
+
+// mayView reports whether the user holds perm, a permission's name, on
+// the current org.
+func mayView(ctx context.Context, perm string) bool {
+	return can(ctx, currentOrg(ctx).Scope(), rbac.Permission(perm))
+}
+
+// askFirst marks a form that deletes something: public/static/confirm.js
+// asks the user first.
+func askFirst(ctx context.Context) templ.Attributes {
+	return templ.Attributes{"data-confirm": i18n.T(ctx, "orgs.confirm")}
+}
+
+// memberRoles are the roles a member's row offers: a guest's (a role on
+// some of the org's resources only) starts on "Guest", not on a role they
+// don't have.
+func memberRoles(ctx context.Context, role string) []ui.Option {
+	if role != "" {
+		return orgRoles(ctx)
+	}
+	return append([]ui.Option{{Value: "", Label: i18n.T(ctx, "orgs.members.guest")}}, orgRoles(ctx)...)
+}
 
 // inviteTargets are what an invitation into the org may give: a role on
 // it, or a team.

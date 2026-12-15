@@ -9,12 +9,11 @@ import (
 [[- $o := .Org]]
 [[if $o.Resource]]
 // The [[.PluralW]]' permissions (anetos make:crud --org[[if $o.Open]]=open[[end]]), checked on [[.AWords]]'s
-// chain ([[.Model]].Scope)[[if $o.Open]]. Every member sees an open resource; its roles say
-// who changes it[[else]]. A user sees the [[.PluralW]] they may view, and their children[[end]].
+// chain ([[.Model]].Scope). A user sees the [[.PluralW]] they may view, and their children[[if $o.Open]];
+// the Member role (access.go) holds [[$o.PView]] on the org: every org role sees an
+// open resource, a guest those they have a role on[[end]].
 const (
-[[- if $o.PView]]
 	[[$o.PView]] rbac.Permission = "[[.Table]].view" // see [[.AWords]]
-[[- end]]
 	[[$o.PCreate]] rbac.Permission = "[[.Table]].create" // create [[.PluralW]] in the org
 	[[$o.PEdit]] rbac.Permission = "[[.Table]].edit" // change [[.AWords]], and create API tokens limited to it
 	[[$o.PDelete]] rbac.Permission = "[[.Table]].delete" // delete [[.AWords]]
@@ -39,33 +38,25 @@ var [[$o.Roles]] = []string{[[$o.RManager]], [[$o.REditor]], [[$o.RViewer]]}
 // invites people to it (orgs.InviteMembers).
 var [[.Helper]]Roles = []rbac.Role{
 	{Name: [[$o.RManager]], Title: "[[$o.TManager]]", In: []string{"[[$o.RKind]]"}, Permissions: []rbac.Permission{
-		[[with $o.PView]][[.]], [[end]][[$o.PEdit]], [[$o.PDelete]], [[$o.PPeople]], orgs.InviteMembers,
+		[[$o.PView]], [[$o.PEdit]], [[$o.PDelete]], [[$o.PPeople]], orgs.InviteMembers,
 	}},
 	{Name: [[$o.REditor]], Title: "[[$o.TEditor]]", In: []string{"[[$o.RKind]]"}, Permissions: []rbac.Permission{
-		[[with $o.PView]][[.]], [[end]][[$o.PEdit]],
+		[[$o.PView]], [[$o.PEdit]],
 	}},
 	{Name: [[$o.RViewer]], Title: "[[$o.TViewer]]", In: []string{"[[$o.RKind]]"}, Permissions: []rbac.Permission{
-[[- with $o.PView]]
-		[[.]],
-[[- end]]
+		[[$o.PView]],
 	}},
 }
 
 func init() {
-	Permissions = append(Permissions, [[with $o.PView]][[.]], [[end]][[$o.PCreate]], [[$o.PEdit]], [[$o.PDelete]], [[$o.PPeople]])
+	Permissions = append(Permissions, [[$o.PView]], [[$o.PCreate]], [[$o.PEdit]], [[$o.PDelete]], [[$o.PPeople]])
 	Roles = append(Roles, [[.Helper]]Roles...)
 }
-[[- if $o.Open]]
-
-// [[$o.PRead]] is the API token ability that reads the [[.PluralW]] ("[[.Table]].view"),
-// which every member sees: a token needs it, or every ability ("*").
-const [[$o.PRead]] = "[[.Table]].view"
-[[- end]]
 [[- else if $o.Child]]
 // The [[.PluralW]]' permissions (anetos make:crud --parent=[[$o.Parent.Model]]), checked on their
 // [[$o.Res.Words]]'s chain ([[.Model]].Scope): the [[$o.Res.Words]] roles hold them
 // (access/[[$o.Res.Table]].go: the manager and the editor all, the viewer
-// [[$o.PView]])[[if $o.Open]], and so does the Member role, as every member sees an open [[$o.Res.Words]][[end]]. A user sees the [[.PluralW]] of the [[$o.Res.PluralW]] they see,
+// [[$o.PView]])[[if $o.Open]], and so does the Member role, as every org role sees an open [[$o.Res.Words]][[end]]. A user sees the [[.PluralW]] of the [[$o.Res.PluralW]] they see,
 // with [[$o.PView]] there.
 const (
 	[[$o.PView]] rbac.Permission = "[[.Table]].view" // see the [[$o.Res.Words]]'s [[.PluralW]]
@@ -78,18 +69,16 @@ func init() {
 	Permissions = append(Permissions, [[$o.PView]], [[$o.PCreate]], [[$o.PEdit]], [[$o.PDelete]])
 }
 [[- else]]
-// [[$o.PManage]] lets a member create, change and delete the org's [[.PluralW]]
-// (anetos make:crud --org=shared), which every member sees. The Member
-// role holds it (access.go): take it away there to leave them to the
-// org's owners and admins.
-const [[$o.PManage]] rbac.Permission = "[[.Table]].manage"
-
-// [[$o.PRead]] is the API token ability that reads the org's [[.PluralW]]
-// ("[[.Table]].view"), which every member sees: a token needs it, or every
-// ability ("*").
-const [[$o.PRead]] = "[[.Table]].view"
+// The org's [[.PluralW]]' permissions (anetos make:crud --org=shared), on the org.
+// The Member role holds both (access.go): every org role sees and changes
+// them, a guest doesn't. Take [[$o.PManage]] away there to leave changing them
+// to the org's owners and admins.
+const (
+	[[$o.PView]]   rbac.Permission = "[[.Table]].view"   // see them
+	[[$o.PManage]] rbac.Permission = "[[.Table]].manage" // create, change and delete them
+)
 
 func init() {
-	Permissions = append(Permissions, [[$o.PManage]])
+	Permissions = append(Permissions, [[$o.PView]], [[$o.PManage]])
 }
 [[- end]]

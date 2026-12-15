@@ -37,6 +37,11 @@ type SharedOrg struct {
 	Slug     string `json:"slug"`
 	Name     string `json:"name"`
 	Personal bool   `json:"personal"`
+	// ViewMembers: the user sees its members and teams (access.ViewMembers:
+	// every org role, no guest). Settings: its settings page has a form for
+	// them.
+	ViewMembers bool `json:"viewMembers"`
+	Settings    bool `json:"settings"`
 }
 
 // sharedOrg is the request's org, or nil outside one.
@@ -45,7 +50,8 @@ func sharedOrg(ctx context.Context) *SharedOrg {
 	if !ok {
 		return nil
 	}
-	return &SharedOrg{Slug: o.Slug, Name: o.Name, Personal: o.IsPersonal()}
+	return &SharedOrg{Slug: o.Slug, Name: o.Name, Personal: o.IsPersonal(),
+		ViewMembers: rbac.CanIn(ctx, o.Scope(), access.ViewMembers), Settings: mayChangeSettings(ctx, o)}
 }
 
 // toOrg goes to url, an org's page linked from outside it (orgs.URL):
@@ -174,8 +180,11 @@ type OrgOverviewProps struct {
 
 // orgOverviewProps are o's overview's props.
 func orgOverviewProps(ctx context.Context, o orgs.Org) OrgOverviewProps {
-	if o.IsPersonal() {
+	switch {
+	case o.IsPersonal():
 		return OrgOverviewProps{Lead: i18n.T(ctx, "orgs.overview.personal")}
+	case !rbac.CanIn(ctx, o.Scope(), access.ViewMembers):
+		return OrgOverviewProps{Lead: i18n.T(ctx, "orgs.overview.guest")}
 	}
 	return OrgOverviewProps{Lead: i18n.T(ctx, "orgs.overview.lead")}
 }

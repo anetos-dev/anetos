@@ -5,6 +5,7 @@ import { ActionsCell, [[if .HasBool]]Badge, [[end]]Button, Empty, Flash, LinkBut
 import { [[if .HasListFormat]]useFormat, [[end]]useT } from '../../i18n'
 import { useTitle } from '../../Layout'
 import { useAction, useData, useNotify, useOrg } from '../../orgs'
+import NotFound from '../NotFound'
 
 // [[.Plural]]/Index lists a page of the [[if $o.Child]][[$o.Parent.Words]]'s[[else]]org's[[end]] [[.PluralW]] (anetos make:crud --org[[if $o.Child]]
 // --parent=[[$o.Parent.Model]][[end]]): yours to change. The URL's ?page= goes to the API's list; its
@@ -24,8 +25,9 @@ export default function Index() {
   const [query] = useSearchParams()
   const number = Number(query.get('page')) || 1
   const list = [[$o.SPAListURL]]
-  const { data: page, failure, reload } = useData(() => api.[[.Client]].index({ org: org.slug[[$o.SPAListArgs]], page: number }), list + '?' + number)
+  const { data: page, failure, notFound, reload } = useData(() => api.[[.Client]].index({ org: org.slug[[$o.SPAListArgs]], page: number }), list + '?' + number)
   useTitle(t('[[.Key]].title'))
+  if (notFound) return <NotFound />
   if (!page) return failure ? <Flash tone="error">{failure}</Flash> : null
   const at = (n: number) => (n >= 1 && n <= page.last_page ? '?page=' + n : undefined)
   return (
@@ -91,6 +93,7 @@ export default function Index() {
                         disabled={action.busy}
                         onClick={() =>
                           action.run(async () => {
+                            if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
                             await api.[[.Client]].delete({ org: org.slug[[$o.SPAOwnArgs]], id: row.id })
                             reload()
                             notify(t('[[.Key]].deleted'))

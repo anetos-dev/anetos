@@ -29,12 +29,14 @@ useTitle(() => team.value?.name ?? '')
 
 const remove = (user: string) =>
   run(async () => {
+    if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
     await api.teams.members.remove({ org: org.value.slug, id, user })
     reload()
   })
 
 const destroy = () =>
   run(async () => {
+    if (!window.confirm(t('orgs.confirm'))) return // asks first: it can't be undone
     await api.teams.delete({ org: org.value.slug, id })
     await show(t('teams.deleted'), path('/teams'))
   })

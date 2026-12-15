@@ -26,13 +26,16 @@ verified email address to create orgs and invite.
 ```sh
 go tool anetos make:crud Project name:string --org          # a resource: roles on each row
 go tool anetos make:crud Task title:string --parent=Project # a child, at any depth
-go tool anetos make:crud Tag name:string --org=shared       # the org's data, every member sees it
+go tool anetos make:crud Tag name:string --org=shared       # the org's data, every org role sees it
 ```
 
-`--org=open` is a resource every member sees. A resource has three
-roles (`<kind>-manager`, `-editor`, `-viewer`) in `app/access/<table>.go`;
-a child's permissions go to its resource's roles. Change who may do what
-there, not in the handlers.
+`--org=open` is a resource every org role sees (the `member` role holds
+its view permission). A resource has three roles (`<kind>-manager`,
+`-editor`, `-viewer`) in `app/access/<table>.go`; a child's permissions
+go to its resource's roles. Change who may do what there, not in the
+handlers. A guest (a member with a role on some resources only, no org
+role) sees those resources and nothing else: no open or shared data, no
+members or teams (`access.ViewMembers`).
 
 **Rules to keep** (package `orgs` enforces them; don't work around them):
 
