@@ -21,6 +21,7 @@ Package `web/openapi` and what it writes. How to use it:
 | `web.RouteInfo.Input`, `.Output`, `.Status` | A typed route's input and result types and its `Status` (0 unless set) |
 | `web.RouteInfo.Handler` | A typed route's function, without its package path: `handlers.Bookmarks.Index` |
 | `web.RouteInfo.Middleware` | A `MiddlewareDoc` for each of the route's middleware, outermost first (read-only): its `Name` (the function that makes it, as Go code names it, unless `Documented` gives one) and, for the documented ones, what they said |
+| `web.RouteInfo.Filled` | The route's path parameters the server fills from the request (`Router.ParamFromContext`, an org's `{org}`), sorted; `routes.ts` makes them optional. Since v0.9 |
 | `r.GlobalMiddleware()` | The same for the router's global middleware (`UseGlobal`) |
 | `auth.RequireAbilities(abilities…)` | Middleware: a token needs the abilities (403), a guest is refused (401, `WWW-Authenticate: Bearer`); documents them as the bearer token's scopes. Put it after `Require` |
 

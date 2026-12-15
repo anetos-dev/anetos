@@ -54,7 +54,7 @@ Concept: [Organizations](../concepts/organizations.md). Settings:
 | `orgs.Find(ctx, slug)`, `orgs.FindByID(ctx, id)` | An org, or `db.ErrNotFound` (also for a deleted one) |
 | `orgs.Rename(ctx, org, name)` | Changes its name; the slug stays. Check `orgs.Manage` first |
 | `orgs.Of(ctx, userID)` | The orgs the user has a seat in, by name |
-| `orgs.JoinedAt(ctx, userID)` | When the user got their seat in each org, by the org's ID |
+| `orgs.JoinedAt(ctx, userID)` | When the user got their seat in each org, by the org's ID. Since v0.9 |
 | `orgs.Current(ctx)` | The current org: the request's, or `As`'s, `In`'s, `Each`'s |
 | `orgs.URL(ctx, org, route, args...)` | A link to the named route in the org, from outside it (a path, or an absolute URL with the subdomain strategy) |
 | `orgs.Last(ctx)` | The slug of the last org the session's user was in, "" if none |
@@ -98,7 +98,7 @@ Check `rbac.AuthorizeIn(ctx, org.Scope(), orgs.ManageTeams)` first, and
 |---|---|
 | `orgs.As(ctx, org, userID)` | `ctx` in `org`, for that user: what their request would see. `org` may be nil to act as the user outside any org (`orgs.Create`) |
 | `orgs.In(ctx, org)` | `ctx` in `org` with no user: every row of the org |
-| `orgs.Enter(ctx, org)` | `ctx` in `org` for the request's user, with their grants, as `o.Group` lets them in: a member with a seat, or staff holding `orgs.EnterAny` (recorded as `Group` records them); `ErrNotMember` for others, `db.ErrNotFound` for a deleted org. The admin's org pages use it |
+| `orgs.Enter(ctx, org)` | `ctx` in `org` for the request's user, with their grants, as `o.Group` lets them in: a member with a seat, or staff holding `orgs.EnterAny` (recorded as `Group` records them); `ErrNotMember` for others, `auth.ErrUnauthenticated` with no logged-in user, `db.ErrNotFound` for a deleted org, `auth.ErrTokenScope` for a token limited to a resource. The admin's org pages use it. Since v0.9 |
 | `orgs.Each(ctx, fn)` | Calls `fn(ctx, org)` in each org in turn (deleted ones left out) |
 | `orgs.Unfiltered(ctx, reason)` | No filter on owned models, and SQL by hand allowed; logged with its caller, listed by `security:check` (`orgs.unfiltered`) |
 
@@ -147,10 +147,10 @@ in the request.
 | `orgs.ApproveChange(ctx, org)` | Another owner approves a transfer or a deletion; a deletion then happens |
 | `orgs.AcceptTransfer(ctx, org)` | The recipient accepts (`orgs.TransfersFor` lists their offers, `orgs.Offer{Change, Org}`) |
 | `orgs.ConfirmTransfer(ctx, org)` | Its starter confirms; it happens after `ORGS_TRANSFER_WAIT` |
-| `orgs.CancelChange(ctx, org)` | Its starter, its recipient, any owner, or staff holding `orgs.EnterAny` and `orgs.Transfer` (a transfer) or `orgs.Delete` (a deletion) given globally, cancels, until it happens |
+| `orgs.CancelChange(ctx, org)` | Its starter, its recipient, any owner, or staff holding `orgs.EnterAny` and `orgs.Transfer` (a transfer) or `orgs.Delete` (a deletion) given globally, cancels, until it happens. Staff since v0.9 |
 | `orgs.PendingChange(ctx, org)` | The org's `*orgs.Change{Kind, State, StartedBy, To, ApprovedBy, DueAt, ExpiresAt}`, or `ErrNoChange` |
 | `orgs.StartDeletion(ctx, org, slug)` | An owner deletes the org, at once (nil change) or once approved |
-| `orgs.DeletedOrgs(ctx, userID)`, `orgs.Restore(ctx, org)` | The deleted orgs the user owns; an owner, or staff holding `orgs.EnterAny` and `orgs.Delete` given globally, brings one back within `ORGS_DELETE_GRACE` (`ErrNoOwner` for one deleted with its last member: `orgs:restore --owner=<user-id> <slug>`) |
+| `orgs.DeletedOrgs(ctx, userID)`, `orgs.Restore(ctx, org)` | The deleted orgs the user owns; an owner, or staff holding `orgs.EnterAny` and `orgs.Delete` given globally, brings one back within `ORGS_DELETE_GRACE` (`ErrNoOwner` for one deleted with its last member: `orgs:restore --owner=<user-id> <slug>`). Staff and `ErrNoOwner` since v0.9 |
 | `orgs.RunDue(ctx)` | Carries out due transfers, ends lapsed changes, purges deleted orgs past their grace: `orgs.Due{Transferred, Lapsed, Purged}` |
 
 `Change.Kind` is `orgs.ChangeTransfer` or `orgs.ChangeDeletion`;
@@ -168,7 +168,7 @@ in the request.
 | `orgs.ManageTeams` | `orgs.teams` | Managing teams |
 | `orgs.InviteMembers` | `orgs.invite` | Inviting, where it is given (the org, or a resource) |
 | `orgs.Delete`, `orgs.Transfer` | `orgs.delete`, `orgs.transfer` | Deleting, transferring: owners only |
-| `orgs.EnterAny` | `orgs.enter-any` | Given globally: site staff enter any org, logged, with their global roles' permissions there; with `orgs.Delete` (or `orgs.Transfer`) given globally too, they restore a deleted org and cancel a pending deletion (or transfer). The [admin](../guides/admin.md#6-manage-organizations)'s org pages need it |
+| `orgs.EnterAny` | `orgs.enter-any` | Given globally: site staff enter any org, logged, with their global roles' permissions there; with `orgs.Delete` (or `orgs.Transfer`) given globally too, they restore a deleted org and cancel a pending deletion (or transfer), since v0.9. The [admin](../guides/admin.md#6-manage-organizations)'s org pages need it |
 
 ## Errors
 
@@ -179,7 +179,7 @@ Errors with a status can be returned by a handler as they are.
 | `orgs.ErrNoOrg`, `orgs.ErrNoUser` | 500 | A statement on an owned model with no current org; on a resource or child with no user |
 | `orgs.ErrRawSQL` | 500 | SQL by hand names an owned table outside `Unfiltered` |
 | `orgs.ErrInvalidSlug`, `orgs.ErrInvalidName`, `orgs.ErrInvalidEmail`, `orgs.ErrSlugMismatch`, `orgs.ErrTeamOwner` | 422 | Bad input |
-| `orgs.ErrSlugTaken`, `orgs.ErrLastOwner`, `orgs.ErrPersonalOrg`, `orgs.ErrChangePending`, `orgs.ErrOwnersChanged`, `orgs.ErrNoOwner` | 409 | A conflict |
+| `orgs.ErrSlugTaken`, `orgs.ErrLastOwner`, `orgs.ErrPersonalOrg`, `orgs.ErrChangePending`, `orgs.ErrOwnersChanged`, `orgs.ErrNoOwner` (since v0.9) | 409 | A conflict |
 | `orgs.ErrEmailNotVerified`, `orgs.ErrWrongEmail` | 403 | The address isn't verified, or isn't the invited one |
 | `orgs.ErrNotMember`, `orgs.ErrInvitationInvalid`, `orgs.ErrNoChange` | 404 | No seat; no such pending invitation; no such step pending |
 | `auth.ErrNotReauthenticated` (package auth) | 403 | A step of a transfer or a deletion, or a change of another user's owner role, without the acting user's `a.Reauthenticate` in the request; an API may answer it as a 422 on its `password` field |
@@ -197,7 +197,7 @@ transaction.
 | `TeamCreated`, `TeamRenamed`, `TeamDeleted`, `TeamMembersChanged` | Teams |
 | `InvitationCreated`, `InvitationAccepted`, `InvitationDeclined`, `InvitationResent`, `InvitationRevoked` | Invitations |
 | `TransferStarted`, `TransferApproved`, `TransferAccepted`, `TransferConfirmed`, `TransferCompleted`, `DeletionStarted`, `ChangeCanceled` | Transfers and deletions |
-| `StaffEntered` | Staff holding `orgs.EnterAny` entered an org, once per session |
+| `StaffEntered` | Staff holding `orgs.EnterAny` entered an org, once per session, org and user |
 
 ## Emails
 

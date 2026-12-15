@@ -23,7 +23,9 @@ users.go) and roles; and the app/admin package, where make:admin-resource
 adds a resource per model. It adds the module to go.mod, the ADMIN_*
 settings to .env and .env.example, the banner shown while impersonating a
 user to views/layout.templ (an Inertia stack's views/app.templ), and
-calls setupAdmin from setup in main.go.
+calls setupAdmin from setup in main.go. With organizations (make:orgs),
+setupAdmin adds their pages (admin.Orgs), and the admin role goes into
+orgs.go's rbac.New, which sets up the app's roles.
 `
 
 const makeAdminResourceUsage = `Usage: anetos make:admin-resource <Model>

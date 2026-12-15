@@ -335,7 +335,7 @@ app](spa.md#5-build-for-production) and [Deploy](deployment.md).
 
 ### 10. Add organizations
 
-`make:orgs` gives the app organizations: the user's orgs, an org's
+`make:orgs` (since v0.9) gives the app organizations: the user's orgs, an org's
 members, teams and settings, invitations, transfer and deletion: the
 API's endpoints and the SPA's pages, as SvelteKit folders under
 `frontend/src/routes/(user)/orgs`. `make:crud … --org` adds data an org

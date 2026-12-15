@@ -414,10 +414,18 @@ func TestDeletion(t *testing.T) {
 
 ## Common problems
 
+The codes below are package `orgs`' own (its errors' HTTP status). The
+generated handlers show these 409s as a form error instead: on the slug
+field of the transfer or deletion form, on the password field of a
+step's form (approving, confirming, accepting); from the API, a 422
+with `errors.slug` or `errors.password`.
+
 **"the org's owners changed recently"** (409): with
 `ORGS_CHANGE_APPROVAL` on, an owner was added less than
 `ORGS_CHANGE_TTL` ago, or another's owner role was taken away. Wait, so
-every owner can react.
+every owner can react. An owner added while a change waits for approval
+can't approve it either: as both last `ORGS_CHANGE_TTL`, the change
+lapses unless an owner from before approves it.
 
 **"the org has a transfer or a deletion pending"** (409): an org has one
 at a time. Cancel it first.

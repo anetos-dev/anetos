@@ -295,8 +295,11 @@ func PostChanges(r *web.Router) {
 ```
 
 A guest who opens `/posts/new` goes to the login page; a guest's post,
-put or delete gets `401`: the login redirect is for pages. Hide the
-buttons from guests with the shared `user`:
+put or delete gets `401`: the login redirect is for pages. Either way,
+`make:crud`'s `posts_test.go` then fails: its requests are a guest's
+until each test logs a user in first (`anetostest.ActingAs`, as
+[step 7](#7-test-it) shows). Hide the buttons from guests with the
+shared `user`:
 
 ```vue
 <!-- illustrative: frontend/src/pages/Posts/Index.vue, with const shared = usePage() -->
@@ -362,7 +365,7 @@ binary, which embeds it: one file to deploy ([Deploy](deployment.md)).
 
 ### 9. Add organizations
 
-`make:orgs` gives the app organizations: the user's orgs, an org's
+`make:orgs` (since v0.9) gives the app organizations: the user's orgs, an org's
 members, teams and settings, invitations, transfer and deletion, as Vue
 pages in `frontend/src/pages/Orgs` and `pages/Org`. `make:crud … --org`
 adds data an org owns, with roles on each row, and `--parent` its

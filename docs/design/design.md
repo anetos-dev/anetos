@@ -4202,7 +4202,29 @@ skill, eight readers).
     (the deployment guide says so in E9c; a doctor check later); the
     SPAs' new and edit pages open for users who may not save (the save
     now says why).
-- E9c: the docs and the audit's findings (D570).
+- E9c (built 2026-12-15, D570, review124): the CHANGELOG (the AD3
+  entries, an AD3b raw-SQL **BREAKING** entry, no Fixed entries for
+  features that never shipped) and `upgrade/v0.9.md` (postmark's
+  v0.9.0, the admin's Org column, raw SQL, the hooks' test, the Vue
+  `Select`); "Since v0.9" in the orgs, cli and openapi references and
+  the stack guides' "Add organizations" steps; `admin.Orgs`'s errors
+  and `orgs.Enter`'s in godoc; `help make:admin` naming `admin.Orgs`;
+  glossary rows (account hooks, open resource and shared data, nesting,
+  staff); the readers' findings: the editor's templ command, `anetos
+  new`'s other flags and port, the home URL with orgs, the API's org
+  endpoints and bodies (an invitation accepted by `id`), each stack's
+  test files and landing, the 409s the handlers turn into form errors,
+  an owner added during a change, `posts_test.go` after the routes
+  move, the OpenAPI path of an API project, `locale:add`'s flags, the
+  SPA's ports with `ORGS_INVITE_URL`, the Svelte SPA's `full` folders,
+  a limited token's 403s, an API project's database sessions, and the
+  production binary's emails. Review124's fixes: the org's `roles` (the
+  roles a member can be given), cancelling takes no proof, the 409s
+  also on the password field, the SPA's notes open to every client
+  until step 5, removing an owner takes the password too, an API
+  project's `orgs_test.go`, `MAIL_SMTP_URL`, `--vite`'s refusals. The
+  optional commented `SESSION_DRIVER` in an API project's
+  `production.env.example` is left for the doctor check.
 
 ---
 
@@ -5517,3 +5539,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-15 | E9 (docs and exit check) designed: D560–D564 |
 | 2026-12-15 | E9a (the guides, the anetos-orgs skill, the translations, the upgrade guide) built |
 | 2026-12-15 | E9b (the readers, the audit, the generated code's fixes): D565–D570 |
+| 2026-12-15 | E9c (the readers' and the audit's docs) built: D570 (after review124) |

@@ -877,6 +877,7 @@ was the GCS driver and AD2 the admin dashboard.
 | E9 Design | ✅ Designed 2026-12-15 (design D560–D564; Samiul's choices: shared guides with a section per stack, an `anetos-orgs` skill, eight readers) |
 | E9a | ✅ Built 2026-12-15 (design D560–D562, review122): the two org guides with a section per stack and SPA; a last step "Add organizations" in each stack's guide; `upgrade/v0.9.md`; the `anetos-orgs` skill and `AGENTS.md`'s rows; `orgs.yaml` and `org_resources.yaml` in bn, es and fr (`anetos-dev/locales`), copied by `locale:add` |
 | E9b | ✅ Built 2026-12-15 (design D565–D569, review123): eight readers and the audit, every reader done on three databases and a production binary, isolation held; guests see only what they're given (open kinds and shared data take a view permission the `member` role holds, `access.ViewMembers`), deletes ask first, the token card takes the password, and the bugs they found (the SPAs' form errors, the steps' hidden errors, the guest's role select, an inline child's text, the SPAs' child lists, durations in texts, the verification link, `make:admin` after `make:orgs`) |
+| E9c | ✅ Built 2026-12-15 (design D570, review124): the docs the readers and the audit found wrong or missing: the CHANGELOG and the upgrade guide, "Since v0.9" in the references and guides, `admin.Orgs`'s and `orgs.Enter`'s errors in godoc, `help make:admin`, four glossary rows, the API's org endpoints and bodies, each stack's test files and landing, `anetos new`'s flags and port, the editor's templ command, the home URL with orgs, the handlers' form errors for the 409s, a limited token's 403s, an API project's database sessions, and more |
 
 ---
 
@@ -1103,3 +1104,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | E9 designed (D560–D564) and split in E9a (docs) and E9b (readers, audit) |
 | 2026-12-15 | E9a built: the org guides by stack, the anetos-orgs skill, the translations, the upgrade guide |
 | 2026-12-15 | E9b built: the readers, the audit, the generated code's fixes; E9c (their docs) next |
+| 2026-12-15 | E9c built: the readers' and the audit's docs; E9 done, R9 (v0.9.0) next |

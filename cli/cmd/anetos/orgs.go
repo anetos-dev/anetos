@@ -44,7 +44,7 @@ under /api/v1 instead (/orgs, /orgs/<slug>/…, and package orgs'
 ORGS_INVITE_URL to the client app's page for an invitation's link.
 
 In a project of the react, vue or svelte stack, the handlers render the
-framework's pages (frontend/src/pages/Orgs and Org) instead of templ's,
+stack's own pages (frontend/src/pages/Orgs and Org) instead of templ's,
 the layout shows MainNav, and every page gets the current org.
 `
 

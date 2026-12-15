@@ -26,10 +26,11 @@ plugin in GoLand, the `templ` language server in Neovim. They highlight
 The extensions start templ's language server, `templ lsp`, from your
 `PATH`. Projects use templ as a tool of their module (`go tool templ`),
 so install the same version for the editor too: the version is on the
-`github.com/a-h/templ` line of the project's `go.mod`.
+`github.com/a-h/templ` line of the project's `go.mod`. In the project's
+folder, this installs that version:
 
 ```sh
-X
+go install github.com/a-h/templ/cmd/templ@$(go list -m -f '{{.Version}}' github.com/a-h/templ)
 ```
 
 ## Formatting

@@ -33,14 +33,19 @@ them elsewhere, set `AUTH_HOME_URL` in `.env` and in production:
 AUTH_HOME_URL=/posts
 ```
 
-or change the default in `auth.go`, which `make:auth` wrote:
+or change the default, `HomeURL` in `app/handlers/accounts.go`, which
+`make:auth` wrote and `auth.go` passes to `auth.WithDefaultHomeURL`
+(since v0.9; before, the default is in `auth.go`):
 
 ```go
 // illustrative
-a, err := auth.New(app, models.Users, auth.WithDefaultHomeURL("/posts"))
+const HomeURL = "/posts"
 ```
 
-The setting wins over the default, so each deployment can choose.
+The setting wins over the default, so each deployment can choose. Once
+[`make:orgs`](../guides/organizations-generated.md) has added organizations,
+the default is `/orgs/enter`, which leads to the user's last org, else
+their personal org, else their list of orgs.
 
 ## Pages for logged-in users only
 

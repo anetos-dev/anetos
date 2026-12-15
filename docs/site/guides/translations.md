@@ -340,8 +340,11 @@ go tool anetos locale:add bn
 ```
 
 ([Numbers, dates and languages](formatting.md#1-add-a-languages-formats-and-messages).)
-It leaves out the keys your catalogs for the locale already define. For
-another language, or to change a message, define the same keys in a
+It leaves out the keys your catalogs for the locale already define, and
+keeps a file you already have unless `--force`. It downloads the latest
+release of `anetos.dev/locales`: `--version=v0.9.0` picks another (the
+one of your Anetos version, say), and `--from=<dir>` copies from a
+checkout of it instead. For another language, or to change a message, define the same keys in a
 locale's catalog (or edit the copied file), or in `en` to change the
 English:
 

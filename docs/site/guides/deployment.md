@@ -84,7 +84,11 @@ when nothing else says where the database is (no `DB_URL`, `DB_HOST` or
 
 An API project (`anetos new --stack=api`) has sessions only for its own
 SPA's login ([Log in from your SPA](spa-login.md)), so `SESSION_*`
-apply only with `HTTP_SPA_ORIGINS`; it adds:
+apply only with `HTTP_SPA_ORIGINS`. Its sessions are an encrypted
+cookie by default, which every process reads, so it needs no
+`SESSION_DRIVER`: `database` needs `session.Migrations("")` in
+`main.go`'s migrations first, or the sessions table is missing and the
+SPA's login fails (CSRF's 403). It adds:
 
 | Setting | Why |
 |---|---|
@@ -383,7 +387,11 @@ ok
 ```
 
 `./bin/blog doctor` with the same settings checks them, and says
-which migrations haven't run. After a deploy, `blog version` (on the
+which migrations haven't run. In production, `MAIL_DRIVER=log` logs an
+email's address and subject only, so the verification and password reset
+links aren't in the log: log in with an account you made in development
+(a copy of its database), or set `MAIL_DRIVER=smtp` and `MAIL_SMTP_URL`
+to a test inbox's server. After a deploy, `blog version` (on the
 server, or `docker run --rm blog version`) tells which version runs.
 
 ## Common problems

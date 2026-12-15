@@ -38,13 +38,15 @@ import (
 // orgs.ManageMembers, orgs.ManageTeams, orgs.InviteMembers, orgs.Delete
 // to restore, orgs.Delete or orgs.Transfer to cancel). Package orgs
 // records them as it records owners, and as a staff entry once per
-// session and org.
-// Making someone an owner or unmaking one takes the staff member's
-// password (and two-factor code) in that request, as an owner's in the
+// session, org and user.
+// Making someone an owner, or unmaking or removing one, takes the staff
+// member's password (and two-factor code) in that request, as an owner's in the
 // app's pages; the org keeps an owner (orgs.ErrLastOwner), and a personal
 // org its user.
 //
 // With [Users], a user's page lists their orgs, linked to these pages.
+// It returns an error without orgs.New and, as [Add] does, after
+// [Panel.Mount] or when a resource "orgs" was added already.
 func Orgs(p *Panel) error {
 	if _, ok := lookupOrgs(p.app); !ok {
 		return errors.New("admin: Orgs needs the app's organizations: call orgs.New first")

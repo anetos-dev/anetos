@@ -117,11 +117,15 @@ other ports, change them together:
 
 | For | Change |
 |---|---|
-| Vite's port | `port` above; Vite's origin in `HTTP_SPA_ORIGINS` and `AUTH_CLIENT_URL` in `.env` |
+| Vite's port | `port` above; Vite's origin in `HTTP_SPA_ORIGINS`, `AUTH_CLIENT_URL` and `ORGS_INVITE_URL` in `.env` |
 | The app's address | `HTTP_ADDR` in `.env`; the `proxy` target above; `APP_URL` in `.env` and its origin in `HTTP_SPA_ORIGINS` |
 
 `HTTP_SPA_ORIGINS` lists both origins: Vite's for development, and
-`APP_URL`'s for the built SPA the app serves itself.
+`APP_URL`'s for the built SPA the app serves itself. `make:auth` writes
+`AUTH_CLIENT_URL=http://localhost:5173` whatever the ports, and
+`make:orgs` copies it into `ORGS_INVITE_URL`
+(`<AUTH_CLIENT_URL>/invitations#{token}`): with another port, change
+them after running them.
 
 ### 3. Write the SPA
 

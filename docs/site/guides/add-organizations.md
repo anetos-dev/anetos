@@ -11,8 +11,8 @@ Give your app organizations: members with roles, teams, and data that
 each org sees as its own, with package `orgs`.
 
 This guide builds them by hand, to show how they work and for apps that
-need their own: in a web or API project, `anetos make:orgs` (since v0.9)
-writes these pages or endpoints for you
+need their own: in a project of any stack, `anetos make:orgs` (since
+v0.9) writes these pages or endpoints for you
 ([Generate organizations](organizations-generated.md)). The code here
 comes from [`examples/orgs`](../../../examples/orgs), a web app made
 with `anetos new` and `anetos make:auth`, where people work on projects

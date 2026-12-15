@@ -347,8 +347,8 @@ admin has (no one makes a role with more than they have). Permissions:
 
 ### 6. Manage organizations
 
-In an app with [organizations](add-organizations.md), `admin.Orgs(p)` adds
-the orgs pages, after `orgs.New` (`make:admin` and `make:orgs` add it):
+In an app with [organizations](add-organizations.md), `admin.Orgs(p)`
+(since v0.9) adds the orgs pages, after `orgs.New` (`make:admin` and `make:orgs` add it):
 
 ```go
 // illustrative
@@ -388,7 +388,7 @@ org's user stays its owner. A member's new role replaces their roles on
 the org (not those on its resources or from teams). Making someone an
 owner, or unmaking or removing one, takes the staff member's password
 (and two-factor code) in that request, and the owners are emailed.
-Entering an org is recorded once per session and org
+Entering an org is recorded once per session, org and staff member
 (`orgs.staff_entered`), and every change as package `orgs` records an
 owner's, with the staff member as who did it.
 

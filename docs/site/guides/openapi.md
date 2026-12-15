@@ -176,8 +176,10 @@ warnings.
 ## Testing it
 
 The test of step 4 is the check. To look at the document as clients
-get it, `go tool anetos dev` and open `/api/openapi.json`, or load
-`openapi.json` into an OpenAPI viewer or validator.
+get it, `go tool anetos dev` and open its `Path`: `/api/openapi.json`
+in the tracker, `/api/v1/openapi.json` in a project made with `anetos
+new --stack=api`. Or load `openapi.json` into an OpenAPI viewer or
+validator.
 
 ## Common problems
 

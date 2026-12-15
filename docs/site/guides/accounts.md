@@ -305,7 +305,7 @@ queue.Tries(5))`, where `anetos new` left a comment for it; see
 
 ### 6. Add organizations
 
-`make:orgs` gives the app organizations: the user's orgs, an org's
+`make:orgs` (since v0.9) gives the app organizations: the user's orgs, an org's
 members, teams and settings, invitations, transfer and deletion, as
 templ pages in `views/orgs.templ` and `views/org.templ`. `make:crud …
 --org` adds data an org owns, with roles on each row, and `--parent` its

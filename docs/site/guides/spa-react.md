@@ -40,6 +40,12 @@ hot reload and forwards `/api` to the app. It also rebuilds the app when
 Go code changes, and writes the client again (`go run . types`). See
 [Build a single-page app](spa.md#2-run-it) for the addresses.
 
+The notes are the app's, not each user's: `make:crud`'s endpoints let
+every client read and change all of them, and step 5 puts them behind
+the login, for every logged-in user. To keep a user's notes to
+themselves, give the model a user and check it in the handlers, or give
+the app organizations (step 10).
+
 ## Steps
 
 ### 1. Know where things are
@@ -328,7 +334,7 @@ app](spa.md#5-build-for-production) and [Deploy](deployment.md).
 
 ### 10. Add organizations
 
-`make:orgs` gives the app organizations: the user's orgs, an org's
+`make:orgs` (since v0.9) gives the app organizations: the user's orgs, an org's
 members, teams and settings, invitations, transfer and deletion: the
 API's endpoints and the SPA's pages, in `frontend/src/pages/Orgs` and
 `pages/Org`. `make:crud … --org` adds data an org owns, with roles on

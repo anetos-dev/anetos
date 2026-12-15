@@ -169,7 +169,10 @@ A kind's endpoints are under `/api/v1/orgs/{org}`, in the `res` group
 them. Each answer says what the user may do (`can`): an item `update`
 and `delete`, a list `create`, a resource's people `give`,
 `give_teams`, `invite` and `token`, from the same checks as the
-handlers'. `--nesting=inline` is `shallow`: an API has no parent's page
+handlers'. A resource's people are at `…/<table>/{id}/people`: `PUT` and
+`DELETE …/people/{who}` give a role (`{"role"}`) and take it away, where
+`{who}` is `user:<id>` or `team:<id>`, as each person's `who` in the
+list says. `--nesting=inline` is `shallow`: an API has no parent's page
 to list a child on.
 
 ### React, Vue and Svelte stacks
@@ -207,7 +210,10 @@ shared kind's list.
 
 The pages are folders under `frontend/src/routes/(user)/orgs/[org]/`,
 at the endpoints' paths (a task's list in `projects/[project]/tasks/`,
-its pages in `tasks/[id]/`), each loading its data in `+page.ts`; the
+its pages in `tasks/[id]/`; a `full` child's both under its chain, a
+subtask's list in `projects/[project]/tasks/[task]/subtasks/` and its
+pages in `projects/[project]/tasks/[task]/subtasks/[id]/`), each loading
+its data in `+page.ts`; the
 form, a child's section and the people cards are in
 `frontend/src/lib/components` (`TasksForm.svelte`,
 `TasksSection.svelte`, `ResourceCards.svelte`). `MainNav.svelte` links

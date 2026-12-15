@@ -363,8 +363,9 @@ const staffSeen = 50
 // request, for the request's logged-in user: a member with a seat in it,
 // or staff holding [EnterAny], whose entry is recorded as Group records
 // it (the admin's org pages). It returns [ErrNotMember] for anyone else,
-// db.ErrNotFound for a deleted org, and auth.ErrTokenScope for an API
-// token limited to a resource. Unlike [In], the work then has the user,
+// auth.ErrUnauthenticated with no logged-in user, db.ErrNotFound for a
+// deleted org, and auth.ErrTokenScope for an API token limited to a
+// resource. Unlike [In], the work then has the user,
 // and their grants, in the org.
 func Enter(ctx context.Context, org *Org) (context.Context, error) {
 	o, err := from(ctx)

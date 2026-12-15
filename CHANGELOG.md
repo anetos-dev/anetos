@@ -33,10 +33,12 @@ All notable changes to this project are documented here. The format follows
   transaction that creates a user: registration, a first social login)
   and `deletingUser` (first in the one that deletes an account; its
   `accountKept` error goes back to the settings page), doing nothing
-  until the app or `make:orgs` fills them in. In a project whose
+  until the app or `make:orgs` fills them in; in an API project,
+  `userCreated` only. In a project whose
   `make:auth` is from before v0.9, `make:orgs` writes the file and prints
   where to call the hooks (and the home URL's redirects in
-  `auth_test.go`); until those edits, `orgs_flows_test.go` fails.
+  `auth_test.go`); until those edits, `orgs_flows_test.go` (an API
+  project's `orgs_test.go`) fails.
 - `anetos make:crud --org` and `--parent` (GEN1b): an org's data
   generated in a web or API project with `make:orgs`. `--org` makes a
   resource with three roles of its own (`<kind>-manager`, `-editor`,
@@ -89,9 +91,9 @@ All notable changes to this project are documented here. The format follows
   grace. With `admin.orgs.update`, staff rename the org, change a
   member's role or remove them, add members to a team or take them off,
   resend or revoke an invitation, cancel the pending change and restore
-  a deleted org; making someone an owner or unmaking one takes their
-  password (and two-factor code) in that request. They never start a
-  transfer or a deletion. Each action takes the org's permission too
+  a deleted org; making someone an owner, or unmaking or removing one,
+  takes the staff member's password (and two-factor code) in that
+  request. They never start a transfer or a deletion. Each action takes the org's permission too
   (`orgs.manage`, `orgs.members`, `orgs.teams`, `orgs.invite`,
   `orgs.delete`, `orgs.transfer`), given globally. With `admin.Users`, a
   user's page lists their orgs and their roles in each.
@@ -122,13 +124,18 @@ All notable changes to this project are documented here. The format follows
   `orgs.EnterAny` and `orgs.Delete` (or, to cancel a transfer,
   `orgs.Transfer`) given globally (AD3a), as themselves, recorded as a
   staff entry; the owners are emailed as when one of them acts.
-- Staff entering orgs are recorded once per session and org, however
-  they go between orgs (it was once per org in a row), and the record
-  is the user's own in a session another user logs in to.
+- Staff entering orgs are recorded once per session, org and user,
+  however they go between orgs (AD3a). Before, a staff member was
+  recorded again on each return to an org, and not at all after another
+  user logged in to the same session.
 - `plugins/postmark` works with Anetos v0.9 too (`Requires`:
   `>= v0.2.0, < v0.10.0`) (after v0.8.0).
-- `make:admin` after `make:orgs` calls `setupAdmin` after `setupOrgs`
-  (GEN1a).
+- **BREAKING:** editing an org-owned record in the admin runs in its
+  org (AD3b), so the form's choices are that org's: a resource whose
+  `Query` has SQL written by hand naming an org-owned table now fails to
+  edit with `orgs.ErrRawSQL`, where v0.8 edited it across orgs. Keep
+  such a resource read-only, or write its query with the query builder
+  (`upgrade/v0.9.md`).
 - `make:auth`'s email verification link leads to `HomeURL`
   (`AUTH_HOME_URL`), as logging in does, not to `/dashboard`: after
   `make:orgs`, the user's org (E9b).
@@ -139,23 +146,16 @@ All notable changes to this project are documented here. The format follows
   too many attempts: their `Form` took the submit button, which has no
   name, for the field of such a message (E9b). `upgrade/v0.9.md` gives
   the line to change in an existing project.
-- `make:orgs` after `make:admin` moves `admin.go`'s `admin` role into
-  `setupOrgs` and calls `setupOrgs` before `setupAdmin` (AD3b): setup
-  added the admin's org-owned resources before package `orgs` knew
-  them, so their pages failed with no current org.
-- `make:orgs` and `make:crud --org` in an API project with an SPA wrote
-  the frontend's types twice (GEN3a).
-- The vue stack's `Select` with Bulma put the attributes it was given
-  (`name`, `id`, `aria-label`) on its wrapper, not on the `<select>`: a
-  select outside a `Field` posted nothing (GEN2b).
-- The org members page's role form, after a change, put the role's
-  select back to the role it showed first; it now resets only the
-  password and code (GEN2b).
+- The vue stack's and the Vue SPA's `Select` with Bulma (since v0.7) put
+  the attributes it was given (`name`, `id`, `aria-label`) on its
+  wrapper, not on the `<select>`: a select outside a `Field` posted
+  nothing (GEN2b). `upgrade/v0.9.md` gives the change for an existing
+  project.
 - The queue and cache conformance suites (`queue/queuetest`,
   `cache/cachetest`) tolerate a stalled machine: a check that a delay,
   lease or ttl still lasts counts only when it ran before the window
   could have ended, and otherwise runs again with a longer window, up to
-  four tries (D514). They now check halfway through each window too, so
+  four tries (CT1). They now check halfway through each window too, so
   a store that ends one early fails.
 
 ## [0.8.0] - 2026-12-13

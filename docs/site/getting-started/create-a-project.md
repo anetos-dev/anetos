@@ -27,6 +27,10 @@ compiles its views. Its flags:
 | `--stack` | `web` | `api` for an app that serves JSON only ([below](#an-api-instead)); `react`, `svelte` or `vue` for pages written as components ([below](#pages-in-react-vue-or-svelte)) |
 | `--css` | `anetos` | The CSS framework: `anetos`, the starter theme; `none`, components without classes and an almost empty stylesheet, for your own CSS; `pico`, `bootstrap` or `bulma`, components in that framework's markup, with its files; `tailwind`, components with Tailwind CSS's classes, compiled by `anetos dev` ([Style your app](../guides/styling.md#7-or-start-with-a-css-framework)). With `--stack=react`, `vue` or `svelte`, or `--frontend`, the frontend's components, with the framework from npm ([step 9](../guides/styling.md#9-style-a-react-vue-or-svelte-frontend)) |
 | `--module` | the folder's name | The Go module path, such as `github.com/you/blog` |
+| `--frontend` | none | With `--stack=api`: `react`, `vue` or `svelte`, a single-page app the binary serves at `/` ([below](#an-api-instead)) |
+| `--vite` | none | A frontend that Vite builds, in TypeScript (`--vite` or `--vite=ts`) or JavaScript (`--vite=js`): the web stack's layout loads it, an API project serves it at `/`. Not with `--frontend` or the react, vue and svelte stacks |
+| `--skip-install` | off | Write the files only: no downloading the dependencies, generating code or installing the frontend's packages |
+| `--no-agent` | off | No files for coding agents (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, the skills); [`agent:install`](../reference/cli.md#anetos-agentinstall-and-agentupdate) writes them later |
 
 ## Run it
 
@@ -39,6 +43,9 @@ go tool anetos dev   # http://localhost:8080
 tables of sessions, the cache and the queue. `anetos dev` builds and
 runs the app, and rebuilds it when you save a file: the page in your
 browser reloads by itself. Keep it running in a terminal of its own.
+If another program has port 8080, change it in `.env`: `HTTP_ADDR=:8081`,
+and `APP_URL=http://localhost:8081`, the address links in emails and
+login callbacks use.
 
 Open http://localhost:8080: a welcome page, in light or dark like your
 system. Edit `views/home.templ` and save to see it change; its text is

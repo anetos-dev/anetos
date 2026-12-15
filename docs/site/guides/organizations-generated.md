@@ -76,7 +76,10 @@ go test ./...
 `migrate` creates the tables of roles (package `auth/rbac`) and of orgs.
 `orgs_test.go` calls every route of `routes/orgs.go` as another org's
 owner, as a member without the permission it needs, and as one with it;
-it fails for a route you add there without testing it.
+it fails for a route you add there without testing it. In the web,
+react, vue and svelte stacks, `orgs_flows_test.go` follows the flows
+(invitations, owners, transfers, deletions); an API project, and so each
+SPA, has them in `orgs_test.go` and no `orgs_flows_test.go`.
 
 ### 3. Try it
 
@@ -84,9 +87,10 @@ it fails for a route you add there without testing it.
 go tool anetos dev
 ```
 
-Register: you land in your personal org (`/orgs/u-…/overview`). From
-`/orgs`, create an org, then invite someone from its members page. The
-emails go to the log (`MAIL_DRIVER=log`).
+Register: you land in your personal org (`/orgs/u-…/overview`); in an
+SPA, on your orgs (`/orgs`), where an org's first page is
+`/orgs/<slug>`. From `/orgs`, create an org, then invite someone from
+its members page. The emails go to the log (`MAIL_DRIVER=log`).
 
 | Page | What it does |
 |---|---|
@@ -107,15 +111,35 @@ they see what the team is given. On a resource's page a guest who
 manages it gives roles to those who hold one there, or invites by
 email. Removing a member, a team or an invitation asks first.
 
-In an API project, the same is under `/api/v1`: `GET`, `POST /orgs`;
-`/orgs/<slug>` (`GET`, `PUT` its name), `/members`, `/invitations`,
-`/teams`, `/change` (the pending transfer or deletion), `/transfer`,
-`/delete` and the steps' endpoints; `/transfers` and `/deleted-orgs`
-outside any org; and package `orgs`' endpoints for the invitee
-(`POST /invitations/lookup`, `accept`, `decline`, `GET /invitations`).
-Managing or joining orgs takes a token with every ability (a login's),
-not one limited to a resource.
-`openapi.json` describes them all.
+In an API project, the same is under `/api/v1`. `{user}` is a user's ID
+(a member's `user_id`), and `proof` stands for `password` and, with
+two-factor login on, `code`: a wrong one answers 422 on its field.
+
+| Endpoint | Body | What it does |
+|---|---|---|
+| `GET /orgs`, `POST /orgs` | `{slug, name}` | The user's orgs; a new org (201), the user its owner |
+| `GET /orgs/<slug>`, `PUT /orgs/<slug>` | `{name}` | The org, with the roles a member can be given (`roles`) and what the user may do (`can`); its new name |
+| `GET …/members` | | Its members and their role, to those who see them (no guest) |
+| `PUT …/members/{user}`, `DELETE …/members/{user}` | `{role, proof}`, `{proof}` | A member's role (`org-owner`, `org-admin` or `member`); taking them out. The proof only for making, unmaking or removing an owner |
+| `POST …/leave` | | Leaving the org |
+| `GET …/invitations`, `POST …/invitations` | `{email, role}` or `{email, team_id}`, and `proof` for an owner | The pending invitations; a new one (201), onto the org or into a team, not both |
+| `POST …/invitations/{id}/resend`, `DELETE …/invitations/{id}` | | Sending it again with a new link; revoking it |
+| `GET …/teams`, `POST …/teams`; `GET`, `PUT`, `DELETE …/teams/{id}` | `{name}` | The teams; a new one (201); a team, its new name, deleting it |
+| `POST …/teams/{id}/members`, `DELETE …/teams/{id}/members/{user}` | `{user}` | Adding a member to the team; taking them off |
+| `GET …/change` | | The pending transfer or deletion |
+| `POST …/transfer`, `POST …/transfer/confirm` | `{email, slug, proof}`, `{proof}` | Starting a transfer (the org's slug, typed to confirm); confirming it once the recipient accepted |
+| `POST …/change/approve` | `{proof}` | Another owner's approval |
+| `POST …/change/cancel` | | Cancelling it |
+| `POST …/delete` | `{slug, proof}` | Deleting the org, at once or once another owner approves |
+| `GET /transfers`; `POST /transfers/{id}/accept`, `/cancel` | `{proof}` to accept | The transfers offered to the user; accepting or declining one |
+| `GET /deleted-orgs`, `POST /deleted-orgs/{id}/restore` | | The deleted orgs the user may restore; restoring one |
+| `POST /invitations/lookup` | `{token}` | Package `orgs`': the invitation as the invitee sees it, without logging in |
+| `POST /invitations/accept`, `/decline` | `{token}` or `{id}` | Accepting (logged in with the invited address) or declining. `{id}` is an invitation's from `GET /invitations` |
+| `GET /invitations` | | The invitations to the user's verified address |
+
+`…` is `/orgs/<slug>`. Managing or joining orgs takes a token with every
+ability (a login's), not one limited to a resource. `openapi.json`
+describes every body and answer.
 
 ### 4. Point invitations at your client (API)
 
@@ -295,9 +319,10 @@ DB_DRIVER=postgres DB_URL="postgres://localhost/myapp_test?sslmode=disable" go t
   and lists what to add where you changed them. In a project whose
   `make:auth` predates v0.9 (no `accounts.go`), it writes `accounts.go`
   and lists where to call its hooks: `userCreated` where users are
-  created, `deletingUser` before an account is deleted, `handlers.HomeURL` in `setupAuth`, and the home
-  URL's redirects in `auth_test.go`. `orgs_flows_test.go` fails until
-  those calls are in.
+  created and, outside an API project, `deletingUser` before an account
+  is deleted, `handlers.HomeURL` in `setupAuth`, and the home URL's
+  redirects in `auth_test.go`. `orgs_flows_test.go` (an API project's
+  `orgs_test.go`) fails until those calls are in.
 - **An invitation's link opens the API, not the client**: set
   `ORGS_INVITE_URL` to your client's page (step 4).
 - **In the react, vue and svelte stacks, the invitation's page or a new API token's page

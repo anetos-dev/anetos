@@ -144,7 +144,7 @@ if !auth.TokenCan(c, "orders:write") {
 
 ### 6. Add organizations
 
-`make:orgs` gives the app organizations: the user's orgs, an org's
+`make:orgs` (since v0.9) gives the app organizations: the user's orgs, an org's
 members, teams and settings, invitations, transfer and deletion: JSON
 endpoints under `/api/v1`, in `openapi.json`. `make:crud … --org` adds
 data an org owns, with roles on each row, and `--parent` its children:
@@ -184,7 +184,11 @@ they write in an API project.
 | `POST /two-factor/disable` | yes | `password` | 204 |
 
 All paths are under `/api/v1`. The routes from `PUT /password` on need
-a token with every ability (`*`). Errors are [problem details](handlers.md#4-return-errors):
+a token with every ability (`*`). A token limited to one of an org's
+resources (`orgs.LimitTo`: `make:crud --org`'s `POST …/tokens`, an SPA's
+token card) works on that resource's endpoints only: every route here
+that needs a login, `GET /me` included, answers it 403
+(`auth.ErrTokenScope`). Errors are [problem details](handlers.md#4-return-errors):
 
 - 422 with `errors` for the fields: a wrong password or a disabled
   account is an error of the `email` field at login (of `challenge` at
