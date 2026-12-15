@@ -212,7 +212,17 @@ func TestIdleExpiryAndRefresh(t *testing.T) {
 func TestTamperedCookie(t *testing.T) {
 	c := newClient(t, DefaultConfig())
 	c.get(func(s *Session) { s.Put("admin", false) })
-	c.cookie = c.cookie[:len(c.cookie)-2] + "AA"
+	// Change each of the last two characters to one it isn't: a fixed
+	// "AA" left the cookie as it was when it ended so.
+	b := []byte(c.cookie)
+	for i := len(b) - 2; i < len(b); i++ {
+		if b[i] == 'A' {
+			b[i] = 'B'
+		} else {
+			b[i] = 'A'
+		}
+	}
+	c.cookie = string(b)
 	c.get(func(s *Session) {
 		if s.Has("admin") {
 			t.Error("tampered cookie accepted")

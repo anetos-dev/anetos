@@ -139,7 +139,7 @@ func TestTwoFactorChallenge(t *testing.T) {
 	if res := try(challenge, codes[0]); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Errorf("a used recovery code: %d", res.StatusCode)
 	}
-	for _, bad := range []string{"", "nonsense", challenge[:len(challenge)-2] + "xx", a.PasswordResetToken(&user{ID: "1"})} {
+	for _, bad := range []string{"", "nonsense", tamper(challenge), a.PasswordResetToken(&user{ID: "1"})} {
 		if res := try(bad, auth.TOTP(secret, now.Add(30*time.Second))); res.StatusCode != http.StatusUnauthorized {
 			t.Errorf("challenge %q: %d", bad, res.StatusCode)
 		}

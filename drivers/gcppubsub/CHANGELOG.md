@@ -7,6 +7,10 @@ tagged `drivers/gcppubsub/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- `google.golang.org/api` v0.318.0 (was v0.317.0) and
+  `google.golang.org/grpc` v1.85.1 (was v1.85.0) (#34, R9).
+
 ## [0.8.0] - 2026-12-13
 
 Released with the framework's v0.8.0. No changes of its own;

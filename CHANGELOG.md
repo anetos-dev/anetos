@@ -139,6 +139,12 @@ All notable changes to this project are documented here. The format follows
 - `make:auth`'s email verification link leads to `HomeURL`
   (`AUTH_HOME_URL`), as logging in does, not to `/dashboard`: after
   `make:orgs`, the user's org (E9b).
+- Dependencies updated in the core, `admin`, the cli, the drivers,
+  postmark and the examples (R9, Dependabot, #34): among them
+  `golang.org/x/crypto` v0.61.0, `golang.org/x/text` v0.45.0, the MCP
+  Go SDK v1.9.1, `golang.org/x/vuln` v1.11.0, `golang.org/x/tools`
+  v0.54.0, `google.golang.org/api` v0.318.0, `google.golang.org/grpc`
+  v1.85.1 and the Gemini SDK v1.82.0.
 
 ### Fixed
 - The single-page apps of `anetos new --frontend=react|vue|svelte` (since

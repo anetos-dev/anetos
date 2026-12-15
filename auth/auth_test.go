@@ -552,7 +552,7 @@ func TestTokens(t *testing.T) {
 	if _, err := a.CheckPasswordResetToken(ctx, tok); !errors.Is(err, auth.ErrInvalidToken) {
 		t.Errorf("reset token after the password changed: %v", err)
 	}
-	if _, err := a.CheckPasswordResetToken(ctx, tok[:len(tok)-2]+"xx"); !errors.Is(err, auth.ErrInvalidToken) {
+	if _, err := a.CheckPasswordResetToken(ctx, tamper(tok)); !errors.Is(err, auth.ErrInvalidToken) {
 		t.Errorf("tampered token: %v", err)
 	}
 
@@ -889,4 +889,19 @@ func TestConfigErrorsInOrder(t *testing.T) {
 			t.Fatalf("the messages changed order:\n%s\n%s", first, err)
 		}
 	}
+}
+
+// tamper changes the last two characters of a token, each to one it
+// isn't, so the result never equals the token (replacing them with a
+// fixed "xx" did, at least once in 4,096 runs).
+func tamper(tok string) string {
+	b := []byte(tok)
+	for i := len(b) - 2; i < len(b); i++ {
+		if b[i] == 'x' {
+			b[i] = 'y'
+		} else {
+			b[i] = 'x'
+		}
+	}
+	return string(b)
 }
