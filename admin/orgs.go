@@ -421,6 +421,27 @@ func (oa *orgAdmin) sections(c *web.Ctx, row orgs.Org) ([]section, error) {
 	}
 	out = append(out, section{"Invitations", body})
 
+	// Its records, of the org-owned resources the staff member may view
+	// (D557).
+	var records []orgRecordsView
+	for _, res := range oa.p.res {
+		if or, ok := res.(ownedResource); ok {
+			v, err := or.orgRecords(c, &row)
+			if err != nil {
+				return nil, err
+			}
+			if v != nil {
+				records = append(records, *v)
+			}
+		}
+	}
+	if len(records) > 0 {
+		if body, err = part("orgrecords", records); err != nil {
+			return nil, err
+		}
+		out = append(out, section{"Records", body})
+	}
+
 	if change != nil {
 		cv := orgChangeView{CSRF: csrf, Kind: changeKind(change.Kind), What: strings.ToLower(changeKind(change.Kind)), Step: changeStep(change.State),
 			StartedBy: u.name(change.StartedBy), Expires: timeText(c, change.ExpiresAt)}

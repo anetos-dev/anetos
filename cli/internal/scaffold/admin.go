@@ -51,6 +51,9 @@ type AdminResult struct {
 	// tracks AI usage (TrackUsage): setupAdmin adds the activity and the
 	// AI usage widget.
 	Audit, AI bool
+	// Orgs says the app has organizations (orgs.New, anetos make:orgs):
+	// setupAdmin adds the orgs pages (admin.Orgs).
+	Orgs bool
 }
 
 // adminCall is what make:admin puts in setup in place of make:auth's call.
@@ -160,6 +163,9 @@ func MakeAdmin(root string) (AdminResult, error) {
 	if res.AI, err = projectCalls(root, "TrackUsage("); err != nil {
 		return res, err
 	}
+	if res.Orgs, err = projectCalls(root, "orgs.New("); err != nil {
+		return res, err
+	}
 	// The test logs in with make:auth's test helper, and gives the
 	// admin role.
 	if res.RBAC && rootNames["authRegister"] && !rootNames["TestAdminAccess"] {
@@ -175,10 +181,10 @@ func MakeAdmin(root string) (AdminResult, error) {
 		envBefore[name] = b
 	}
 	data := struct {
-		Module                                               string
-		RBAC, Users, Disabled, Verified, Handlers, Audit, AI bool
+		Module                                                     string
+		RBAC, Users, Disabled, Verified, Handlers, Audit, AI, Orgs bool
 	}{mod, res.RBAC, res.Users, res.Disabled, has("EmailVerifiedAt"),
-		handlerNames["SendVerification"] && handlerNames["SendPasswordReset"], res.Audit, res.AI}
+		handlerNames["SendVerification"] && handlerNames["SendPasswordReset"], res.Audit, res.AI, res.Orgs}
 	out := make([][]byte, len(files))
 	for i, f := range files {
 		if out[i], err = render("templates/admin/"+f[0], "", data); err != nil {

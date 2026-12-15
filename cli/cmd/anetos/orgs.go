@@ -80,11 +80,14 @@ func makeOrgs(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if res.Hooked {
 		fmt.Fprintln(stdout, "updated app/handlers/accounts.go: the account hooks know orgs")
 	}
-	if res.Wired {
-		fmt.Fprintln(stdout, "updated main.go: setup calls setupOrgs")
-	}
 	if res.AdminRoles {
-		fmt.Fprintln(stdout, "updated admin.go: rbac.New has the org roles (app/access)")
+		fmt.Fprintln(stdout, "updated admin.go: its roles moved to setupOrgs (orgs.go), with the org roles (app/access); setupAdmin adds the orgs pages")
+	}
+	switch {
+	case res.Wired && res.AdminRoles:
+		fmt.Fprintln(stdout, "updated main.go: setup calls setupOrgs before setupAdmin")
+	case res.Wired:
+		fmt.Fprintln(stdout, "updated main.go: setup calls setupOrgs")
 	}
 	if res.Scheduled {
 		fmt.Fprintln(stdout, "updated main.go: schedules prunes expired invitations")

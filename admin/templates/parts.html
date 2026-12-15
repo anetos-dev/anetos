@@ -167,3 +167,10 @@
 </tr>{{end}}</tbody></table></div>
 <p class="help">Their roles in an organization are changed on its page.</p>
 {{else}}<p class="empty">In no organization.</p>{{end}}{{end}}
+
+{{define "orgrecords"}}<div class="table"><table>
+<thead><tr><th>Records</th><th>In this organization</th><th></th></tr></thead>
+<tbody>{{range .}}<tr>
+  <td><a href="{{.ListURL}}">{{.Title}}</a></td><td>{{.Count}}</td>
+  <td class="actions">{{if .NewURL}}<a class="button" href="{{.NewURL}}">{{.New}}</a>{{end}}</td>
+</tr>{{end}}</tbody></table></div>{{end}}

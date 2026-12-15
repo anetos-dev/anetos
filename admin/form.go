@@ -17,6 +17,7 @@ import (
 	"anetos.dev/anetos/db"
 	"anetos.dev/anetos/i18n"
 	"anetos.dev/anetos/internal/naming"
+	"anetos.dev/anetos/orgs"
 	"anetos.dev/anetos/validate"
 	"anetos.dev/anetos/view"
 	"anetos.dev/anetos/web"
@@ -264,6 +265,7 @@ func inputValue(v reflect.Value) string {
 
 // formPage is a create or edit page.
 type formPage struct {
+	Org      string // an org-owned record's org (D555, D556)
 	Action   string
 	Cancel   string
 	Submit   string
@@ -276,12 +278,24 @@ func (r *res[T, F]) renderForm(c *web.Ctx, title, action, cancel, submit string,
 	if err != nil {
 		return err
 	}
-	return r.p.render(c, "form", page{Title: title, Crumbs: crumbs, Data: formPage{Action: action, Cancel: cancel, Submit: submit, Fields: fields}})
+	fp := formPage{Action: action, Cancel: cancel, Submit: submit, Fields: fields}
+	if org, ok := orgs.Current(c); ok && r.in.owned {
+		fp.Org = org.Name + " (" + org.Slug + ")"
+	}
+	return r.p.render(c, "form", page{Title: title, Crumbs: crumbs, Data: fp})
 }
 
 func (r *res[T, F]) newPage(c *web.Ctx) error {
 	var zero T
-	return r.renderForm(c, "New "+strings.ToLower(r.Label), r.url(""), r.url(""), "Create", r.Edit(zero),
+	action := r.url("")
+	if r.in.owned {
+		org, ok := orgs.Current(c)
+		if !ok {
+			return r.pickOrg(c)
+		}
+		action += "?org=" + strconv.FormatInt(org.ID, 10)
+	}
+	return r.renderForm(c, "New "+strings.ToLower(r.Label), action, r.url(""), "Create", r.Edit(zero),
 		r.crumbs(navItem{Title: "New"}))
 }
 
@@ -364,7 +378,11 @@ func (r *res[T, F]) outOfScope(back string) web.Responder {
 func (r *res[T, F]) create(c *web.Ctx, in F) (web.Responder, error) {
 	var row T
 	if err := r.save(c, r.Edit(row), in, &row, true); errors.Is(err, errOutOfScope) {
-		return r.outOfScope(r.url("/new")), nil
+		back := r.url("/new")
+		if org, ok := orgs.Current(c); ok && r.in.owned {
+			back += "?org=" + strconv.FormatInt(org.ID, 10)
+		}
+		return r.outOfScope(back), nil
 	} else if err != nil {
 		return nil, err
 	}

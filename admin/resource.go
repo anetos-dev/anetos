@@ -69,6 +69,9 @@ type Filter[T any] struct {
 	Choices []Choice
 	// Apply narrows q to the records matching value.
 	Apply func(q *db.Q[T], value string) *db.Q[T]
+	// load gives the choices at each request, for the value asked: the
+	// Org filter's (D554).
+	load func(ctx context.Context, value string) ([]Choice, error)
 }
 
 // Equals returns a filter keeping the records whose column equals the
@@ -185,6 +188,11 @@ type resource interface {
 	count(ctx context.Context) (int64, error)
 }
 
+// ownedResource is a resource whose records may be an org's (res).
+type ownedResource interface {
+	orgRecords(ctx context.Context, org *orgs.Org) (*orgRecordsView, error)
+}
+
 // resInfo is what the panel knows about a resource.
 type resInfo struct {
 	Name     string
@@ -212,6 +220,14 @@ func (in *resInfo) perms() []rbac.Permission { return PermissionsOf(in.Name, in.
 
 // Add adds a resource to the panel and declares its permissions. Add the
 // resources before [Panel.Mount].
+//
+// A model an org owns (package orgs: Orgs.Own before Add) is shown to
+// staff holding orgs.EnterAny only, across orgs: its list gains the Org
+// column (the org's name) and an Org filter (?org=, the org's ID);
+// creating a record asks for the org first and runs the form in it;
+// editing one runs in its own org, so the form's choices (Resource.Choices)
+// are that org's. The resource's permissions decide, not the staff
+// member's roles in the org.
 func Add[T, F any](p *Panel, r Resource[T, F]) error {
 	res, err := build(p, r)
 	if err != nil {
@@ -243,15 +259,21 @@ func build[T, F any](p *Panel, r Resource[T, F]) (*res[T, F], error) {
 	owned := false
 	if o, ok := lookupOrgs(p.app); ok && o.Owns(new(T)) {
 		owned = true
-		org := Column[T]{Label: "Org", Column: "org_id", Sortable: true}
+		// Not sortable: it shows names, and would sort by ID.
+		org := Column[T]{Label: "Org", Column: "org_id"}
 		hasOrg := func(cs []Column[T]) bool {
 			return slices.ContainsFunc(cs, func(c Column[T]) bool { return c.Column == "org_id" })
 		}
 		if len(r.Columns) > 0 && !hasOrg(r.Columns) {
-			r.Columns = append([]Column[T]{org}, r.Columns...)
+			// Second: the first links to the record, and the org's name to
+			// the org (D554).
+			r.Columns = slices.Insert(r.Columns, 1, org)
 		}
 		if len(r.Details) > 0 && !hasOrg(r.Details) {
 			r.Details = append([]Column[T]{org}, r.Details...)
+		}
+		if !slices.ContainsFunc(r.Filters, func(f Filter[T]) bool { return f.Name == "org" }) {
+			r.Filters = append([]Filter[T]{orgFilter[T]()}, r.Filters...)
 		}
 	}
 	table, key, err := db.KeyOf(new(T))
@@ -346,9 +368,7 @@ func build[T, F any](p *Panel, r Resource[T, F]) (*res[T, F], error) {
 		in: resInfo{
 			Name: r.Name, Title: r.PluralLabel, Singular: r.Label,
 			soft: soft, editable: r.Edit != nil,
-			// Not for an org-owned model until the admin asks for the org
-			// (AD2).
-			create: r.Edit != nil && !r.NoCreate && !owned, delete: !r.NoDelete, owned: owned,
+			create: r.Edit != nil && !r.NoCreate, delete: !r.NoDelete, owned: owned,
 		},
 	}
 	return res, nil
@@ -429,6 +449,12 @@ func (r *res[T, F]) mount(g *web.Router) {
 	}
 	n := "admin." + r.Name + "."
 	need := func(kind string) *web.Router { return g.With(rbac.Require(r.in.perm(kind))) }
+	// An org-owned record is created in the org picked first, and
+	// edited in its own (D555, D556).
+	creating, editing := need("create"), need("update")
+	if r.in.owned {
+		creating, editing = creating.With(r.inPickedOrg), editing.With(r.inRecordOrg)
+	}
 	need("view").Get("/", r.index).Name(n + "index")
 	if r.in.soft && r.in.delete {
 		need("delete").Get("/trash", r.trash).Name(n + "trash")
@@ -436,13 +462,13 @@ func (r *res[T, F]) mount(g *web.Router) {
 		need("delete").Post("/{id}/force-delete", r.p.confirmFirst(r.forceDelete)).Name(n + "force-delete")
 	}
 	if r.in.create {
-		need("create").Get("/new", r.newPage).Name(n + "new")
-		need("create").Post("/", web.H(r.create)).Name(n + "create")
+		creating.Get("/new", r.newPage).Name(n + "new")
+		creating.Post("/", web.H(r.create)).Name(n + "create")
 	}
 	need("view").Get("/{id}", r.show).Name(n + "show")
 	if r.in.editable {
-		need("update").Get("/{id}/edit", r.edit).Name(n + "edit")
-		need("update").Post("/{id}", web.H(r.update)).Name(n + "update")
+		editing.Get("/{id}/edit", r.edit).Name(n + "edit")
+		editing.Post("/{id}", web.H(r.update)).Name(n + "update")
 	}
 	if r.in.delete {
 		need("delete").Post("/{id}/delete", r.p.confirmFirst(r.delete)).Name(n + "delete")

@@ -153,13 +153,168 @@ func TestMakeOrgsWithAdmin(t *testing.T) {
 				}
 			}
 			main := read(t, filepath.Join(dir, "main.go"))
-			if !strings.Contains(main, "setupOrgs(app") || !strings.Contains(main, "setupAdmin(app") {
-				t.Errorf("main.go doesn't call both:\n%s", main)
+			if o, a := strings.Index(main, "setupOrgs(app"), strings.Index(main, "setupAdmin(app"); o < 0 || a < 0 || o > a {
+				t.Errorf("main.go doesn't call setupOrgs, then setupAdmin:\n%s", main)
+			}
+			// The admin has the orgs pages, and the app one rbac.New.
+			admin, orgsGo := read(t, filepath.Join(dir, "admin.go")), read(t, filepath.Join(dir, "orgs.go"))
+			if !strings.Contains(admin, "admin.Orgs(p)") {
+				t.Errorf("admin.go doesn't add the orgs pages:\n%s", admin)
+			}
+			if n := strings.Count(admin+orgsGo+main, "rbac.New("); n != 1 {
+				t.Errorf("%d calls of rbac.New", n)
+			}
+			if order[0] == "make:admin" && !strings.Contains(orgsGo, `{Name: "admin", Title: "Administrator", Super: true}`) {
+				t.Errorf("setupOrgs lost make:admin's role:\n%s", orgsGo)
+			}
+			// An org kind in the admin: staff see its records and the orgs.
+			for _, args := range [][]string{{"make:crud", "Project", "name:string", "--org"}, {"make:admin-resource", "Project"}} {
+				if code, out, errOut := runCmd(t, args...); code != 0 {
+					t.Fatalf("%s: %d\n%s\n%s", args[0], code, out, errOut)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, "admin_orgs_test.go"), []byte(adminOrgsTest), 0o644); err != nil {
+				t.Fatal(err)
 			}
 			goIn(t, dir, nil, "test", "-count=1", "./...")
 		})
 	}
 }
+
+// TestMakeOrgsAfterChangedAdmin checks make:orgs after make:admin when
+// main.go or admin.go changed: setupOrgs sets up the roles either way,
+// and the steps it prints, once made, give an app that builds and passes
+// its tests.
+func TestMakeOrgsAfterChangedAdmin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates, builds and tests projects")
+	}
+	repo, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(t.TempDir(), "team")
+	if code, out, errOut := runCmd(t, "new", base, "--replace", repo); code != 0 {
+		t.Fatalf("new: %d\n%s\n%s", code, out, errOut)
+	}
+	t.Chdir(base)
+	for _, cmd := range []string{"make:auth", "make:admin"} {
+		if code, out, errOut := runCmd(t, cmd); code != 0 {
+			t.Fatalf("%s: %d\n%s\n%s", cmd, code, out, errOut)
+		}
+	}
+	const setupAdmin = "\tif err := setupAdmin(app, srv.Router(), sessions, a); err != nil {\n"
+	const setupOrgs = "\tif _, err := setupOrgs(app, srv.Router(), sessions, a); err != nil {\n\t\treturn nil, err\n\t}\n"
+	edit := func(t *testing.T, file, old, new string) {
+		t.Helper()
+		src := read(t, file)
+		if !strings.Contains(src, old) {
+			t.Fatalf("%s lacks %q", file, old)
+		}
+		if err := os.WriteFile(file, []byte(strings.Replace(src, old, new, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyTo := func(t *testing.T, name string) string {
+		t.Helper()
+		dir := filepath.Join(filepath.Dir(base), name)
+		if err := os.CopyFS(dir, os.DirFS(base)); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(dir)
+		return dir
+	}
+
+	t.Run("main.go changed", func(t *testing.T) {
+		dir := copyTo(t, "main-changed")
+		edit(t, "main.go", "\t// The admin interface (anetos make:admin) at ADMIN_PATH (/admin).\n", "\t// The admin.\n")
+		code, out, errOut := runCmd(t, "make:orgs")
+		if code != 0 || !strings.Contains(out, "call setupOrgs (orgs.go) before setupAdmin") || strings.Contains(out, "updated main.go: setup calls setupOrgs") {
+			t.Fatalf("make:orgs: %d\n%s\n%s", code, out, errOut)
+		}
+		if admin := read(t, "admin.go"); strings.Contains(admin, "rbac.New(") || !strings.Contains(admin, "admin.Orgs(p)") {
+			t.Errorf("admin.go:\n%s", admin)
+		}
+		edit(t, "main.go", setupAdmin, setupOrgs+setupAdmin)
+		goIn(t, dir, nil, "test", "-count=1", ".")
+	})
+
+	t.Run("admin.go changed", func(t *testing.T) {
+		dir := copyTo(t, "admin-changed")
+		edit(t, "admin.go", `{{Name: "admin", Title: "Administrator", Super: true}}`,
+			`{{Name: "admin", Title: "Administrator", Super: true}, {Name: "support", Title: "Support"}}`)
+		before := read(t, "admin.go")
+		code, out, errOut := runCmd(t, "make:orgs")
+		if code != 0 || !strings.Contains(out, "remove its rbac.New") || !strings.Contains(out, "before setupAdmin") ||
+			!strings.Contains(out, "admin.Orgs(p)") || strings.Contains(out, "call setupOrgs after it") {
+			t.Fatalf("make:orgs: %d\n%s\n%s", code, out, errOut)
+		}
+		if read(t, "admin.go") != before {
+			t.Error("make:orgs changed the changed admin.go")
+		}
+		if !strings.Contains(read(t, "orgs.go"), `{Name: "admin", Title: "Administrator", Super: true}`) {
+			t.Error("setupOrgs doesn't set up the admin role")
+		}
+		// The printed steps: the roles out of setupAdmin, setupOrgs first,
+		// the orgs pages.
+		admin := read(t, "admin.go")
+		start := strings.Index(admin, "\t// Roles and permissions")
+		end := strings.Index(admin, "\tp, err := admin.New(")
+		if start < 0 || end < start {
+			t.Fatalf("admin.go:\n%s", admin)
+		}
+		admin = admin[:start] + admin[end:]
+		admin = strings.Replace(admin, "\t\"anetos.dev/anetos/auth/rbac\"\n\t\"anetos.dev/anetos/db/migrate\"\n", "", 1)
+		admin = strings.Replace(admin, "\tif err := admin.Roles(p); err != nil {\n\t\treturn err\n\t}\n",
+			"\tif err := admin.Roles(p); err != nil {\n\t\treturn err\n\t}\n\tif err := admin.Orgs(p); err != nil {\n\t\treturn err\n\t}\n", 1)
+		if err := os.WriteFile("admin.go", []byte(admin), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		edit(t, "main.go", setupAdmin, setupOrgs+setupAdmin)
+		goIn(t, dir, nil, "test", "-count=1", ".")
+	})
+}
+
+// adminOrgsTest is a test TestMakeOrgsWithAdmin adds to the project:
+// staff holding orgs.EnterAny see an org's projects and the orgs.
+const adminOrgsTest = `package main
+
+import (
+	"testing"
+	"time"
+
+	"anetos.dev/anetos/auth/rbac"
+	"anetos.dev/anetos/db"
+	"anetos.dev/anetos/orgs"
+
+	"team/app/models"
+)
+
+func TestAdminOrgs(t *testing.T) {
+	app := authRegister(t)
+	ctx := app.Context()
+	ada, err := db.Query[models.User](ctx).Where(models.UserCols.Email.Eq("ada@example.com")).First()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Query[models.User](ctx).WhereKeys(ada.ID).Update(db.C("email_verified_at").Set(time.Now().UTC())); err != nil {
+		t.Fatal(err)
+	}
+	if err := rbac.Grant(ctx, ada.AuthID(), rbac.Global, "admin.access", "admin.projects.view", "admin.projects.create", "admin.orgs.view", orgs.EnterAny); err != nil {
+		t.Fatal(err)
+	}
+	acme, err := orgs.Create(orgs.As(ctx, nil, ada.AuthID()), "acme", "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(orgs.In(ctx, acme), &models.Project{Name: "Rocket"}); err != nil {
+		t.Fatal(err)
+	}
+	app.Get("/admin/projects").AssertOK().AssertSee("Rocket", "Acme")
+	app.Get("/admin/projects/new").AssertOK().AssertSee("which organization?")
+	app.Get("/admin/orgs").AssertOK().AssertSee("Acme")
+}
+`
 
 // TestMakeOrgsHandEdited checks make:orgs in a project whose files it
 // edits were changed: it writes its own files, and lists the edits left

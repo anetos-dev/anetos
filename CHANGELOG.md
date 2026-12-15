@@ -22,9 +22,9 @@ All notable changes to this project are documented here. The format follows
   `ORGS_INVITE_URL` pointing at the client in an API project; managing
   or joining orgs through the API takes a token with every ability, not
   limited to a resource. With `make:admin`, in either order, the project
-  builds and passes its tests (after `make:admin`, its `rbac.New` gets
-  the org roles; after `make:orgs`, `make:admin` sets up no roles of its
-  own, as in any app with roles). Guide "Generate organizations".
+  builds and passes its tests (after `make:admin`, `setupOrgs` sets up
+  the roles, the admin's among them, since AD3b; after `make:orgs`,
+  `make:admin` sets up no roles of its own, as in any app with roles). Guide "Generate organizations".
 - `make:auth` writes `app/handlers/accounts.go`, the account hooks
   (GEN1a): `HomeURL` (where logging in leads), `userCreated` (in the
   transaction that creates a user: registration, a first social login)
@@ -89,6 +89,13 @@ All notable changes to this project are documented here. The format follows
   (`orgs.manage`, `orgs.members`, `orgs.teams`, `orgs.invite`,
   `orgs.delete`, `orgs.transfer`), given globally. With `admin.Users`, a
   user's page lists their orgs and their roles in each.
+- Org-owned records in the admin (AD3b): their list's Org column shows
+  the org's name, linked to its admin page, and an Org filter (`?org=`)
+  narrows it to one org; creating one asks for the org first and runs
+  the form in it, editing one runs in its org, so a select's choices are
+  that org's; an org's admin page lists its records of each resource,
+  with links. `make:admin` with organizations, and `make:orgs` with the
+  admin, add `admin.Orgs(p)` to `setupAdmin`.
 - `orgs.Enter(ctx, org)` (AD3a): `ctx` in the org for the request's
   user, with their grants, as `Orgs.Group` lets them in (a member, or
   staff holding `EnterAny`, recorded); `orgs.ErrNoOwner` (409) for
@@ -109,6 +116,10 @@ All notable changes to this project are documented here. The format follows
   (GEN1a).
 
 ### Fixed
+- `make:orgs` after `make:admin` moves `admin.go`'s `admin` role into
+  `setupOrgs` and calls `setupOrgs` before `setupAdmin` (AD3b): setup
+  added the admin's org-owned resources before package `orgs` knew
+  them, so their pages failed with no current org.
 - `make:orgs` and `make:crud --org` in an API project with an SPA wrote
   the frontend's types twice (GEN3a).
 - The vue stack's `Select` with Bulma put the attributes it was given

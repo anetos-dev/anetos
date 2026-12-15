@@ -266,3 +266,40 @@ func TestProjectCalls(t *testing.T) {
 		t.Errorf("audit: %v, %v", found, err)
 	}
 }
+
+// TestAdminWithoutRoles checks that make:orgs finds make:admin's roles
+// in the admin.go it writes, takes them out with their imports, and adds
+// the orgs pages; and leaves a changed admin.go alone.
+func TestAdminWithoutRoles(t *testing.T) {
+	src, err := render("templates/admin/setup.go.tmpl", "", map[string]any{"Module": "shop", "RBAC": true, "Users": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "admin.go")
+	for _, eol := range []string{"\n", "\r\n"} {
+		if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(src), "\n", eol)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := adminWithoutRoles(file)
+		if err != nil || out == nil {
+			t.Fatalf("adminWithoutRoles: %v", err)
+		}
+		s := string(out)
+		if strings.Contains(s, "rbac.") || strings.Contains(s, "migrate") || !strings.Contains(s, "admin.Orgs(p)") {
+			t.Errorf("admin.go:\n%s", s)
+		}
+		if strings.Index(s, "admin.Orgs(p)") < strings.Index(s, "admin.Roles(p)") {
+			t.Error("the orgs pages before the roles pages")
+		}
+	}
+	changed := strings.Replace(string(src), `Title: "Administrator"`, `Title: "Admin"`, 1)
+	if err := os.WriteFile(file, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := adminWithoutRoles(file); err != nil || out != nil {
+		t.Errorf("a changed admin.go: %v %q", err, out)
+	}
+	if out, err := adminWithoutRoles(filepath.Join(t.TempDir(), "none.go")); err != nil || out != nil {
+		t.Errorf("no admin.go: %v %q", err, out)
+	}
+}

@@ -109,10 +109,17 @@ func (r *res[T, F]) listed(c *web.Ctx, q *db.Q[T], lp *listPage) (*db.Q[T], erro
 		if fv.Title == "" {
 			fv.Title = humanize(f.Name)
 		}
-		for _, ch := range f.Choices {
+		choices := f.Choices
+		if f.load != nil {
+			var err error
+			if choices, err = f.load(c, v); err != nil {
+				return nil, err
+			}
+		}
+		for _, ch := range choices {
 			fv.Choices = append(fv.Choices, choiceView{ch.Value, ch.Label, ch.Value == v})
 		}
-		if v != "" && slices.ContainsFunc(f.Choices, func(ch Choice) bool { return ch.Value == v }) {
+		if v != "" && slices.ContainsFunc(choices, func(ch Choice) bool { return ch.Value == v }) {
 			q = f.Apply(q, v)
 		}
 		lp.Filters = append(lp.Filters, fv)
@@ -166,12 +173,17 @@ func (r *res[T, F]) headers(c *web.Ctx, sort string) []header {
 	return out
 }
 
-// cells renders a record's columns.
-func (r *res[T, F]) cells(c *web.Ctx, row T, cols []Column[T]) []template.HTML {
+// cells renders a record's columns; an org-owned record's org from
+// names (orgNames). In a list, the first cell links to the record.
+func (r *res[T, F]) cells(c *web.Ctx, row T, cols []Column[T], names map[int64]orgs.Org, list bool) []template.HTML {
 	rv := reflect.ValueOf(row)
 	out := make([]template.HTML, len(cols))
 	for i, col := range cols {
 		var v any
+		if r.in.owned && col.Value == nil && col.Column == "org_id" {
+			out[i] = r.orgCell(c, r.orgOf(row), names, !list || i > 0)
+			continue
+		}
 		if col.Value != nil {
 			v = col.Value(row)
 		} else {
@@ -212,9 +224,13 @@ func (r *res[T, F]) list(c *web.Ctx, trash bool) error {
 	if pg.CurrentPage < pg.LastPage {
 		lp.Next = web.PageURL(c, pg.CurrentPage+1)
 	}
+	names, err := r.orgNames(c, pg.Data)
+	if err != nil {
+		return err
+	}
 	for _, row := range pg.Data {
 		k := r.keyText(row)
-		lr := listRow{Key: k, URL: r.url("/" + k), Cells: r.cells(c, row, r.Columns)}
+		lr := listRow{Key: k, URL: r.url("/" + k), Cells: r.cells(c, row, r.Columns, names, true)}
 		if trash {
 			lr.URL = ""
 			if r.can(c, "delete") {
@@ -250,6 +266,12 @@ func (r *res[T, F]) list(c *web.Ctx, trash bool) error {
 		}
 		if r.in.create && r.can(c, "create") {
 			lp.NewURL = r.url("/new")
+			// A list of one org's records: new ones in it.
+			if v := c.Query("org"); r.in.owned && v != "" {
+				if _, err := liveOrg(c, v); err == nil {
+					lp.NewURL += "?org=" + url.QueryEscape(v)
+				}
+			}
 		}
 		if r.in.soft && r.can(c, "delete") {
 			lp.TrashURL = r.url("/trash")
@@ -286,7 +308,11 @@ func (r *res[T, F]) show(c *web.Ctx) error {
 		cols = r.Columns
 	}
 	sp := showPage{}
-	for i, v := range r.cells(c, row, cols) {
+	names, err := r.orgNames(c, []T{row})
+	if err != nil {
+		return err
+	}
+	for i, v := range r.cells(c, row, cols, names, false) {
 		sp.Lines = append(sp.Lines, line{cols[i].Label, v})
 	}
 	k := r.keyText(row)

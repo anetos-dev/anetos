@@ -35,7 +35,14 @@ func setupOrgs(app *anetos.App, r *web.Router, [[if not .API]]sessions *session.
 	if err := runner.Add(rbac.Migrations(), orgs.Migrations()); err != nil {
 		return nil, err
 	}
+[[- if .AdminRole]]
+	// The admin role (anetos make:admin: every permission) and the app's
+	// roles (app/access).
+	roles := append([]rbac.Role{{Name: "admin", Title: "Administrator", Super: true}}, access.Roles...)
+	reg, err := rbac.New(app, access.Permissions, roles...)
+[[- else]]
 	reg, err := rbac.New(app, access.Permissions, access.Roles...)
+[[- end]]
 	if err != nil {
 		return nil, err
 	}

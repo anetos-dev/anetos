@@ -147,7 +147,14 @@ Next:
 		next = `
 The app sets up roles already (rbac.New): give admin.access, and the
 resources' admin.<name>.view/create/update/delete, with a role of yours.
-
+`
+		if res.Orgs {
+			next += `The orgs pages and the org-owned records need orgs.enter-any too
+(orgs.EnterAny); their actions, the org's permissions (orgs.manage,
+orgs.members, orgs.teams, orgs.invite, orgs.delete, orgs.transfer).
+`
+		}
+		next += `
 Next:
   go tool anetos make:admin-resource Post   a resource per model (app/admin)
   go tool anetos dev                        then open /admin

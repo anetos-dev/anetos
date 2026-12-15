@@ -38,6 +38,20 @@ type ProjectForm struct {
 	Name string `json:"name" validate:"required"`
 }
 
+// Task is an org-owned model whose form picks one of the org's projects.
+type Task struct {
+	db.Model
+	orgs.Owned
+	ProjectID int64  `db:"project_id"`
+	Title     string `db:"title"`
+}
+
+// TaskForm edits a task.
+type TaskForm struct {
+	ProjectID int64  `json:"project_id" admin:"select"`
+	Title     string `json:"title" validate:"required"`
+}
+
 var orgMigrations = migrate.NewSet("orgapp")
 
 func init() {
@@ -46,6 +60,15 @@ func init() {
 			t.ID()
 			orgs.OwnedColumns(t)
 			t.String("name", 100)
+			t.Timestamps()
+		})
+	}, nil)
+	orgMigrations.AddFunc("2026_12_15_100000_create_tasks", func(s *migrate.Schema) error {
+		return s.Create("tasks", func(t *migrate.Table) {
+			t.ID()
+			orgs.OwnedColumns(t)
+			t.BigInteger("project_id")
+			t.String("title", 100)
 			t.Timestamps()
 		})
 	}, nil)
@@ -78,7 +101,7 @@ func setupOrgs(app *anetos.App) (*web.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := o.Own(Project{}); err != nil {
+	if err := o.Own(Project{}, Task{}); err != nil {
 		return nil, err
 	}
 	// Every user's address is verified: "<id>@example.com".
@@ -150,6 +173,28 @@ func setupOrgs(app *anetos.App) (*web.Server, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if err := Add(p, Resource[Task, TaskForm]{
+		Name:    "tasks",
+		Columns: []Column[Task]{TextColumn[Task]("title", "Title")},
+		Edit:    func(t Task) TaskForm { return TaskForm{ProjectID: t.ProjectID, Title: t.Title} },
+		Apply: func(_ context.Context, in TaskForm, t *Task) error {
+			t.ProjectID, t.Title = in.ProjectID, in.Title
+			return nil
+		},
+		// The org's projects: the form runs in the record's org.
+		Choices: map[string]func(context.Context) ([]Choice, error){
+			"project_id": func(ctx context.Context) ([]Choice, error) {
+				list, err := db.Query[Project](ctx).OrderBy(db.C("name").Asc()).Get()
+				var out []Choice
+				for _, p := range list {
+					out = append(out, Choice{strconv.FormatInt(p.ID, 10), p.Name})
+				}
+				return out, err
+			},
+		},
+	}); err != nil {
+		return nil, err
+	}
 	if err := Activity(p); err != nil {
 		return nil, err
 	}
@@ -206,7 +251,7 @@ func TestOrgOwnedResource(t *testing.T) {
 
 	login(t, app, "Sam", Access, "admin.projects.view", "admin.projects.create", orgs.EnterAny, ViewActivity)
 	app.Get("/admin").AssertOK().AssertSee(`href="/admin/projects"`)
-	app.Get("/admin/projects").AssertOK().AssertSee("Rocket", "Doomsday device", "Org", "2 in all").AssertDontSee(`href="/admin/projects/new"`)
+	app.Get("/admin/projects").AssertOK().AssertSee("Rocket", "Doomsday device", "Org", "2 in all", `href="/admin/projects/new"`)
 	app.Get(rocketURL).AssertOK().AssertSee("Rocket")
 	app.Get("/admin/activity").AssertOK().AssertSee("orgs.created")
 
@@ -567,4 +612,96 @@ func TestOrgsStaffRoles(t *testing.T) {
 	if got := entered(); got != before+2 {
 		t.Errorf("staff entries after visiting two orgs three times: %d, want %d", got-before, 2)
 	}
+}
+
+// TestOrgOwnedRecords checks an org-owned model's records in the admin
+// (D554–D557): the Org column and filter, the two-step create, the edit
+// in the record's org, and an org's Records section.
+func TestOrgOwnedRecords(t *testing.T) {
+	app := anetostest.New(t, setupOrgs)
+	ctx := app.Context()
+	olive := orgUser(t, app, "Olive")
+	acme, err := orgs.Create(orgs.As(ctx, nil, olive.AuthID()), "acme", "Acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	globex, err := orgs.Create(orgs.As(ctx, nil, olive.AuthID()), "globex", "Globex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	project := func(org *orgs.Org, name string) Project {
+		p := Project{Name: name}
+		if err := db.Create(orgs.In(ctx, org), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	rocket, doomsday := project(acme, "Rocket"), project(globex, "Doomsday device")
+	task := Task{ProjectID: rocket.ID, Title: "Paint it"}
+	if err := db.Create(orgs.In(ctx, acme), &task); err != nil {
+		t.Fatal(err)
+	}
+	id := func(v int64) string { return strconv.FormatInt(v, 10) }
+	taskURL := "/admin/tasks/" + id(task.ID)
+
+	// Staff who don't see the orgs pages see the org's name, unlinked.
+	login(t, app, "Pat", Access, "admin.projects.view", orgs.EnterAny)
+	app.Get("/admin/projects").AssertOK().AssertSee("</a></td><td>Acme</td>", "</a></td><td>Globex</td>").AssertDontSee(`href="/admin/orgs/`)
+
+	login(t, app, "Sam", "admin")
+	// The Org column: the name, linked; the filter: one org's records.
+	app.Get("/admin/projects").AssertOK().AssertSee(`<a href="/admin/orgs/`+id(acme.ID)+`">Acme</a>`, "Globex (globex)")
+	app.Get("/admin/projects?org="+id(acme.ID)).AssertOK().AssertSee("Rocket", "1 in all", `href="/admin/projects/new?org=`+id(acme.ID)+`"`).
+		AssertDontSee("Doomsday device", "?sort=org_id")
+	app.Get("/admin/projects?org=abc").AssertOK().AssertSee("Rocket", "Doomsday device")
+	app.Get("/admin/projects/" + id(rocket.ID)).AssertOK().AssertSee(`<a href="/admin/orgs/` + id(acme.ID) + `">Acme</a>`)
+
+	// Creating takes the org first.
+	app.Get("/admin/projects/new").AssertOK().AssertSee("which organization?",
+		`href="/admin/projects/new?org=`+id(acme.ID)+`"`, `href="/admin/projects/new?org=`+id(globex.ID)+`"`)
+	app.Get("/admin/projects/new?q=glob").AssertOK().AssertSee("Globex").AssertDontSee(">Acme<")
+	app.Get("/admin/projects/new?org="+id(acme.ID)).AssertOK().
+		AssertSee("In the organization <strong>Acme (acme)</strong>", `action="/admin/projects?org=`+id(acme.ID)+`"`)
+	app.PostForm("/admin/projects", url.Values{"name": {"Lost"}}).AssertStatus(http.StatusBadRequest)
+	app.PostForm("/admin/projects?org=999", url.Values{"name": {"Lost"}}).AssertNotFound()
+	app.PostForm("/admin/projects?org="+id(globex.ID), url.Values{"name": {"Moonbase"}}).Follow().AssertSee("Project created.", "Moonbase", "Globex")
+	moon, err := db.Query[Project](orgs.In(ctx, globex)).Where(db.C("name").Eq("Moonbase")).First()
+	if err != nil || moon.OrgID != globex.ID {
+		t.Fatalf("Moonbase: %+v %v", moon, err)
+	}
+	// A task's form in an org lists that org's projects only, and refuses
+	// another org's.
+	app.Get("/admin/tasks/new?org="+id(acme.ID)).AssertOK().AssertSee(">Rocket<").AssertDontSee("Doomsday device", "Moonbase")
+	app.PostForm("/admin/tasks?org="+id(acme.ID), url.Values{"title": {"Sneak"}, "project_id": {id(doomsday.ID)}}).
+		AssertStatus(http.StatusSeeOther)
+	if n, _ := db.Query[Task](orgs.Unfiltered(ctx, "a test")).Where(db.C("title").Eq("Sneak")).Count(); n != 0 {
+		t.Fatal("a task created with another org's project")
+	}
+
+	// Editing runs in the record's org.
+	app.Get(taskURL+"/edit").AssertOK().AssertSee("In the organization <strong>Acme (acme)</strong>", ">Rocket<").
+		AssertDontSee("Doomsday device", "Moonbase")
+	app.PostForm(taskURL, url.Values{"title": {"Paint it red"}, "project_id": {id(moon.ID)}}).AssertStatus(http.StatusSeeOther)
+	if got, err := db.Query[Task](orgs.In(ctx, acme)).Find(task.ID); err != nil || got.ProjectID != rocket.ID || got.Title != "Paint it" {
+		t.Fatalf("the task after another org's project: %+v %v", got, err)
+	}
+	app.PostForm(taskURL, url.Values{"title": {"Paint it red"}, "project_id": {id(rocket.ID)}}).Follow().AssertSee("Saved.")
+	got, err := db.Query[Task](orgs.In(ctx, acme)).Find(task.ID)
+	if err != nil || got.Title != "Paint it red" || got.ProjectID != rocket.ID {
+		t.Fatalf("the task: %+v %v", got, err)
+	}
+
+	// An org's page: its records, with links.
+	app.Get("/admin/orgs/"+id(acme.ID)).AssertOK().AssertSee("<h2>Records</h2>",
+		`href="/admin/projects?org=`+id(acme.ID)+`"`, `href="/admin/projects/new?org=`+id(acme.ID)+`"`,
+		`href="/admin/tasks?org=`+id(acme.ID)+`"`, "New task")
+
+	// A deleted org's records: listed, not edited, and it isn't offered.
+	loginAs(app, olive)
+	app.PostForm("/test/orgs/acme/delete", nil).AssertNoContent()
+	login(t, app, "Ada", "admin")
+	app.Get("/admin/projects").AssertOK().AssertSee("Rocket", "(deleted)")
+	app.Get(taskURL + "/edit").AssertStatus(http.StatusConflict)
+	app.Get("/admin/projects/new").AssertOK().AssertDontSee(`new?org=` + id(acme.ID) + `"`)
+	app.Get("/admin/projects/new?org=" + id(acme.ID)).AssertNotFound()
 }

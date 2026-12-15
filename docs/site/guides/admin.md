@@ -346,7 +346,7 @@ admin has (no one makes a role with more than they have). Permissions:
 ### 6. Manage organizations
 
 In an app with [organizations](add-organizations.md), `admin.Orgs(p)` adds
-the orgs pages, after `orgs.New`:
+the orgs pages, after `orgs.New` (`make:admin` and `make:orgs` add it):
 
 ```go
 // illustrative
@@ -393,6 +393,30 @@ owner's, with the staff member as who did it.
 An org deleted with its last member's account has no owner left: the
 admin can't restore it; the app's `orgs:restore` command does, giving it
 one (`orgs:restore --owner=<user-id> <slug>`).
+
+**An org's records.** A resource of a model an org owns (one embedding
+`orgs.Owned`, given to `o.Own`) is staff's too: its pages need
+`orgs.EnterAny` besides the resource's permissions, and show every
+org's records. Its list has an Org column (the org's name, linked to
+its page; it doesn't sort) and an Org filter; "New" on a list filtered
+to an org creates in that org. "New" asks for the org first (search by
+name or slug), then shows the form in that org: a select whose
+choices come from `Resource.Choices` (a project's, say) lists only that
+org's records, and the record is created there. Editing a record runs
+in its own org the same way. An org's page has a Records section: for
+each such resource, the org's count, its list filtered to the org, and
+"New" with the org picked. The resource's permissions decide what staff
+do with the records, not their roles in the org. A resource whose
+`Query` has SQL written by hand naming an org-owned table works across
+orgs only: creating and editing, which run in one org, fail with
+`orgs.ErrRawSQL`, and the org's Records section leaves it out. Add the resource after
+`orgs.New` and `o.Own` (`setupOrgs` before `setupAdmin`), or the admin
+takes the model for one of its own.
+
+`make:admin` in a project with organizations adds `admin.Orgs(p)` to
+`setupAdmin`, and `make:orgs` in a project with the admin does the same,
+moving the admin's role into `setupOrgs`, which `setup` then calls
+first.
 
 With [`admin.Users`](#4-manage-users), a user's page lists their orgs,
 their roles in each and when they joined, linked to the orgs' pages;

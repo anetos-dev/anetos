@@ -4045,6 +4045,46 @@ nothing of the orgs themselves.
   a user's page do. The user page reads the joined dates in one query
   (`orgs.JoinedAt`). The orgs' list shows name, slug, kind, status and
   created.
+- **AD3b: org-owned records** (designed 2026-12-15, D554–D558;
+  Samiul's choices: the org picked in two steps, an edit run in its
+  record's org, a Records section on the org's page, the org's name in
+  the list). A list of an org-owned model gains an Org filter (`?org=`,
+  the org's ID: a select of the orgs by name, the first 100, and any
+  org's ID taken from a link) and its Org column shows the org's name,
+  linked to its admin page when the orgs resource is there, loaded in
+  one query per page (D554). Creating a record takes two steps: "New"
+  asks for the org (a search among the live orgs by name and slug,
+  listing them as links) unless `?org=` names one; the form then runs
+  in that org (`orgs.In`), so its selects (a parent's, say) list only
+  that org's records, and the record is created there (D555). An
+  existing record's edit form and save run in its own org the same way,
+  so it can't point at another org's records (D556). The records are
+  the admin's, as D460 has them: the resource's permissions decide,
+  not the staff member's roles in the org; `orgs.In` acts with no user,
+  and the audit log still names the staff member (calls made without
+  Samiul). An org's admin page has a Records section: for each
+  org-owned resource the staff member may view, the org's count, its
+  list filtered to the org and "New" with the org picked (D557).
+  `make:admin` in an app with `make:orgs`, and `make:orgs` in one with
+  `make:admin`, add `admin.Orgs(p)` to `setupAdmin` (D558).
+- AD3b (built 2026-12-15): the Org filter (a filter whose choices load
+  per request), the Org column second (the first links to the record),
+  the picker page (`orgpick`), `inPickedOrg` and `inRecordOrg` around the
+  create and edit routes, the Records section from every resource with
+  records an org may own. Building it found `make:orgs` after
+  `make:admin` broken for org-owned admin resources: `setupAdmin` ran
+  before `setupOrgs`, so the admin added them before `o.Own` and took
+  them for its own (their pages failed with no current org). `make:orgs`
+  now moves `admin.go`'s roles, as `make:admin` wrote them, into
+  `setupOrgs` (the `admin` role beside `app/access`'s) and calls
+  `setupOrgs` first; with a changed `admin.go`, `setupOrgs` still sets
+  up the roles and it prints the steps (taking the roles out of
+  `setupAdmin`, calling `setupOrgs` first, adding `admin.Orgs`), as it
+  does with a changed `main.go` (D559). After review121: the Org column
+  doesn't sort (it would sort names by ID) and isn't linked in a list's
+  first cell; "New" on a list filtered to an org creates in it; a
+  resource whose `Query` has SQL by hand on an org-owned table is left
+  out of the Records section.
 
 ---
 
@@ -5170,6 +5210,12 @@ unless new information arrives), **Open**, **Superseded**.
 | D551 | A user's admin page lists their orgs (role, joined, personal) linked to the orgs pages, for staff with `admin.orgs.view` and `orgs.EnterAny` | Accepted (Samiul's choice) | Support starts from the user more often than from the org |
 | D552 | `orgs.Enter(ctx, org)`: the request's user in the org with their grants, a member with a seat or staff holding `EnterAny` (recorded as `Group` records them), `ErrNotMember` otherwise; `orgs.ErrNoOwner` when staff restore an org with no owner left | Accepted | The admin acts in an org outside the org's routes; `orgs.In` has no user, so `orgs` couldn't record the staff member as the actor nor check their roles; the org with no owner left needs the command line's `--owner` |
 | D553 | Staff restore an org and cancel its pending change with `orgs.EnterAny` and `orgs.Delete` (a transfer: `orgs.Transfer`) given globally, on the acting user's grants, recorded as a staff entry; staff entries once per session, org and user | Accepted (review120) | `EnterAny` lets staff in; acting takes the permission an owner holds, so a read-only support role can't cancel or restore through the app's routes, and an `As` context acts with its user's grants |
+| D554 | An org-owned model's admin list: an Org filter (`?org=`, a select of the first 100 orgs by name, any org's ID from a link) and the Org column as the org's name, linked to its admin page, loaded once per page | Accepted (Samiul's choice: the name, linked) | Staff look for an org's records, and read names, not IDs; a select of every org doesn't scale, a link from the org's page does |
+| D555 | Creating an org-owned record in the admin takes two steps: the org first (a search among live orgs, or `?org=`), then the form, run in that org (`orgs.In`) and created there | Accepted (Samiul's choice) | The form's selects of related records need the org to list the right ones; picking it on the same form couldn't narrow them |
+| D556 | An org-owned record's edit form and save run in its org (`orgs.In`) | Accepted (Samiul's choice) | Across orgs, a select offered other orgs' records: a record could point at another org's parent |
+| D557 | An org's admin page has a Records section: each org-owned resource the staff member may view, with the org's count, its filtered list and "New" with the org picked | Accepted (Samiul's choice) | Support starts from the org; the list's filter and the two-step create meet it there |
+| D558 | `make:admin` and `make:orgs`, in either order, add `admin.Orgs(p)` to `setupAdmin` | Accepted (D547's wiring) | The generated admin has the orgs pages as soon as both are there, as with the roles (D499) |
+| D559 | `make:orgs` after `make:admin` sets up the roles in `setupOrgs`, the `admin` role beside the app's, and calls `setupOrgs` before `setupAdmin`: it moves `admin.go`'s roles as `make:admin` wrote them; with `admin.go` or `main.go` changed, it prints the steps left | Accepted (call made in AD3b) | The admin finds an org-owned model when the resource is added, which needs `o.Own` first; one place sets up the roles in either order |
 
 ---
 
@@ -5337,3 +5383,5 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-15 | GEN3c (the Svelte SPA's organizations) built: D543–D546 |
 | 2026-12-15 | AD3 (organizations in the admin) designed: D547–D551 |
 | 2026-12-15 | AD3a (the admin's orgs pages) built: D552, D553 (after review120) |
+| 2026-12-15 | AD3b (org-owned records in the admin, the wiring) designed: D554–D558 |
+| 2026-12-15 | AD3b built: D559 |

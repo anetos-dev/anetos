@@ -870,6 +870,8 @@ was the GCS driver and AD2 the admin dashboard.
 | GEN3c | ✅ Built 2026-12-15 (design D543–D546, review119): `make:orgs` and `make:crud --org`/`--parent` in an API project's Svelte SPA, as SvelteKit folders under `routes/(user)/orgs/` (the org loaded by the `[org]` folder's layout, each page's data by its `+page.ts`); `auth.svelte.ts` gains `returnAfterLogin` for the invitation's page; CI's svelte `orgs` job builds the SPA too; checked in a browser |
 | AD3 Design | ✅ Designed 2026-12-15 (design D547–D551; Samiul's choices: support actions without starting a transfer or deletion, `admin.orgs.*` with `orgs.EnterAny`, an Org filter and the org picked on create for org-owned records, the user's orgs on their page, owner changes behind the staff member's password, two parts) |
 | AD3a | ✅ Built 2026-12-15 (design D552, D553, review120): `admin.Orgs(p)`, the orgs pages for staff holding `admin.orgs.view`/`.update` and `orgs.EnterAny` (every org, searched and filtered by kind and status; an org's members and roles, teams, invitations, pending change, a deleted org's grace), with support's actions (rename, a member's role or removal, team membership, resend and revoke, cancel the change, restore; owner changes behind the staff member's password); the user page's Organizations section; `orgs.Enter`, `orgs.ErrNoOwner`, `orgs.JoinedAt`, and `Restore`/`CancelChange` for staff holding `orgs.Delete`/`orgs.Transfer` too; staff entries once per session, org and user; admin guide step "Manage organizations"; checked in a browser |
+| AD3b Design | ✅ Designed 2026-12-15 (design D554–D558; Samiul's choices: the org picked in two steps, an edit run in its record's org, a Records section on the org's page, the org's name in the list) |
+| AD3b | ✅ Built 2026-12-15 (design D559, review121): org-owned records in the admin (the Org column as the org's name, linked; an Org filter; creating in the org picked first; editing in the record's org, so selects list its records; an org's Records section); `make:admin` and `make:orgs` add `admin.Orgs(p)` in either order, and `make:orgs` after `make:admin` sets up the roles in `setupOrgs`, called first (org-owned admin resources failed in that order); checked in a browser. AD3 done |
 
 ---
 
@@ -1091,3 +1093,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | GEN3c built: the Svelte SPA's organizations (D543–D546); GEN3 done |
 | 2026-12-15 | AD3 designed (D547–D551) and split in AD3a (the orgs pages) and AD3b (org-owned records) |
 | 2026-12-15 | AD3a built: the admin's orgs pages (D552, D553) |
+| 2026-12-15 | AD3b designed (D554–D558) |
+| 2026-12-15 | AD3b built: org-owned records in the admin, the wiring (D559); AD3 done |

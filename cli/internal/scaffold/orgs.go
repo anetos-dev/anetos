@@ -124,8 +124,11 @@ type OrgsResult struct {
 	// creates the personal org and takes a deleted user out of their
 	// orgs; when false, Manual says what to add.
 	Hooked bool
-	// AdminRoles says make:admin's rbac.New (admin.go) now has the app's
-	// roles (app/access).
+	// AdminRoles says make:admin's roles moved from setupAdmin (admin.go)
+	// to setupOrgs, with the app's (app/access), and setupAdmin adds the
+	// orgs pages (admin.Orgs); with Wired, setup calls setupOrgs before
+	// setupAdmin: the admin needs package orgs before its org-owned
+	// resources.
 	AdminRoles bool
 	// Scheduled says main.go's schedules now prunes expired invitations.
 	Scheduled bool
@@ -238,11 +241,30 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 	if err != nil {
 		return res, err
 	}
+	// make:admin's roles, as it wrote them, move to setupOrgs, which
+	// setup then calls before setupAdmin (D558).
+	// With admin.go changed, setupOrgs still sets up the roles, and the
+	// steps left are printed (adminRoles).
+	var adminSrc []byte
+	adminRoles := false
+	if rbacTaken && !res.API {
+		if adminSrc, err = adminWithoutRoles(filepath.Join(root, "admin.go")); err != nil {
+			return res, err
+		}
+		if adminSrc == nil {
+			b, err := os.ReadFile(filepath.Join(root, "admin.go"))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return res, err
+			}
+			adminRoles = bytes.Contains(b, []byte("rbac.New(")) && bytes.Contains(b, []byte("admin.New("))
+		}
+	}
+	ownRBAC := !rbacTaken || adminSrc != nil || adminRoles
 	data := struct {
-		Module                       string
-		API, Personal, RBAC, Inertia bool
-		V                            string // where the pages' data types are: "views." in the web stack
-	}{mod, res.API, !opts.NoPersonal, !rbacTaken, framework != "", "views."}
+		Module                                  string
+		API, Personal, RBAC, AdminRole, Inertia bool
+		V                                       string // where the pages' data types are: "views." in the web stack
+	}{mod, res.API, !opts.NoPersonal, ownRBAC, ownRBAC && rbacTaken, framework != "", "views."}
 	if framework != "" {
 		data.V = ""
 	}
@@ -320,25 +342,48 @@ func MakeOrgs(root string, opts OrgsOptions, _ time.Time) (OrgsResult, error) {
 	if res.Wired, err = replaceIn(filepath.Join(root, "main.go"), after, call, "setupOrgs("); err != nil {
 		return undo(err)
 	}
-	if !res.Wired && !res.API {
-		// After make:admin, which keeps the *auth.Auth and sets up the
-		// roles: setupOrgs after setupAdmin.
-		if res.Wired, err = replaceIn(filepath.Join(root, "main.go"), adminSetupCall, adminSetupCall+orgsSetupCall, "setupOrgs("); err != nil {
+	adminFirst := `main.go's setup: call setupOrgs (orgs.go) before setupAdmin (the admin finds the org-owned models when they're added), with setupAuth's *auth.Auth:
+	if _, err := setupOrgs(app, srv.Router(), sessions, a); err != nil {
+		return nil, err
+	}
+	if err := setupAdmin(app, srv.Router(), sessions, a); err != nil {`
+	switch {
+	case adminSrc != nil:
+		// After make:admin, which keeps the *auth.Auth: setupOrgs, which
+		// now sets up its roles, before setupAdmin.
+		if err := os.WriteFile(filepath.Join(root, "admin.go"), adminSrc, 0o644); err != nil {
 			return undo(err)
 		}
-	}
-	if !res.Wired {
-		res.Manual = append(res.Manual, wireManual(res.API))
-	}
-	if rbacTaken {
-		ok, err := addAdminRoles(filepath.Join(root, "admin.go"), mod)
-		if err != nil {
-			return undo(err)
+		res.AdminRoles = true
+		if !res.Wired {
+			if res.Wired, err = replaceIn(filepath.Join(root, "main.go"), adminSetupCall, orgsSetupCall+adminSetupCall, "setupOrgs("); err != nil {
+				return undo(err)
+			}
 		}
-		res.AdminRoles = ok
-		if !ok {
+		if !res.Wired {
+			res.Manual = append(res.Manual, adminFirst)
+		}
+	case adminRoles:
+		// make:admin's roles, changed: setupOrgs sets up the roles; the
+		// app moves its own there.
+		res.Manual = append(res.Manual, `admin.go's setupAdmin: remove its rbac.New and its runner.Add(rbac.Migrations()): setupOrgs (orgs.go) now sets up the roles, the admin role among them; move the roles you added there into setupOrgs's roles`,
+			adminFirst, `setupAdmin: add the orgs pages, after admin.Roles:
+	if err := admin.Orgs(p); err != nil {
+		return err
+	}`)
+	default:
+		if !res.Wired {
+			res.Manual = append(res.Manual, wireManual(res.API))
+		}
+		if rbacTaken {
 			res.Manual = append(res.Manual, `the app's rbac.New: give it the app's permissions and roles (app/access), and call setupOrgs after it:
 	rbac.New(app, access.Permissions, append(roles, access.Roles...)...)`)
+			if adminCalled, err := projectCalls(root, "admin.New("); err == nil && adminCalled {
+				res.Manual = append(res.Manual, `the admin: call setupOrgs before setupAdmin (the admin finds the org-owned models when they're added), and add the orgs pages in setupAdmin:
+	if err := admin.Orgs(p); err != nil {
+		return err
+	}`)
+			}
 		}
 	}
 	if res.Scheduled, err = replaceIn(filepath.Join(root, "main.go"), schedulesNone, schedulesPrune, `"prune-invitations"`); err != nil {
@@ -562,38 +607,57 @@ const (
 `
 )
 
-// addAdminRoles gives make:admin's rbac.New (admin.go) the app's
-// permissions and roles, with app/access's import, both or neither, and
-// reports whether admin.go has them.
-func addAdminRoles(file, mod string) (bool, error) {
+// adminWithoutRoles returns admin.go, as make:admin wrote it, without
+// its roles (adminRBAC and its imports) and with the orgs pages
+// (admin.Orgs), or nil when admin.go isn't there or was changed there.
+func adminWithoutRoles(file string) ([]byte, error) {
 	src, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	s := strings.ReplaceAll(string(src), "\r\n", "\n")
-	if strings.Contains(s, "access.Roles") {
-		return true, nil
+	if strings.Count(s, adminRBAC) != 1 || strings.Count(s, adminRBACImports) != 1 ||
+		strings.Count(s, adminRolesPage) != 1 || strings.Contains(s, "admin.Orgs(") {
+		return nil, nil
 	}
-	imp := "\tappadmin \"" + mod + "/app/admin\""
-	if strings.Count(s, adminRoles) != 1 || strings.Count(s, imp) != 1 {
-		return false, nil
-	}
-	s = strings.Replace(s, adminRoles, adminRolesOrgs, 1)
-	s = strings.Replace(s, imp, "\t\""+mod+"/app/access\"\n"+imp, 1)
-	return true, os.WriteFile(file, []byte(s), 0o644)
+	s = strings.Replace(s, adminRBAC, "", 1)
+	s = strings.Replace(s, adminRBACImports, "", 1)
+	s = strings.Replace(s, adminRolesPage, adminRolesPage+adminOrgsPages, 1)
+	return []byte(s), nil
 }
 
-// adminRoles is make:admin's rbac.New, and adminRolesOrgs the same with
-// the app's permissions and roles (app/access).
+// adminRBAC is make:admin's roles in setupAdmin, and adminRBACImports
+// their imports; adminRolesPage its roles pages, after which make:orgs
+// adds the orgs pages (adminOrgsPages).
 const (
-	adminRoles = `	roles := []rbac.Role{{Name: "admin", Title: "Administrator", Super: true}}
-	if _, err := rbac.New(app, nil, roles...); err != nil {`
-	adminRolesOrgs = `	// The admin role, and the org roles (app/access, anetos make:orgs).
+	adminRBAC = `	// Roles and permissions (package auth/rbac): roles in code here, and
+	// more in the database, made in the admin from its permissions.
+	runner, err := anetos.Resolve[*migrate.Runner](app)
+	if err != nil {
+		return err
+	}
+	if err := runner.Add(rbac.Migrations()); err != nil {
+		return err
+	}
 	roles := []rbac.Role{{Name: "admin", Title: "Administrator", Super: true}}
-	if _, err := rbac.New(app, access.Permissions, append(roles, access.Roles...)...); err != nil {`
+	if _, err := rbac.New(app, nil, roles...); err != nil {
+		return err
+	}
+`
+	adminRBACImports = "\t\"anetos.dev/anetos/auth/rbac\"\n\t\"anetos.dev/anetos/db/migrate\"\n"
+	adminRolesPage   = `	if err := admin.Roles(p); err != nil {
+		return err
+	}
+`
+	adminOrgsPages = `	// The organizations (anetos make:orgs): their members, teams,
+	// invitations and records.
+	if err := admin.Orgs(p); err != nil {
+		return err
+	}
+`
 )
 
 // orgsCallAPI is orgsCall in an API project.

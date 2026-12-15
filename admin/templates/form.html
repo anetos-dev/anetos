@@ -1,5 +1,6 @@
 {{define "content"}}{{$csrf := .CSRF}}{{with .Data}}
 <h1>{{$.Title}}</h1>
+{{with .Org}}<p class="help">In the organization <strong>{{.}}</strong>.</p>{{end}}
 <form method="post" action="{{.Action}}" class="edit" novalidate>
 <input type="hidden" name="_token" value="{{$csrf}}">
 {{range .Fields}}

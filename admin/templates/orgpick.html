@@ -1,0 +1,14 @@
+{{define "content"}}{{with .Data}}
+<h1>{{$.Title}}</h1>
+<form method="get" class="query">
+  <label>Organization <input type="search" name="q" value="{{.Search}}" placeholder="Name or slug" autofocus></label>
+  <button type="submit">Search</button>
+</form>
+{{if .Orgs}}<div class="table"><table>
+<thead><tr><th>Name</th><th>Slug</th></tr></thead>
+<tbody>{{range .Orgs}}<tr><td><a href="{{.URL}}">{{.Name}}</a></td><td>{{.Slug}}</td></tr>
+{{end}}</tbody></table></div>
+{{if .More}}<p class="help">More organizations match: search to narrow the list.</p>{{end}}
+{{else}}<p class="empty">{{if .Search}}No organization in use matches.{{else}}No organizations in use.{{end}}</p>{{end}}
+<p><a class="button" href="{{.Cancel}}">Cancel</a></p>
+{{end}}{{end}}

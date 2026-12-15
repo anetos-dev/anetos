@@ -51,6 +51,13 @@ func setupAdmin(app *anetos.App, r *web.Router, sessions *session.Manager, a *au
 	if err := admin.Roles(p); err != nil {
 		return err
 	}
+[[- if .Orgs]]
+	// The organizations (anetos make:orgs): their members, teams,
+	// invitations and records.
+	if err := admin.Orgs(p); err != nil {
+		return err
+	}
+[[- end]]
 	// The dashboard, and the operations' pages: the jobs, the scheduled
 	// tasks[[if .Audit]], the activity (the audit log)[[end]].
 	widgets := []admin.Widget{

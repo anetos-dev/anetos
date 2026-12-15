@@ -208,8 +208,11 @@ pages, written by hand, with projects and their tasks in each org.
   `rbac.New` and the roles of `app/access`, then package `orgs`, and
   calls `routes.Orgs`. `main.go`'s `setup` calls it after `setupAuth`.
   In a project with `make:admin`, whose `admin.go` sets up roles
-  already, `make:orgs` adds the app's roles to that `rbac.New` and calls
-  `setupOrgs` after `setupAdmin`.
+  already, `make:orgs` moves its `admin` role into `setupOrgs`, calls
+  `setupOrgs` before `setupAdmin` (the admin finds the org-owned models
+  when they're added), and adds the orgs pages (`admin.Orgs`) to
+  `setupAdmin`; `make:admin` after `make:orgs` adds them too. See the
+  admin guide's [Manage organizations](admin.md#6-manage-organizations).
 - `app/access/access.go` holds the app's permissions and its org role
   `member`; package `orgs` adds the owners' and admins' roles, which hold
   every permission in their org.
