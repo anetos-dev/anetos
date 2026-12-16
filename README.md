@@ -17,7 +17,7 @@ code generation instead of runtime magic, and a supervised runtime where HTTP,
 queue workers, pub/sub listeners and the scheduler run together in **one
 binary**.
 
-**Status:** early. v0.8.0 is the latest release, and v0.5.0 was the
+**Status:** early. v0.9.0 is the latest release, and v0.5.0 was the
 first public one: it installs with `go install`, and the [upgrade
 guides](docs/site/upgrade/) say what changes between releases. APIs
 will still change before v1.
@@ -101,7 +101,16 @@ will still change before v1.
   rbac's chains, tenants and groups
   ([`examples/orgs`](examples/orgs),
   [Add organizations](docs/site/guides/add-organizations.md)).
-  v0.9 generates it in every stack.
+- **v0.9, organizations, generated:** `make:orgs` in every stack and
+  single-page app (the user's orgs, an org's members and roles, teams,
+  invitations, transfer and deletion, or their JSON endpoints, with the
+  app's roles and tests); org-owned resources with `make:crud --org`,
+  their people, invitations and API tokens on their pages (also open
+  and shared kinds, and children with `--parent`); guests who see only what
+  they're given; the orgs and org-owned records in the admin
+  (`admin.Orgs`); the `anetos-orgs` skill for coding agents
+  ([Generate organizations](docs/site/guides/organizations-generated.md),
+  [Upgrading to v0.9](docs/site/upgrade/v0.9.md)).
 
 The [tutorial](docs/site/getting-started/tutorial/README.md) builds an
 issue tracker step by step, and [`examples/tracker`](examples/tracker),
@@ -127,6 +136,7 @@ go install anetos.dev/anetos/cli/cmd/anetos@latest  # the anetos command (Go 1.2
 anetos new blog && cd blog # templ views in a starter theme (light/dark), sessions, CSRF, SQLite
 go tool anetos make:crud Post title:string body:text published:bool  # pages to list, show, create, edit, delete
 go tool anetos make:auth   # accounts: password, Google, GitHub, API tokens
+go tool anetos make:orgs   # organizations: members, teams, invitations; make:crud … --org for their data
 go tool anetos make:admin  # an admin at /admin; make:admin-resource Post adds posts
 go run . migrate
 go tool anetos css:use pico # restyle the app's pages: Pico, Bootstrap, Bulma, Tailwind CSS or none

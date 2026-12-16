@@ -6,9 +6,9 @@
 
 | | |
 |---|---|
-| **Status** | v0.8.0 released 2026-12-13 (v0.5.0, 2026-10-25, was the first public release): organizations, the foundations (#31); v0.9, the generators, next |
+| **Status** | v0.9.0 released 2026-12-16 (v0.5.0, 2026-10-25, was the first public release): organizations, generated in every stack (#31); v0.10 to be planned |
 | **Owner** | Samiul Hoque |
-| **Last updated** | 2026-12-15 |
+| **Last updated** | 2026-12-16 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
 
 ---
@@ -842,7 +842,7 @@ Goal: v0.8's organizations generated in every stack, as `make:auth` is.
 | E9a | Docs | The two org guides with a section per stack, an Organizations section in each stack's guide, the concept page, `upgrade/v0.9.md`, the `anetos-orgs` skill and `AGENTS.md`, `orgs.yaml` and `org_resources.yaml` in bn, es, fr (D560–D562, D564) |
 | E9b | Exit check | Eight docs-only readers (one per stack and SPA, three databases, a production binary) and an audit; their fixes to the generated code (D563, D565–D569) |
 | E9c | Docs | The docs the readers and the audit found wrong or missing (D570) |
-| R9 | Release | v0.9.0 |
+| R9 | Release | ✅ v0.9.0 released 2026-12-16: Dependabot's proposals, two flaky tests, v0.9.0 |
 
 The plan's G1–G3 and AD2 were renamed GEN1–GEN3 and AD3 (D495): G1
 was the GCS driver and AD2 the admin dashboard.
@@ -878,6 +878,17 @@ was the GCS driver and AD2 the admin dashboard.
 | E9a | ✅ Built 2026-12-15 (design D560–D562, review122): the two org guides with a section per stack and SPA; a last step "Add organizations" in each stack's guide; `upgrade/v0.9.md`; the `anetos-orgs` skill and `AGENTS.md`'s rows; `orgs.yaml` and `org_resources.yaml` in bn, es and fr (`anetos-dev/locales`), copied by `locale:add` |
 | E9b | ✅ Built 2026-12-15 (design D565–D569, review123): eight readers and the audit, every reader done on three databases and a production binary, isolation held; guests see only what they're given (open kinds and shared data take a view permission the `member` role holds, `access.ViewMembers`), deletes ask first, the token card takes the password, and the bugs they found (the SPAs' form errors, the steps' hidden errors, the guest's role select, an inline child's text, the SPAs' child lists, durations in texts, the verification link, `make:admin` after `make:orgs`) |
 | E9c | ✅ Built 2026-12-15 (design D570, review124): the docs the readers and the audit found wrong or missing: the CHANGELOG and the upgrade guide, "Since v0.9" in the references and guides, `admin.Orgs`'s and `orgs.Enter`'s errors in godoc, `help make:admin`, four glossary rows, the API's org endpoints and bodies, each stack's test files and landing, `anetos new`'s flags and port, the editor's templ command, the home URL with orgs, the handlers' form errors for the 409s, a limited token's 403s, an API project's database sessions, and more |
+| R9 Release | ✅ v0.9.0 released 2026-12-16 (Samiul's choices: Dependabot's bump first, v0.9.0 without a release candidate, the flaky tamper test fixed, a news post). First, R9a (`66e345d`, review125): Dependabot's go-modules group (#34) on main; auth's and session's tamper tests change each of a token's last two characters to one it isn't (a fixed `"xx"` or `"AA"` left it unchanged at least once in 4,096 runs). Then the release commit: the CHANGELOGs dated, the README's status, its v0.9 entry and `make:orgs` in its commands, `make release VERSION=v0.9.0` (locales too); the website's news post and home page |
+
+All v0.9 work packages are done. **v0.9.0 was released on 2026-12-16**,
+which closes #31.
+
+**Exit criteria check (2026-12-16)**
+
+| Criterion | Result |
+|---|---|
+| `anetos new` in each stack and SPA, `make:auth`, `make:orgs`, `make:crud Project … --org` and a child resource give a tested app with orgs, teams, invitations, transfer and deletion, on the three databases | ✅ CI's `orgs` jobs build and test the react, vue and svelte stacks and SPAs with the org kinds; the cli's tests the web stack and the API project (`TestMakeCrudOrg`; `TestMakeOrgsServerDatabases` and `TestMakeCrudOrgServerDatabases` on PostgreSQL and MySQL); E9b's readers built each on SQLite, PostgreSQL, MySQL and a production binary |
+| A docs-only reader per stack builds it from the guides | ✅ E9b's eight readers, one per stack and SPA, finished every step; their findings fixed in E9b and E9c |
 
 ---
 
@@ -1105,3 +1116,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | E9a built: the org guides by stack, the anetos-orgs skill, the translations, the upgrade guide |
 | 2026-12-15 | E9b built: the readers, the audit, the generated code's fixes; E9c (their docs) next |
 | 2026-12-15 | E9c built: the readers' and the audit's docs; E9 done, R9 (v0.9.0) next |
+| 2026-12-16 | R9: Dependabot's bump and two flaky tests (R9a); v0.9.0 released; v0.10 to be planned |

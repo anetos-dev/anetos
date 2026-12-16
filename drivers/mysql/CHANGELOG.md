@@ -5,7 +5,11 @@ Changes to the `drivers/mysql` module. The format follows
 tagged `drivers/mysql/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-16
+
+Released with the framework's v0.9.0. No changes of its own; indirect
+dependencies updated (`golang.org/x/crypto` v0.61.0, `golang.org/x/text`
+v0.45.0, `golang.org/x/sys` v0.51.0; R9).
 
 ## [0.8.0] - 2026-12-13
 

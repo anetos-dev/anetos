@@ -4,7 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-16
+
+Organizations, generated. `make:orgs` writes an app's organizations in
+every stack and single-page app: the user's orgs, an org's overview,
+members and roles, teams, invitations, and its settings with the
+transfer and the deletion, or the same as JSON endpoints in an API
+project, with the app's roles and tests. `make:crud --org` makes a
+resource the org's, with roles on each record and its people,
+invitations and API tokens on its page; `--org=open` makes one every
+member sees, `--org=shared` the org's own data, and `--parent` a
+resource's children. Guests see only what they're given. The admin
+gains the orgs pages (`admin.Orgs`) and org-owned records. A project
+made with v0.8 builds and runs on v0.9, with one breaking change in the
+admin (below); see [Upgrading to v0.9](docs/site/upgrade/v0.9.md).
 
 ### Added
 - `anetos make:orgs` (GEN1a): organizations generated in a web or API

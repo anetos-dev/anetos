@@ -3,7 +3,7 @@ module anetos.dev/anetos/drivers/gcppubsub
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.8.0
+	anetos.dev/anetos v0.9.0
 	cloud.google.com/go/pubsub/v2 v2.9.0
 	google.golang.org/api v0.318.0
 	google.golang.org/grpc v1.85.1
