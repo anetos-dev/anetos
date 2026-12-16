@@ -134,7 +134,9 @@ tag a new patch version instead.
    latest release" if the form offers it. Don't use "Generate release notes", and leave "Create a
    discussion" off (the notes point at Issues and Discussions).
 8. **After a release:** `develVersion` in `version.go` becomes the next
-   `vX.Y+1.0-dev`, and the CHANGELOGs get a new `Unreleased` section.
+   release's `-dev`: `vX.Y+1.0-dev`, or `vX.Y.Z+1-dev` when patches come
+   next (the v0.9.x releases on the way to v1.0), and the CHANGELOGs get
+   a new `Unreleased` section.
    The published modules keep requiring the released version until the
    next release.
 

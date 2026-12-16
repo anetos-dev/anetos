@@ -5,6 +5,8 @@ Changes to the `drivers/gcs` module. The format follows
 tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.9.0] - 2026-12-16
 
 Released with the framework's v0.9.0.

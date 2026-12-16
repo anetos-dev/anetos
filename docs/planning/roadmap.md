@@ -6,7 +6,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.9.0 released 2026-12-16 (v0.5.0, 2026-10-25, was the first public release): organizations, generated in every stack (#31); v0.10 to be planned |
+| **Status** | v0.9.0 released 2026-12-16 (v0.5.0, 2026-10-25, was the first public release): organizations, generated in every stack (#31); next, v1.0 through v0.9.x patches (`v1-plan.md`) |
 | **Owner** | Samiul Hoque |
 | **Last updated** | 2026-12-16 |
 | **Related** | [Design document](../design/design.md) · [Documentation guide](../contributing/documentation-guide.md) |
@@ -104,6 +104,10 @@ gracefully.
   guide). From v0.5, a renamed or removed identifier is first deprecated for
   one minor release, with `//go:fix inline` where it applies, and removed in
   the next (design D309).
+- **On the way to v1.0** (from v0.9.0, design D571): the releases are
+  v0.9.x patches, one after each work package of the v1.0 plan; each only
+  adds and deprecates, and v1.0.0 removes every name deprecated since,
+  with one upgrade guide.
 - We stay below `v2` for as long as possible. In Go, `v2+` requires a `/v2`
   import path, which is disruptive for users.
 - Driver modules are versioned and tagged independently, for example
@@ -122,7 +126,7 @@ gracefully.
 | **v0.7** | Frontend scaffolds & CSS kits | Public | An API project with a React, Vue or Svelte SPA scaffolded (`--frontend=`); the six CSS kits for every frontend stack |
 | **v0.8** | Organizations: the foundations | Public | Organizations as tenants, teams as groups, grants on resources, isolation enforced by the data layer, invitations, transfer and deletion, used from Go (`examples/orgs`) |
 | **v0.9** | Organizations: the generators | Public | `make:orgs` and org-owned `make:crud` in every stack and SPA; the admin |
-| **v1.0** | Stable | Public | API stability promise |
+| **v1.0** | Stable | Public | API stability promise for every published module, after a stability pass, the integrations that test its interfaces, a security review and a real app (`docs/planning/v1-plan.md`, D571–D575) |
 
 The plan changed on 2026-10-07 (design D243): the public release moved from
 v0.3 to v0.5, so that it ships with an API-only stack (v0.4) and design
@@ -890,6 +894,57 @@ which closes #31.
 | `anetos new` in each stack and SPA, `make:auth`, `make:orgs`, `make:crud Project … --org` and a child resource give a tested app with orgs, teams, invitations, transfer and deletion, on the three databases | ✅ CI's `orgs` jobs build and test the react, vue and svelte stacks and SPAs with the org kinds; the cli's tests the web stack and the API project (`TestMakeCrudOrg`; `TestMakeOrgsServerDatabases` and `TestMakeCrudOrgServerDatabases` on PostgreSQL and MySQL); E9b's readers built each on SQLite, PostgreSQL, MySQL and a production binary |
 | A docs-only reader per stack builds it from the guides | ✅ E9b's eight readers, one per stack and SPA, finished every step; their findings fixed in E9b and E9c |
 
+### v1.0 — Stable
+
+Goal: the API stability promise (`docs/planning/v1-plan.md`, agreed with
+Samiul 2026-12-16; design D571–D575). Within v1.x no exported identifier
+of a published module breaks, and the contract beyond Go holds. The
+releases on the way are v0.9.x patches that only add and deprecate, one
+after each work package; v1.0.0 removes every deprecated name.
+
+| WP | Work package | Notes |
+|---|---|---|
+| R9c | After the release | `develVersion` `v0.9.1-dev`, the CHANGELOGs' `Unreleased` sections, this section, design D571–D575 |
+| TR1 | Triage | Every "left for later" item decided: in v1.0, in v1.x, or dropped |
+| QA1 | Platforms in CI | macOS and Windows jobs, the Docker image built and started |
+| CP1 | Compatibility | S3-compatible storage (MinIO in CI; R2, B2, Spaces documented), Valkey, the OpenAI-compatible providers (Ollama in a test) |
+| ML1 | Mail: SES and Resend | Two mail transports, with bounces and webhooks as postmark's |
+| QU1 | Queue: SQS | The queue store on SQS, against an emulator |
+| QU2 | Queue: Cloud Tasks | Push delivery, fitted to the queue's lease model in its design |
+| PS1 | Pub/sub: NATS | A NATS JetStream broker |
+| EN1 | Social login: Microsoft | `social.Microsoft(tenant)`, `make:auth`'s button |
+| SE1 | Search engine | An engine interface behind `q.Search` and one engine module |
+| OT1 | OpenTelemetry | Designed (OT1a), then built (OT1b): requests, queries, jobs, listeners, tasks, mail, storage, AI |
+| ST1 | Stability pass | M8b again over everything since v0.5, in parts by area; renames deprecated in v0.9.x |
+| CN1 | The contract beyond Go | Settings, commands and flags, the generated layout, the framework's tables, the client's and document's shapes |
+| SR1 | Security review | Everything since M7, with proofs of concept |
+| PL1 | Policies and docs | A stability page, security support, the Go version policy, deprecation within v1, the non-goals |
+| DG1 | A real app | Samiul's dashboard (orgs, projects, teams) on v0.9.x, from v0.9.1; the gate for RC1 |
+| RC1 | Release candidates | `v1.0.0-rc.N`, a few weeks of feedback |
+| R10 | Release | v1.0.0 |
+
+**Order** (agreed 2026-12-16): R9c, TR1, QA1, CP1, ML1, QU1, QU2, PS1,
+EN1, SE1, OT1a, OT1b, ST1 (in parts), CN1, SR1, PL1, RC1, R10; DG1 from
+v0.9.1.
+
+**Exit criteria**
+
+- Every published module's API reviewed (ST1), its `api/` file current;
+  the contract beyond Go written and checked (CN1).
+- CI green on Linux, macOS and Windows; the Docker image built and
+  started.
+- SR1's findings fixed or accepted with reasons; no known P0/P1 bugs.
+- DG1's app runs on the release candidate; the candidates' feedback
+  handled.
+- Every deprecated name removed, with the v1.0 upgrade guide; every
+  public API documented.
+
+**Progress**
+
+| WP | Status |
+|---|---|
+| R9c After the release | ✅ Done 2026-12-16 (design D571–D575): `develVersion` `v0.9.1-dev`, the CHANGELOGs' `Unreleased` sections, this section, `releasing.md`'s step 8 for patches |
+
 ---
 
 ### Backlog (after v0.9, unordered)
@@ -1116,4 +1171,5 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | E9a built: the org guides by stack, the anetos-orgs skill, the translations, the upgrade guide |
 | 2026-12-15 | E9b built: the readers, the audit, the generated code's fixes; E9c (their docs) next |
 | 2026-12-15 | E9c built: the readers' and the audit's docs; E9 done, R9 (v0.9.0) next |
-| 2026-12-16 | R9: Dependabot's bump and two flaky tests (R9a); v0.9.0 released; v0.10 to be planned |
+| 2026-12-16 | R9: Dependabot's bump and two flaky tests (R9a); v0.9.0 released |
+| 2026-12-16 | v1.0 planned with Samiul (`v1-plan.md`, design D571–D575): v0.9.x patches that add and deprecate, every module promised, a real app and release candidates first, the integrations that test the interfaces, the order; R9c done |

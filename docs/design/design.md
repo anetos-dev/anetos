@@ -4764,6 +4764,16 @@ Reviewed in M6 (v0.3; D251–D253). Numbers, method and code:
   guide. From v1.0, removal waits for the next major (D309). After
   removal, a former setting, command name, process type or validation
   rule is refused with the name to use, until v1.0 (D339, D340).
+- **On the way to v1.0 (from v0.9.0):** the releases are v0.9.x
+  patches, one after each work package of the v1.0 plan; each only adds
+  and deprecates, and v1.0.0 removes every name deprecated since, with
+  one upgrade guide; a change no shim can express waits for v1.0.0
+  (D571). Docs notes say "Since v0.9.N".
+- **v1.0's promise:** every published module, at one version; within
+  v1.x no exported identifier breaks, and the contract beyond Go (the
+  settings, the CLI and the app binary's commands, the generated
+  project's layout, the framework's tables) holds as CN1 writes it down
+  (D572).
 - **Multi-module tags:** core `vX.Y.Z`; modules `drivers/redis/vX.Y.Z` and so
   on. Every published module (the core, `cli`, `admin`, `drivers/*`,
   `plugins/*`) is released with one version, and requires the others at
@@ -5367,6 +5377,11 @@ unless new information arrives), **Open**, **Superseded**.
 | D568 | E9b's fixes to the generated code: the SPAs' form errors, the steps' errors on the password, the guest's role select, an inline child's long text, the SPAs' child lists' not found, the texts without durations, the verification link to `HomeURL`, the admin role from `make:admin` after `make:orgs` | Accepted | Each found by a reader, with a reproduction |
 | D569 | Left for later: shared field ids across a page's forms (a kit change), the resource invitation's text, `orgs`' N+1 warnings, the dev warnings, the header's wrapping, database sessions in API projects, the SPAs' new and edit pages for users who may not save | Accepted | Each costs more than its harm now: the data stays safe, and the docs say what to do |
 | D570 | E9c: the docs the readers and the audit found wrong or missing, apart from E9b's code | Accepted | Docs changes reviewed on their own, after the code they describe |
+| D571 | Until v1.0.0, every release is a v0.9.x patch that only adds and deprecates (`// Deprecated:`, `//go:fix inline` where it applies); none removes or breaks, and v1.0.0 removes every deprecated name at once with one upgrade guide. A change no shim can express waits for v1.0.0. A patch follows each work package of the v1.0 plan once its CI is green. Supersedes D309's "one minor release" for v0.9.x | Accepted | Samiul's choice (2026-12-16, `docs/planning/v1-plan.md`): users who take patches (`go get -u=patch`) are never broken on the way, `go fix` moves them as names change, and v1.0.0 is the one step that needs an upgrade guide. postmark's `< v0.10.0` already accepts every v0.9.x |
+| D572 | v1.0.0's promise covers every published module (core, `cli`, `admin`, `drivers/*`, `plugins/*`) at one version (D319); what isn't ready moves to `internal` or is held back in the stability pass (ST1). It also covers the contract beyond Go that CN1 writes down: settings, the CLI's and app binary's commands and flags, the generated layout and what generators may edit, the framework's tables (migrations additive within v1), the generated client's and OpenAPI document's shapes | Accepted | Samiul's choice (2026-12-16): one version keeps releasing and `anetos new` simple; settings and commands are an API in practice that `api/*.txt` doesn't list |
+| D573 | v1.0 waits for evidence: Samiul's dashboard app (orgs, projects, teams) built and run on v0.9.x (DG1), then release candidates (`v1.0.0-rc.N`) for a few weeks; no early adopters sought for now | Accepted | Samiul's choice (2026-12-16): no production user was known at v0.9.0, and v0.6–v0.9 shipped in eight days; freezing APIs no app has used would freeze guesses |
+| D574 | v1.0's scope beyond the stability pass (ST1): macOS, Windows and the Docker image in CI (QA1), a fresh security review of everything since M7 (SR1), the contract beyond Go (CN1), a triage of every "left for later" item (TR1), policies and a stability page (PL1) | Accepted | Samiul's choices (2026-12-16): none of those platforms had run; invitations, transfer and deletion, SPA cookie login, limited tokens and staff entry came after M7 |
+| D575 | Integrations before the freeze, each a second backend behind an interface v1.0 freezes or one expected on day one: Amazon SES and Resend (ML1), Amazon SQS (QU1), Google Cloud Tasks (QU2, push delivery), NATS JetStream (PS1), Microsoft Entra ID (EN1), a search-engine interface with one engine (SE1), OpenTelemetry designed and built (OT1); tested and documented without new modules: S3-compatible storage, Valkey, the OpenAI-compatible providers (CP1). The order: R9c, TR1, QA1, CP1, ML1, QU1, QU2, PS1, EN1, SE1, OT1, ST1, CN1, SR1, PL1, RC1, R10. Every other candidate (`v1-plan.md` §5) can come in any v1.x | Accepted | Samiul's choices (2026-12-16): a module added later breaks no one, but an interface frozen before a second backend tried it may be wrong for good; driver APIs carry settings, never SDK types (M8b-5a), so an SDK's breaking change never becomes ours |
 
 ---
 
@@ -5540,3 +5555,4 @@ unless new information arrives), **Open**, **Superseded**.
 | 2026-12-15 | E9a (the guides, the anetos-orgs skill, the translations, the upgrade guide) built |
 | 2026-12-15 | E9b (the readers, the audit, the generated code's fixes): D565–D570 |
 | 2026-12-15 | E9c (the readers' and the audit's docs) built: D570 (after review124) |
+| 2026-12-16 | v0.9.0 released (R9); the road to v1.0 agreed (`v1-plan.md`): D571–D575 (R9c) |

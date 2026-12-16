@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
+## [Unreleased]
+
+### Changed
+- Until v1.0, a v0.9.x release only adds and deprecates: none removes or
+  breaks an API, and v1.0.0 removes every deprecated name at once, with
+  its upgrade guide (R9c, design D571). An Anetos built from this source
+  reports `v0.9.1-dev` (after v0.9.0).
+
 ## [0.9.0] - 2026-12-16
 
 Organizations, generated. `make:orgs` writes an app's organizations in

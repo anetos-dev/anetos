@@ -5,6 +5,8 @@ Changes to the `plugins/postmark` module. The format follows
 tagged `plugins/postmark/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
+## [Unreleased]
+
 ## [0.9.0] - 2026-12-16
 
 ### Changed
