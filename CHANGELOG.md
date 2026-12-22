@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
+## [Unreleased]
+
+### Changed
+- An Anetos built from this source reports `v0.9.2-dev` (after v0.9.1).
+
 ## [0.9.1] - 2026-12-22
 
 The first patch on the way to v1.0 (a v0.9.x release only adds and
