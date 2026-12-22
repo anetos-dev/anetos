@@ -7,6 +7,10 @@ tagged `drivers/s3/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- Indirect dependencies updated (`golang.org/x/net` v0.65.0,
+  `golang.org/x/tools` v0.54.0; #37, DEP3).
+
 ## [0.9.0] - 2026-12-16
 
 Released with the framework's v0.9.0. No changes of its own; indirect

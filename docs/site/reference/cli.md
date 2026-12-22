@@ -162,7 +162,7 @@ generators.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--addr` | `HTTP_ADDR` from `.env`, else `:8080`; without a host, on `127.0.0.1` only | Where to browse the app (`--addr=0.0.0.0:8080` to reach it from other machines, with a warning: the dev server shows build errors and your code's paths) |
+| `--addr` | `HTTP_ADDR` from `.env`, else `:8080`; a default without a host listens on `127.0.0.1` only | Where to browse the app. Given without a host (`--addr=:8080`), or with another one (`--addr=0.0.0.0:8080`), it listens on that address, so other machines reach it, with a warning: the dev server shows build errors and your code's paths, and in a project with Vite (not an API project's SPA) forwards `/build/` to Vite's development server |
 | `--host` | `localhost`, `*.localhost`, IP addresses and `APP_URL`'s host | Another host name browsers may use (repeat the flag for more); requests for other names get 403, which stops DNS-rebinding pages from reading the app |
 | `-- args…` | `run` | Arguments for the app binary |
 

@@ -11,6 +11,29 @@ All notable changes to this project are documented here. The format follows
   breaks an API, and v1.0.0 removes every deprecated name at once, with
   its upgrade guide (R9c, design D571). An Anetos built from this source
   reports `v0.9.1-dev` (after v0.9.0).
+- New frontends ask for Vite 8.4.4 or later (`^8.4.4`, was `^8.3.5`), and
+  `examples/inertia` and `examples/spa` lock 8.4.4 (DEP3, Dependabot,
+  #36).
+- Dependencies updated in the cli, the Google drivers, `drivers/s3` and
+  the examples (DEP3, Dependabot, #37): among them `golang.org/x/term`
+  v0.49.0, `golang.org/x/net` v0.65.0,
+  `google.golang.org/api` v0.319.0, `google.golang.org/grpc` v1.86.0,
+  the Pub/Sub client v2.10.0, the Cloud Storage client v1.72.0,
+  `cloud.google.com/go/auth` v0.24.7, the Gemini SDK v1.84.0.
+
+### Security
+- Vite before 8.3.7 lets anyone who can reach its development server run
+  code on the machine (GHSA-p4f5-76q4-ffq7, critical). It doesn't affect
+  production builds (`vite build`), and `anetos dev` keeps Vite on
+  127.0.0.1 and serves on 127.0.0.1 by default; a project is exposed
+  when `anetos dev` listens on another address (`--addr=:8080`,
+  `--addr=0.0.0.0:8080`, or an `HTTP_ADDR` whose host isn't a loopback
+  one), as it then forwards `/build/` to Vite, or when an SPA's
+  `vite.config` sets `server.host`. A frontend whose `package-lock.json`
+  predates 2026-11-09 (Vite 8.3.7), or was copied from
+  `examples/inertia` or `examples/spa`, may lock an affected Vite: check
+  with `npm ls vite`, and run `npm install --save-dev vite@^8.4.4` in
+  `frontend/` (DEP3).
 
 ## [0.9.0] - 2026-12-16
 

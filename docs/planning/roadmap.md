@@ -944,6 +944,7 @@ v0.9.1.
 | WP | Status |
 |---|---|
 | R9c After the release | ✅ Done 2026-12-16 (design D571–D575): `develVersion` `v0.9.1-dev`, the CHANGELOGs' `Unreleased` sections, this section, `releasing.md`'s step 8 for patches |
+| DEP3 Dependencies and Vite | ✅ Done 2026-12-22 (review127), before TR1, released as v0.9.1: Dependabot's #37 (the Google drivers, the cli, s3) with `examples/files` tidied (Dependabot skipped it, which failed CI); Vite 8.4.4 in `examples/inertia` (#36) and `examples/spa`, new frontends asking for `^8.4.4`, for GHSA-p4f5-76q4-ffq7 (Vite before 8.3.7: a network-exposed dev server runs an attacker's code; `anetos dev` keeps Vite on 127.0.0.1, so a project is exposed only when `anetos dev` listens on another address); the CLI reference's `--addr` row corrected (a host-less `--addr` you give listens on every interface) |
 
 ---
 
@@ -1173,3 +1174,4 @@ something, and we fix the API rather than add the hook.
 | 2026-12-15 | E9c built: the readers' and the audit's docs; E9 done, R9 (v0.9.0) next |
 | 2026-12-16 | R9: Dependabot's bump and two flaky tests (R9a); v0.9.0 released |
 | 2026-12-16 | v1.0 planned with Samiul (`v1-plan.md`, design D571–D575): v0.9.x patches that add and deprecate, every module promised, a real app and release candidates first, the integrations that test the interfaces, the order; R9c done |
+| 2026-12-22 | DEP3 (Dependabot's #36 and #37, Vite 8.4.4 for GHSA-p4f5-76q4-ffq7), released as v0.9.1 |

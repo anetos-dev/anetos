@@ -22,7 +22,7 @@ import (
 // ViteVersion and TypeScriptVersion are the releases a new frontend's
 // package.json asks for (at least; the lockfile npm writes pins them).
 const (
-	ViteVersion       = "8.3.5"
+	ViteVersion       = "8.4.4"
 	TypeScriptVersion = "7.0.2"
 )
 

@@ -7,6 +7,9 @@ tagged `drivers/gemini/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- The SDK at `google.golang.org/genai` v1.84.0 (was v1.82.0) (#37, DEP3).
+
 ## [0.9.0] - 2026-12-16
 
 Released with the framework's v0.9.0.

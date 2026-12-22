@@ -7,6 +7,11 @@ tagged `drivers/gcs/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- `cloud.google.com/go/storage` v1.72.0 (was v1.71.1),
+  `google.golang.org/api` v0.319.0 (was v0.318.0) and
+  `cloud.google.com/go/auth` v0.24.7 (was v0.24.6) (#37, DEP3).
+
 ## [0.9.0] - 2026-12-16
 
 Released with the framework's v0.9.0.
