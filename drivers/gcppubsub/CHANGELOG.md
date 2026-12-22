@@ -5,7 +5,9 @@ Changes to the `drivers/gcppubsub` module. The format follows
 tagged `drivers/gcppubsub/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.9.1] - 2026-12-22
+
+Released with the framework's v0.9.1.
 
 ### Changed
 - `cloud.google.com/go/pubsub/v2` v2.10.0 (was v2.9.0),

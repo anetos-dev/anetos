@@ -5,7 +5,9 @@ Changes to the `drivers/gemini` module. The format follows
 tagged `drivers/gemini/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.9.1] - 2026-12-22
+
+Released with the framework's v0.9.1.
 
 ### Changed
 - The SDK at `google.golang.org/genai` v1.84.0 (was v1.82.0) (#37, DEP3).

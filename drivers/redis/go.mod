@@ -3,7 +3,7 @@ module anetos.dev/anetos/drivers/redis
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.9.0
+	anetos.dev/anetos v0.9.1
 	github.com/redis/go-redis/v9 v9.24.1
 )
 

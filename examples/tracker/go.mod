@@ -3,16 +3,16 @@ module anetos.dev/anetos/examples/tracker
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.9.0
-	anetos.dev/anetos/admin v0.9.0
-	anetos.dev/anetos/drivers/mysql v0.9.0
-	anetos.dev/anetos/drivers/postgres v0.9.0
-	anetos.dev/anetos/drivers/sqlite v0.9.0
+	anetos.dev/anetos v0.9.1
+	anetos.dev/anetos/admin v0.9.1
+	anetos.dev/anetos/drivers/mysql v0.9.1
+	anetos.dev/anetos/drivers/postgres v0.9.1
+	anetos.dev/anetos/drivers/sqlite v0.9.1
 	github.com/a-h/templ v0.3.1118
 )
 
 require (
-	anetos.dev/anetos/cli v0.9.0 // indirect
+	anetos.dev/anetos/cli v0.9.1 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/a-h/parse v0.0.42 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect

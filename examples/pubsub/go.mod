@@ -3,10 +3,10 @@ module anetos.dev/anetos/examples/pubsub
 go 1.26.0
 
 require (
-	anetos.dev/anetos v0.9.0
-	anetos.dev/anetos/drivers/gcppubsub v0.9.0
-	anetos.dev/anetos/drivers/redis v0.9.0
-	anetos.dev/anetos/drivers/sqlite v0.9.0
+	anetos.dev/anetos v0.9.1
+	anetos.dev/anetos/drivers/gcppubsub v0.9.1
+	anetos.dev/anetos/drivers/redis v0.9.1
+	anetos.dev/anetos/drivers/sqlite v0.9.1
 )
 
 require (

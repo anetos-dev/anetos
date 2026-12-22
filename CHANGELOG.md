@@ -4,7 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) (see the roadmap's versioning rules).
 
-## [Unreleased]
+## [0.9.1] - 2026-12-22
+
+The first patch on the way to v1.0 (a v0.9.x release only adds and
+deprecates, design D571): Vite 8.4.4 for GHSA-p4f5-76q4-ffq7, a critical flaw in
+Vite's development server (see Security for whether a project is
+exposed, and how to update an older frontend), and dependency updates.
 
 ### Changed
 - Until v1.0, a v0.9.x release only adds and deprecates: none removes or

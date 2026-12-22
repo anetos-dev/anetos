@@ -5,7 +5,9 @@ Changes to the `drivers/redis` module. The format follows
 tagged `drivers/redis/vX.Y.Z`. The framework's own changes are in the
 [root CHANGELOG](../../CHANGELOG.md).
 
-## [Unreleased]
+## [0.9.1] - 2026-12-22
+
+Released with the framework's v0.9.1. No changes of its own.
 
 ## [0.9.0] - 2026-12-16
 

@@ -17,7 +17,7 @@ code generation instead of runtime magic, and a supervised runtime where HTTP,
 queue workers, pub/sub listeners and the scheduler run together in **one
 binary**.
 
-**Status:** early. v0.9.0 is the latest release, and v0.5.0 was the
+**Status:** early. v0.9.1 is the latest release, and v0.5.0 was the
 first public one: it installs with `go install`, and the [upgrade
 guides](docs/site/upgrade/) say what changes between releases. APIs
 will still change before v1.
