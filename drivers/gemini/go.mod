@@ -4,12 +4,12 @@ go 1.26.0
 
 require (
 	anetos.dev/anetos v0.9.1
-	google.golang.org/genai v1.84.0
+	google.golang.org/genai v1.85.0
 )
 
 require (
 	cloud.google.com/go v0.116.0 // indirect
-	cloud.google.com/go/auth v0.24.7 // indirect
+	cloud.google.com/go/auth v0.24.8 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect

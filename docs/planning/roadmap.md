@@ -945,6 +945,7 @@ v0.9.1.
 |---|---|
 | R9c After the release | ✅ Done 2026-12-16 (design D571–D575): `develVersion` `v0.9.1-dev`, the CHANGELOGs' `Unreleased` sections, this section, `releasing.md`'s step 8 for patches |
 | DEP3 Dependencies and Vite | ✅ Done 2026-12-22 (review127), before TR1, released as v0.9.1: Dependabot's #37 (the Google drivers, the cli, s3) with `examples/files` tidied (Dependabot skipped it, which failed CI); Vite 8.4.4 in `examples/inertia` (#36) and `examples/spa`, new frontends asking for `^8.4.4`, for GHSA-p4f5-76q4-ffq7 (Vite before 8.3.7: a network-exposed dev server runs an attacker's code; `anetos dev` keeps Vite on 127.0.0.1, so a project is exposed only when `anetos dev` listens on another address); the CLI reference's `--addr` row corrected (a host-less `--addr` you give listens on every interface) |
+| DEP4 Dependencies | ✅ Done 2026-12-25, before TR1, to go out in v0.9.2: Dependabot's #38 (`cloud.google.com/go/auth` v0.24.8, the Gemini SDK v1.85.0) and #39 (`es-toolkit` 1.54.0 in `examples/inertia`, for GHSA-mc5p-3gj7-h877; nothing Anetos writes calls the affected `template`) |
 
 ---
 

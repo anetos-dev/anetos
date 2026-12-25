@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	anetos.dev/anetos v0.9.1
-	cloud.google.com/go/auth v0.24.7
+	cloud.google.com/go/auth v0.24.8
 	cloud.google.com/go/compute/metadata v0.10.0
 	cloud.google.com/go/storage v1.72.0
 	github.com/fsouza/fake-gcs-server v1.56.1

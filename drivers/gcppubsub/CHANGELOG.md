@@ -7,6 +7,10 @@ tagged `drivers/gcppubsub/vX.Y.Z`. The framework's own changes are in the
 
 ## [Unreleased]
 
+### Changed
+- Indirect dependencies updated (`cloud.google.com/go/auth` v0.24.8;
+  #38, DEP4).
+
 ## [0.9.1] - 2026-12-22
 
 Released with the framework's v0.9.1.

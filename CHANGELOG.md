@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - An Anetos built from this source reports `v0.9.2-dev` (after v0.9.1).
+- Dependencies updated in the Google drivers and the examples (DEP4,
+  Dependabot, #38): `cloud.google.com/go/auth` v0.24.8, the Gemini SDK
+  v1.85.0.
+
+### Security
+- `examples/inertia` locks `es-toolkit` 1.54.0 (DEP4, Dependabot, #39):
+  before 1.53.1, `template` from `es-toolkit/compat` compiles
+  attacker-controlled options into code (GHSA-mc5p-3gj7-h877, high).
+  `es-toolkit` comes with `@inertiajs/core`; neither Anetos nor the code
+  it generates calls `template`, and a fresh install already gets a
+  fixed version. An older react, vue or svelte stack project can update
+  it with `npm update es-toolkit` in `frontend/`.
 
 ## [0.9.1] - 2026-12-22
 
